@@ -1,20 +1,26 @@
 extends Node3D
-## Кровь: брызги при ударах и лужи под телами. Всё в двух MultiMesh, то есть два вызова отрисовки
-## на весь бой, без частиц, света и новых узлов в кадре. Брызги считаются тут же, в GDScript,
-## их немного (не больше MAX_DROPS), лужи — кольцевой буфер: новая затирает самую старую.
-## Выключается в меню (Settings.gore): тогда ни брызг, ни луж, тела исчезают быстро, как раньше.
+## Кровь и куски: брызги при ударах, лужи под телами, разлетающиеся куски при смерти.
+## Всё в трёх MultiMesh, то есть три вызова отрисовки на весь бой, без частиц, света и новых узлов
+## в кадре. Брызги и куски считаются тут же, в GDScript, их число ограничено (MAX_*), лужи —
+## кольцевой буфер: новая затирает самую старую. Куски падают только на землю (остров, мост,
+## гнездо); вылетевшие за край улетают в Мглу.
+## Settings.gore = false (флаг -- --no-gore) выключает всё, тела уходят быстро, как раньше.
 
-const MAX_DROPS := 160
-const MAX_STAINS := 64
+const MAX_DROPS := 260
+const MAX_STAINS := 110
+const MAX_GIBS := 110
 const GRAVITY := 16.0
 
 ## Кровь героев красная, у тварей Мглы тёмно-фиолетовая.
-const RED := Color(0.5, 0.02, 0.03)
-const VIOLET := Color(0.3, 0.05, 0.36)
+const RED := Color(0.48, 0.015, 0.025)
+const VIOLET := Color(0.38, 0.02, 0.26)
+const BONE_COL := Color(0.62, 0.58, 0.66)
 
 var drops: MultiMesh
 var stains: MultiMesh
+var gibs: MultiMesh
 var cam: Camera3D
+var ground: Callable    # (Vector3) -> bool: есть ли под точкой земля (задаёт world3d)
 
 # брызги: позиция, скорость, жизнь, цвет, размер
 var d_pos := PackedVector3Array()
@@ -31,48 +37,40 @@ var s_col: Array[Color] = []
 var s_next := 0
 var s_y := 0           # крошечный сдвиг по высоте, чтобы новые лужи не мерцали поверх старых
 
+# куски: позиция, скорость, поворот, вращение, размер, жизнь, цвет, лежит ли, капли следом
+var g_pos := PackedVector3Array()
+var g_vel := PackedVector3Array()
+var g_basis: Array[Basis] = []
+var g_spin := PackedVector3Array()
+var g_size := PackedVector3Array()
+var g_life := PackedFloat32Array()
+var g_col: Array[Color] = []
+var g_blood: Array[Color] = []
+var g_rest := PackedByteArray()
+var g_trail := PackedFloat32Array()
+var g_alive := 0
+
 
 func _ready() -> void:
-	drops = MultiMesh.new()
-	drops.transform_format = MultiMesh.TRANSFORM_3D
-	drops.use_colors = true
-	drops.instance_count = MAX_DROPS
-	drops.visible_instance_count = 0
 	var qm := QuadMesh.new()
 	qm.size = Vector2(1, 1)
-	drops.mesh = qm
-	var dm := StandardMaterial3D.new()
-	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dm.vertex_color_use_as_albedo = true
-	dm.albedo_texture = drop_tex()
-	dm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var dmi := MultiMeshInstance3D.new()
-	dmi.multimesh = drops
-	dmi.material_override = dm
-	dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	dmi.custom_aabb = AABB(Vector3(-200, -20, -200), Vector3(400, 60, 400))
-	add_child(dmi)
-
-	stains = MultiMesh.new()
-	stains.transform_format = MultiMesh.TRANSFORM_3D
-	stains.use_colors = true
-	stains.instance_count = MAX_STAINS
+	drops = make_mm(qm, MAX_DROPS, unshaded_mat(drop_tex(), true), AABB(Vector3(-200, -20, -200), Vector3(400, 60, 400)))
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(1, 1)
-	stains.mesh = pm
-	var sm := StandardMaterial3D.new()
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.vertex_color_use_as_albedo = true
-	sm.albedo_texture = splat_tex()
+	var sm := unshaded_mat(splat_tex(), false)
 	sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	var smi := MultiMeshInstance3D.new()
-	smi.multimesh = stains
-	smi.material_override = sm
-	smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	smi.custom_aabb = AABB(Vector3(-200, -5, -200), Vector3(400, 10, 400))
-	add_child(smi)
+	stains = make_mm(pm, MAX_STAINS, sm, AABB(Vector3(-200, -5, -200), Vector3(400, 10, 400)))
+	# Куски: низкополигональные комки со светом сцены, в сумерках темнеют вместе со всем
+	var gm := StandardMaterial3D.new()
+	gm.vertex_color_use_as_albedo = true
+	gm.roughness = 0.35
+	var chunk := SphereMesh.new()
+	chunk.radius = 0.5
+	chunk.height = 1.0
+	chunk.radial_segments = 5
+	chunk.rings = 2
+	gibs = make_mm(chunk, MAX_GIBS, gm, AABB(Vector3(-200, -60, -200), Vector3(400, 120, 400)))
+
 	s_t.resize(MAX_STAINS)
 	s_max.resize(MAX_STAINS)
 	s_col.resize(MAX_STAINS)
@@ -88,30 +86,88 @@ func _ready() -> void:
 	d_life.resize(MAX_DROPS)
 	d_size.resize(MAX_DROPS)
 	d_col.resize(MAX_DROPS)
+	drops.visible_instance_count = 0
+	g_pos.resize(MAX_GIBS)
+	g_vel.resize(MAX_GIBS)
+	g_basis.resize(MAX_GIBS)
+	g_spin.resize(MAX_GIBS)
+	g_size.resize(MAX_GIBS)
+	g_life.resize(MAX_GIBS)
+	g_col.resize(MAX_GIBS)
+	g_blood.resize(MAX_GIBS)
+	g_rest.resize(MAX_GIBS)
+	g_trail.resize(MAX_GIBS)
+	gibs.visible_instance_count = 0
+
+
+func make_mm(mesh: Mesh, count: int, mat: Material, aabb: AABB) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = count
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = aabb
+	add_child(mi)
+	return mm
+
+
+func unshaded_mat(tex: Texture2D, two_sided: bool) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = tex
+	if two_sided:
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+func on_ground(p: Vector3) -> bool:
+	return ground.is_null() or bool(ground.call(p))
 
 
 ## Удар: брызги из точки p (центр тела), разлёт в сторону dir (от бьющего), сила 0..1.
 func hit(p: Vector3, dir: Vector3, col: Color, power := 0.5, stain := true) -> void:
 	if not Settings.gore:
 		return
-	var n := 3 + int(power * 6.0)
+	var n := 6 + int(power * 10.0)
 	for i in n:
-		var v := dir * randf_range(1.5, 3.5) + Vector3(randf_range(-1.6, 1.6), randf_range(2.0, 4.5), randf_range(-1.6, 1.6))
-		add_drop(p + Vector3(randf_range(-0.15, 0.15), randf_range(-0.1, 0.2), randf_range(-0.15, 0.15)), v, col, randf_range(0.09, 0.18))
-	if stain and randf() < 0.35 + power * 0.4:
-		add_stain(Vector3(p.x, 0, p.z) + dir * randf_range(0.3, 0.8), randf_range(0.5, 0.9) * (0.8 + power * 0.5), col, 7.0)
+		var v := dir * randf_range(1.8, 4.5) + Vector3(randf_range(-1.8, 1.8), randf_range(1.8, 4.8), randf_range(-1.8, 1.8))
+		add_drop(p + Vector3(randf_range(-0.15, 0.15), randf_range(-0.1, 0.2), randf_range(-0.15, 0.15)), v, col, randf_range(0.1, 0.22))
+	if stain:
+		var sp := Vector3(p.x, 0, p.z) + dir * randf_range(0.4, 1.1)
+		if on_ground(sp):
+			add_stain(sp, randf_range(0.6, 1.0) * (0.9 + power * 0.7), col, 12.0)
+	# сильный удар вырывает кусок
+	if power > 0.6 and randf() < 0.35:
+		add_gib(p, dir * randf_range(1.5, 3.0) + Vector3(0, randf_range(2.5, 4.0), 0), col.darkened(0.1), col, randf_range(0.12, 0.2))
 
 
-## Смерть: фонтан брызг и лужа под телом.
-func death(p: Vector3, col: Color, big := false) -> void:
+## Смерть: фонтан брызг, лужа и куски. У тварей Мглы — осколки костей вперемешку с тёмной плотью.
+func death(p: Vector3, col: Color, big := false, bones := true) -> void:
 	if not Settings.gore:
 		return
-	var n := 14 if big else 9
+	var n := 26 if big else 16
 	for i in n:
 		var a := randf() * TAU
-		var v := Vector3(cos(a), 0, sin(a)) * randf_range(1.0, 3.2) + Vector3(0, randf_range(2.5, 5.5), 0)
-		add_drop(p + Vector3(0, randf_range(0.3, 0.9), 0), v, col, randf_range(0.11, 0.22))
-	add_stain(Vector3(p.x, 0, p.z), randf_range(1.5, 2.0) * (1.35 if big else 1.0), col.darkened(0.25), 11.0)
+		var v := Vector3(cos(a), 0, sin(a)) * randf_range(1.2, 4.0) + Vector3(0, randf_range(2.5, 6.5), 0)
+		add_drop(p + Vector3(0, randf_range(0.3, 1.0), 0), v, col, randf_range(0.12, 0.26))
+	if on_ground(p):
+		add_stain(Vector3(p.x, 0, p.z), randf_range(1.7, 2.3) * (1.4 if big else 1.0), col.darkened(0.3), 16.0)
+	for i in (4 if big else 2):
+		var a2 := randf() * TAU
+		var sp := Vector3(p.x, 0, p.z) + Vector3(cos(a2), 0, sin(a2)) * randf_range(1.0, 1.9)
+		if on_ground(sp):
+			add_stain(sp, randf_range(0.4, 0.8), col, 12.0)
+	for i in (9 if big else 6):
+		var a3 := randf() * TAU
+		var v3 := Vector3(cos(a3), 0, sin(a3)) * randf_range(1.0, 3.4) + Vector3(0, randf_range(3.0, 6.0), 0)
+		var c: Color = BONE_COL.lerp(col, randf_range(0.0, 0.35)) if bones and i % 2 == 0 else col.darkened(randf_range(0.0, 0.3))
+		add_gib(p + Vector3(randf_range(-0.2, 0.2), randf_range(0.4, 1.0), randf_range(-0.2, 0.2)), v3, c, col, randf_range(0.2, 0.38) * (1.25 if big else 1.0))
 
 
 func add_drop(p: Vector3, v: Vector3, col: Color, sz: float) -> void:
@@ -122,27 +178,47 @@ func add_drop(p: Vector3, v: Vector3, col: Color, sz: float) -> void:
 		d_alive += 1
 	d_pos[i] = p
 	d_vel[i] = v
-	d_life[i] = randf_range(0.55, 0.9)
+	d_life[i] = randf_range(0.6, 1.0)
 	d_size[i] = sz
 	d_col[i] = col.lightened(randf_range(0.0, 0.15))
+
+
+func add_gib(p: Vector3, v: Vector3, col: Color, blood: Color, sz: float) -> void:
+	var i := g_alive
+	if i >= MAX_GIBS:
+		i = randi() % MAX_GIBS
+	else:
+		g_alive += 1
+	g_pos[i] = p
+	g_vel[i] = v
+	g_basis[i] = Basis(Vector3(randf() + 0.1, randf(), randf()).normalized(), randf() * TAU)
+	g_spin[i] = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1) + 0.01).normalized() * randf_range(6.0, 14.0)
+	g_size[i] = Vector3(sz * randf_range(0.8, 1.6), sz * randf_range(0.5, 0.9), sz * randf_range(0.8, 1.3))
+	g_life[i] = randf_range(9.0, 13.0)
+	g_col[i] = col
+	g_blood[i] = blood
+	g_rest[i] = 0
+	g_trail[i] = 0.0
 
 
 func add_stain(p: Vector3, size: float, col: Color, life: float) -> void:
 	var i := s_next
 	s_next = (s_next + 1) % MAX_STAINS
-	s_y = (s_y + 1) % 32
+	s_y = (s_y + 1) % 40
 	var b := Basis(Vector3.UP, randf() * TAU).scaled(Vector3(size * randf_range(0.85, 1.15), 1, size * randf_range(0.85, 1.15)))
 	stains.set_instance_transform(i, Transform3D(b, p + Vector3(0, 0.025 + s_y * 0.0008, 0)))
 	s_t[i] = life
 	s_max[i] = life
-	s_col[i] = Color(col, 0.92)
+	s_col[i] = Color(col, 0.94)
 	stains.set_instance_color(i, s_col[i])
 
 
-## Убрать всё сразу (выключили кровь в меню).
+## Убрать всё сразу (кровь выключили).
 func clear() -> void:
 	d_alive = 0
+	g_alive = 0
 	drops.visible_instance_count = 0
+	gibs.visible_instance_count = 0
 	for i in MAX_STAINS:
 		if s_t[i] > 0.0:
 			s_t[i] = 0.0
@@ -150,9 +226,23 @@ func clear() -> void:
 
 
 func _process(delta: float) -> void:
-	if not Settings.gore and (d_alive > 0 or s_t[(s_next + MAX_STAINS - 1) % MAX_STAINS] > 0.0):
-		clear()
-	# брызги: летят по дуге, на земле гаснут (часть оставляет капельку-пятнышко)
+	if not Settings.gore:
+		if d_alive > 0 or g_alive > 0 or s_t[(s_next + MAX_STAINS - 1) % MAX_STAINS] > 0.0:
+			clear()
+		return
+	update_drops(delta)
+	update_gibs(delta)
+	# лужи: последние 3 секунды выцветают
+	for k in MAX_STAINS:
+		if s_t[k] <= 0.0:
+			continue
+		s_t[k] -= delta
+		if s_t[k] < 3.0:
+			stains.set_instance_color(k, Color(s_col[k], 0.94 * clampf(s_t[k] / 3.0, 0.0, 1.0)))
+
+
+## Брызги: летят по дуге, на земле гаснут (часть оставляет капельку-пятнышко), за краем падают в Мглу.
+func update_drops(delta: float) -> void:
 	var cb := cam.global_transform.basis if cam else Basis.IDENTITY
 	var i := 0
 	while i < d_alive:
@@ -160,9 +250,9 @@ func _process(delta: float) -> void:
 		var v := d_vel[i]
 		v.y -= GRAVITY * delta
 		var p := d_pos[i] + v * delta
-		if p.y <= 0.03 and v.y < 0.0:
-			if randf() < 0.12:
-				add_stain(Vector3(p.x, 0, p.z), randf_range(0.2, 0.35), d_col[i], 5.0)
+		if p.y <= 0.03 and v.y < 0.0 and p.y > -0.5 and on_ground(p):
+			if randf() < 0.18:
+				add_stain(Vector3(p.x, 0, p.z), randf_range(0.2, 0.4), d_col[i], 8.0)
 			d_life[i] = 0.0
 		if d_life[i] <= 0.0:
 			# на место умершей ставим последнюю живую
@@ -175,19 +265,65 @@ func _process(delta: float) -> void:
 			continue
 		d_pos[i] = p
 		d_vel[i] = v
-		# капля смотрит в камеру и чуть вытянута по скорости
 		var s: float = d_size[i]
 		drops.set_instance_transform(i, Transform3D(cb.scaled(Vector3(s, s * 1.4, s)), p))
-		drops.set_instance_color(i, Color(d_col[i], clamp(d_life[i] * 4.0, 0.0, 1.0)))
+		drops.set_instance_color(i, Color(d_col[i], clampf(d_life[i] * 4.0, 0.0, 1.0)))
 		i += 1
 	drops.visible_instance_count = d_alive
-	# лужи: последние 2 секунды выцветают
-	for k in MAX_STAINS:
-		if s_t[k] <= 0.0:
+
+
+## Куски: летят кувырком, пару раз подпрыгивают и лежат; в конце уходят под землю.
+func update_gibs(delta: float) -> void:
+	var i := 0
+	while i < g_alive:
+		g_life[i] -= delta
+		if g_life[i] <= 0.0 or g_pos[i].y < -12.0:
+			g_alive -= 1
+			g_pos[i] = g_pos[g_alive]
+			g_vel[i] = g_vel[g_alive]
+			g_basis[i] = g_basis[g_alive]
+			g_spin[i] = g_spin[g_alive]
+			g_size[i] = g_size[g_alive]
+			g_life[i] = g_life[g_alive]
+			g_col[i] = g_col[g_alive]
+			g_blood[i] = g_blood[g_alive]
+			g_rest[i] = g_rest[g_alive]
+			g_trail[i] = g_trail[g_alive]
 			continue
-		s_t[k] -= delta
-		if s_t[k] < 2.0:
-			stains.set_instance_color(k, Color(s_col[k], 0.92 * clamp(s_t[k] / 2.0, 0.0, 1.0)))
+		var p := g_pos[i]
+		var sz := g_size[i]
+		if g_rest[i] == 0:
+			var v := g_vel[i]
+			v.y -= GRAVITY * delta
+			p += v * delta
+			var floor_y := sz.y * 0.5
+			if p.y <= floor_y and v.y < 0.0 and p.y > -0.6 and on_ground(p):
+				p.y = floor_y
+				if absf(v.y) < 2.2:
+					g_rest[i] = 1
+					g_basis[i] = Basis(Vector3.UP, randf() * TAU)   # лёг плашмя
+					if randf() < 0.5:
+						add_stain(Vector3(p.x, 0, p.z), randf_range(0.25, 0.5), g_blood[i].darkened(0.2), 9.0)
+				else:
+					v = Vector3(v.x * 0.45, -v.y * 0.32, v.z * 0.45)
+					g_spin[i] *= 0.5
+			if g_rest[i] == 0:
+				var sp := g_spin[i]
+				if sp.length_squared() > 0.0001:
+					g_basis[i] = Basis(sp.normalized(), sp.length() * delta) * g_basis[i]
+				# в полёте за куском тянется кровь
+				g_trail[i] -= delta
+				if g_trail[i] <= 0.0 and d_alive < MAX_DROPS - 20:
+					g_trail[i] = 0.07
+					add_drop(p, v * 0.2, g_blood[i], 0.09)
+			g_vel[i] = v
+		elif g_life[i] < 1.0:
+			p.y -= delta * 0.4   # последнюю секунду уходит под землю
+		g_pos[i] = p
+		gibs.set_instance_transform(i, Transform3D(g_basis[i].orthonormalized().scaled(sz), p))
+		gibs.set_instance_color(i, g_col[i])
+		i += 1
+	gibs.visible_instance_count = g_alive
 
 
 # ======================= Текстуры =======================

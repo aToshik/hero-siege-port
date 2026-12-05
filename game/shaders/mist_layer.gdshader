@@ -3,7 +3,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled, shadows_disabled;
 
 uniform sampler2D noise_tex : repeat_enable, filter_linear;
-uniform vec3 col : source_color = vec3(0.2, 0.12, 0.32);
+uniform vec3 col : source_color = vec3(0.15, 0.09, 0.25);
 uniform float vignette = 0.0;   // затемнение краёв кадра: бесплатно, слой и так рисуется на весь экран
 uniform vec2 lh_pos = vec2(-14.4, 0.0);
 uniform float light_r = 18.0;
