@@ -37,6 +37,10 @@ const SOUNDS := {
 	"recall": ["recall", 2, -4.0, 0.0], "coin": ["coin", 0, -10.0, 0.05],
 	"levelup": ["levelup", 2, -3.0, 0.0], "facet": ["facet", 2, -3.0, 0.03],
 	"buy": ["shop", 2, -4.0, 0.03], "sell": ["shop", 2, -5.0, 0.03], "craft": ["shop", 2, -3.0, 0.02], "amber": ["coin", 1, -8.0, 0.04],
+	"v_m_eff1": ["voice", 2, -4.0, 0.0], "v_m_eff2": ["voice", 2, -4.0, 0.0], "v_f_eff1": ["voice", 2, -4.0, 0.0], "v_f_eff2": ["voice", 2, -4.0, 0.0],
+	"v_m_hurt1": ["voicehurt", 2, -3.0, 0.0], "v_m_hurt2": ["voicehurt", 2, -3.0, 0.0], "v_f_hurt1": ["voicehurt", 2, -3.0, 0.0], "v_f_hurt2": ["voicehurt", 2, -3.0, 0.0],
+	"v_m_die": ["voicedie", 3, -1.0, 0.0], "v_f_die": ["voicedie", 3, -1.0, 0.0],
+	"cry1": ["cry", 1, -7.0, 0.1], "cry2": ["cry", 1, -7.0, 0.1], "cry3": ["cry", 1, -8.0, 0.1], "cry4": ["cry", 1, -7.0, 0.08],
 	"nocast": ["ui", 1, -8.0, 0.0], "ui": ["ui", 1, -8.0, 0.0],
 	"nest_hit": ["nest_hit", 1, -6.0, 0.06], "nest_die": ["event", 3, 0.0, 0.0],
 	"wave_horn": ["event", 3, -1.0, 0.0], "herald": ["event", 3, -1.0, 0.0], "tier_up": ["event", 3, -3.0, 0.0],
@@ -45,9 +49,11 @@ const SOUNDS := {
 # группа -> [сколько голосов одновременно, минимальный интервал, с]
 const GROUPS := {
 	"atk": [3, 0.07], "hit": [3, 0.05], "die": [3, 0.09], "die_big": [2, 0.25], "spit": [2, 0.12], "enemy_hit": [2, 0.15],
-	"lh_hit": [1, 0.35], "lh_warn": [1, 4.0], "hurt": [1, 0.3], "hero": [1, 1.0], "recall": [1, 0.5], "coin": [2, 0.08], "shop": [2, 0.1],
+	"lh_hit": [1, 0.35], "lh_warn": [1, 4.0], "hurt": [1, 0.3], "hero": [1, 1.0], "recall": [1, 0.5], "coin": [2, 0.08], "voice": [2, 0.45], "voicehurt": [1, 0.6], "voicedie": [2, 1.0], "cry": [2, 0.5], "shop": [2, 0.1],
 	"levelup": [1, 1.0], "facet": [2, 0.12], "ui": [1, 0.1], "nest_hit": [1, 0.3], "event": [2, 0.5], "spell": [4, 0.05],
 }
+# голос героя: пол набора и поправка высоты (ниже — крупнее)
+const VOICES := {"signal": ["m", 1.0], "smith": ["f", 1.0], "weaver": ["m", 1.1], "bellringer": ["m", 0.92], "harpooner": ["m", 0.78], "ashbearer": ["m", 1.04]}
 # как громко и насколько прижать музыку на ультах (slot == "ult")
 const ULT_DUCK := 0.35
 
@@ -84,6 +90,7 @@ var _hp := 0.0
 var _dead := 0.0
 var _nest_hp: Array = []
 var _alt := 0
+var _dead_by := {}
 var _prev_ms := 0
 var _test := false
 var _count := {}
@@ -297,7 +304,7 @@ func _listener() -> Vector2:
 
 ## Играет звук name. pos — где он случился (null: у слушателя), db — поправка громкости,
 ## mine — звук от своего героя (не затухает с расстоянием).
-func play(n: String, pos = null, db := 0.0, mine := false) -> void:
+func play(n: String, pos = null, db := 0.0, mine := false, pitch_mul := 1.0) -> void:
 	if not unlocked or vol_sfx <= 0.001:
 		return
 	var st = _streams.get(n)
@@ -357,11 +364,22 @@ func play(n: String, pos = null, db := 0.0, mine := false) -> void:
 	var pl: AudioStreamPlayer = slot.p
 	pl.stream = st
 	pl.volume_db = float(def[2]) + db + linear_to_db(gain)
-	pl.pitch_scale = 1.0 + randf_range(-float(def[3]), float(def[3]))
+	pl.pitch_scale = (1.0 + randf_range(-float(def[3]), float(def[3]))) * pitch_mul
 	pl.play()
 	slot.group = group
 	slot.prio = prio
 	slot.t0 = now
+
+
+## Голос героя: kind = eff (усилие), hurt (кряхтение), die (крик смерти).
+func _say(kind: String, hero, mine: bool) -> void:
+	if hero == null:
+		return
+	var v: Array = VOICES.get(hero.key, ["m", 1.0])
+	var nm := "v_%s_%s" % [v[0], kind]
+	if kind != "die":
+		nm += str(1 + randi() % 2)
+	play(nm, hero.pos, 0.0, mine, float(v[1]))
 
 
 func duck(amount: float, hold := 0.8) -> void:
@@ -478,6 +496,7 @@ func _scan_events() -> void:
 	if lh:
 		if lh.hp < _hp - 0.5 and lh.dead <= 0.0:
 			play("hurt", null, 0.0, true)
+			_say("hurt", lh, true)
 		if lh.dead > 0.0 and _dead <= 0.0:
 			play("hero_die", null, 0.0, true)
 			duck(0.4, 1.5)
@@ -485,6 +504,12 @@ func _scan_events() -> void:
 			play("respawn", null, 0.0, true)
 		_hp = lh.hp
 		_dead = lh.dead
+	# крик смерти любого героя (свой и чужие)
+	for h in g.heroes:
+		var was: float = float(_dead_by.get(h.slot, 0.0))
+		if h.dead > 0.0 and was <= 0.0:
+			_say("die", h, h.slot == g.local_slot)
+		_dead_by[h.slot] = h.dead
 	# Гнёзда
 	for i in g.nests.size():
 		var hp: float = g.nests[i].hp
@@ -510,6 +535,8 @@ func _on_fx(f: Dictionary) -> void:
 			var mine: bool = shooter != null and shooter.slot == g.local_slot
 			var ult: bool = f.get("slot", "") == "ult"
 			play(id, f.p, 2.0 if ult else 0.0, mine)
+			if ult or randf() < 0.55:
+				_say("eff", shooter, mine)
 			if ult:
 				duck(ULT_DUCK, 0.9)
 		"snd":
@@ -528,11 +555,15 @@ func _on_fx(f: Dictionary) -> void:
 				var mine: bool = h.slot == g.local_slot
 				play(nm, f.a, 0.0 if mine else -3.0, mine)
 				play("hit" if _alt % 3 else "hit2", f.b, 0.0)
+				if randf() < 0.22:
+					_say("eff", h, mine)
 			elif absf(mx - 0.15) < 0.005:
 				var c: Color = f.col
 				if c.b > 0.9 and c.r < 0.7:
 					return  # выстрел союзного Морока
 				play("spit", f.a)
+				if randf() < 0.3:
+					play("cry3", f.a)
 		"ring":
 			var p: Vector2 = f.p
 			var r := float(f.r)
@@ -555,6 +586,8 @@ func _on_text(tx: Dictionary) -> void:
 		else:
 			_alt += 1
 			play("die" if _alt % 2 else "die2", p)
+			if randf() < 0.3:
+				play("cry%d" % (1 + randi() % 4), p)
 	elif s.begins_with("Пробуждение"):
 		play("tier_up", p, 0.0, p.distance_to(_listener()) < 80.0)
 		duck(0.3, 1.2)

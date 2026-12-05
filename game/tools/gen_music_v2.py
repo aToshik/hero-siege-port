@@ -127,7 +127,8 @@ def track_fog():
 
 
 # ------------------------------------------------------------------ вариант B: «Осада» (тайко, низкая медь, струнный остинато, хор)
-def track_siege():
+def siege_stems():
+    """Слои «Осады»: низ (дрон и медь), хор, барабаны тайко, струнный остинато. Одинаковая длина, зациклены."""
     bpm = 84
     beat = 60 / bpm
     bar = 4 * beat
@@ -146,25 +147,55 @@ def track_siege():
                 place(drums, taiko(0.35 + 0.1 * k, 0.5), t0 + 3 * beat + k * beat / 6)
         place(drums, hp(noise(0.5), 900) * env_ad(int(0.5 * SR), 0.001, 0.18, 4) * 0.25, t0 + beat * 1.0)
     drums = verb(drums, 0.28, 2.2, 1800, circular=True)
-    # струнный остинато
     strings = loop_buf(L)
     for b in range(8):
         for k in range(8):
             nt = roots[b] + (0 if k % 4 != 3 else 12)
             place(strings, string_stab(midi(nt), beat * 0.45, 0.8 if k % 2 == 0 else 0.5), b * bar + k * beat * 0.5)
     strings = verb(strings, 0.25, 1.4, 2500, circular=True)
-    # низкая медь
     for b in range(0, 8, 2):
         place(buf, brass(midi(roots[b] - 12), bar * 2.2, 1.0), b * bar)
-    # хор: рывки на сильных долях во второй половине
+    place(buf, drone(36.7, L + 1, 0.7), 0)
     chorus = loop_buf(L)
     for b in range(4, 8):
         for nt in (50, 53, 57):
             place(chorus, choir(midi(nt + (0 if b < 7 else -1)), bar * 1.1, "oh", 3, level=1.0, attack=0.25, release=0.5), b * bar)
+    # тихий фон хора на первых четырёх тактах, чтобы спокойная фаза не была пустой
+    for b in (0, 2):
+        for nt in (50, 57):
+            place(chorus, choir(midi(nt), bar * 2.2, "oo", 2, level=0.45, attack=1.2, release=1.2), b * bar)
     chorus = verb(chorus, 0.4, 3.0, 2500, circular=True)
-    place(buf, drone(36.7, L + 1, 0.7), 0)
-    full = buf * 0.9 + drums * 1.2 + strings * 0.9 + chorus * 0.9
-    finalize("v2_osada_boevaya", full)
+    return {"pad": buf, "choir": chorus, "drums": drums, "strings": strings}
+
+
+WEIGHTS = {"pad": 0.9, "choir": 0.9, "drums": 1.2, "strings": 0.9}
+
+
+def track_siege():
+    st = siege_stems()
+    finalize("v2_osada_boevaya", sum(st[k] * WEIGHTS[k] for k in st))
+
+
+def export_game(outdir):
+    """Слои для игры: m_pad/m_bells/m_drums/m_drive (ПК) и два микса m_calm/m_battle (телефон)."""
+    g.OUT = outdir
+    st = siege_stems()
+    ex = {k: bass_exciter(v * WEIGHTS[k]) for k, v in st.items()}
+    full = sum(ex.values())
+    X = np.fft.rfft(full)
+    X[np.fft.rfftfreq(len(full), 1 / SR) < 150] = 0
+    mid_rms = np.fft.irfft(X, len(full)).std()
+    k = min(0.075 / max(mid_rms, 1e-6), 0.9 / np.max(np.abs(full)))
+    print("gain", round(float(k), 2))
+    names = {"pad": "m_pad", "choir": "m_bells", "drums": "m_drums", "strings": "m_drive"}
+    def out(name, x, ar, q):
+        L = x
+        g.save(name, np.stack([L, np.roll(L, int(0.011 * SR))], axis=1).reshape(-1), stereo=True, q=q, ar=ar, mono=True)
+    for key, nm in names.items():
+        out(nm, ex[key] * k, 24000, 2)
+    calm = (ex["pad"] + ex["choir"]) * k
+    out("m_calm", calm * 1.3, 22050, 1)
+    out("m_battle", full * k, 22050, 1)
 
 
 # ------------------------------------------------------------------ вариант C: «Тёмная заря» (медленный хор-мелодия, сердцебиение, смычки)
@@ -223,12 +254,31 @@ def fx_pack():
     S["slash_heavy"] = sat(mix(whoosh(0.22, 500, 4200, 0.45) * 0.9, thump(130, 45, 0.25, 1.2), crack(0.12, 2000, 0.05) * 0.7, wet(0.14) * 0.5), 1.8)
     S["lighthouse_hit"] = verb(sat(mix(bell(150, 1.8, 0.5) * 0.9, thump(90, 35, 0.35, 1.4)), 1.8), 0.25, 1.6)
     S["nest_burst"] = verb(sat(mix(thump(70, 20, 1.8, 1.6), wet(1.2) * 1.0, lp(noise(1.8), 600) * env_ad(int(1.8 * SR), 0.01, 0.9)), 2.2), 0.3, 2.0)
-    for k, v in S.items():
+    return S
+
+
+def save_fx_pack():
+    for k, v in fx_pack().items():
         g.save("fx_" + k, norm(bass_exciter(v), 0.9), q=4)
 
 
+def export_sfx(outdir):
+    """Подмена боевых звуков игры тяжёлыми версиями (имена файлов как у gen_audio.py)."""
+    g.OUT = outdir
+    A1, A2 = fx_pack(), fx_pack()   # два прогона шума дают разные варианты
+    m = {"hit": A1["hit_flesh"], "hit2": A2["hit_bone"], "die": A1["die_flesh"], "die2": A2["die_flesh"],
+         "die_big": A1["die_big_roar"], "hurt": A1["hero_hurt"], "atk_melee": A1["slash_heavy"], "atk_melee2": A2["slash_heavy"],
+         "lh_hit": A1["lighthouse_hit"], "nest_hit": A2["hit_flesh"], "nest_die": A1["nest_burst"], "enemy_hit": A1["hit_bone"]}
+    for k, v in m.items():
+        g.save("s_" + k, norm(bass_exciter(v), 0.9), q=4)
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[2] == "game":
+        export_game(OUT)
+        export_sfx(OUT)
+        sys.exit(0)
     track_fog()
     track_siege()
     track_dawn()
-    fx_pack()
+    save_fx_pack()
