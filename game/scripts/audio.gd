@@ -83,6 +83,7 @@ var _count := {}
 
 # интерфейс
 var panel_open := false
+var show_button := true   # меню HUD может выключить: main.audio.show_button = false и открывать панель через panel_open
 var _drag := ""
 var _btn := Rect2()
 var _panel := Rect2()
@@ -194,7 +195,7 @@ func _input(e: InputEvent) -> void:
 				_set_slider(pos)
 			get_viewport().set_input_as_handled()
 			queue_redraw()
-		elif _btn.grow(6).has_point(pos):
+		elif show_button and _btn.grow(6).has_point(pos):
 			panel_open = true
 			get_viewport().set_input_as_handled()
 			queue_redraw()
@@ -569,6 +570,14 @@ func _draw() -> void:
 	var S: Vector2 = get_viewport_rect().size
 	_btn = Rect2(S.x - 74, 112, 52, 52)
 	var c := _btn.get_center()
+	if show_button:
+		_draw_button(c)
+	if not panel_open:
+		return
+	_draw_panel(S)
+
+
+func _draw_button(c: Vector2) -> void:
 	var gold := Color(0.93, 0.78, 0.38)
 	draw_circle(c, 26, Color(0.1, 0.08, 0.13, 0.82))
 	draw_arc(c, 26, 0, TAU, 40, Color(gold, 0.8), 2.5, true)
@@ -581,8 +590,10 @@ func _draw() -> void:
 	else:
 		draw_line(c + Vector2(6, -8), c + Vector2(16, 8), Color(0.9, 0.4, 0.4), 3)
 		draw_line(c + Vector2(16, -8), c + Vector2(6, 8), Color(0.9, 0.4, 0.4), 3)
-	if not panel_open:
-		return
+
+
+func _draw_panel(S: Vector2) -> void:
+	var gold := Color(0.93, 0.78, 0.38)
 	draw_rect(Rect2(Vector2.ZERO, S), Color(0, 0, 0, 0.55))
 	var w: float = min(S.x - 60.0, 560.0)
 	_panel = Rect2((S.x - w) / 2.0, S.y / 2.0 - 190.0, w, 380.0)
