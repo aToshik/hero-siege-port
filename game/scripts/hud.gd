@@ -30,6 +30,7 @@ var speed_steps := [1.0, 2.0, 4.0]
 var speed_i := 0
 var menu_open := false   # меню: скорость, звук, во весь экран, заново/выйти; в одиночной игре ставит паузу
 var menu_rect := Rect2()
+var confirm_id := ""     # пункт меню, ждущий подтверждения («restart» / «home»)
 
 var font: Font
 var buttons := []   # [{id, rect|circle}]
@@ -66,6 +67,9 @@ func _ready() -> void:
 			shop_open = true
 			shop_tab = "items"
 			item_sel = a.substr(7)
+		elif a == "--confirm-home":
+			menu_open = true
+			confirm_id = "home"
 		elif a == "--auto-attack":
 			auto_attack = true
 		elif a.begins_with("--insets="):
@@ -193,6 +197,8 @@ func press(id: String) -> void:
 				main.coop_again()
 			else:
 				main.start()
+		elif id == "end_home":
+			main.go_home()
 		return
 	if id == "fullscreen":
 		if OS.has_feature("web"):
@@ -255,6 +261,7 @@ func press(id: String) -> void:
 		"buy_radiance": game.facet("radiance")
 		"menu":
 			menu_open = not menu_open
+			confirm_id = ""
 			shop_open = false
 			apply_time()
 		"menu_panel": pass
@@ -274,13 +281,20 @@ func press(id: String) -> void:
 			apply_time()
 			if OS.has_feature("web"):
 				JavaScriptBridge.eval("window.lmToggleFullscreen && window.lmToggleFullscreen()", true)
-		"restart":
+		"restart", "home":
+			confirm_id = id
+		"confirm_no":
+			confirm_id = ""
+		"restart_yes":
+			confirm_id = ""
 			menu_open = false
 			apply_time()
-			if main.coop:
-				main.session.leave()
-			else:
-				main.start()
+			main.start()
+		"home_yes":
+			confirm_id = ""
+			menu_open = false
+			help_open = false
+			main.go_home()
 
 
 func release_attack() -> void:
@@ -572,7 +586,8 @@ func _draw() -> void:
 		text_c(Vector2(S.x / 2, S.y / 2 - 70), "ПОБЕДА" if win else "МАЯК ПОГАС", 52, GOLD_HI if win else MIST.lightened(0.3))
 		text_c(Vector2(S.x / 2, S.y / 2 - 22), game.end_reason, 22, INK)
 		text_c(Vector2(S.x / 2, S.y / 2 + 14), "Время %s   Убийств %d   Уровень %d" % [game.fmt_time(game.time), game.kills, game.level], 18, Color(0.8, 0.78, 0.88))
-		big_btn("restart", Rect2(S.x / 2 - 120, S.y / 2 + 50, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
+		big_btn("restart", Rect2(S.x / 2 - 250, S.y / 2 + 50, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
+		big_btn("end_home", Rect2(S.x / 2 + 10, S.y / 2 + 50, 240, 60), "На главную", false)
 
 
 ## Меню: в одиночной игре «Продолжить» и скорость, дальше звук, экран, подсказка, «Заново»/«Выйти».
@@ -586,8 +601,12 @@ func draw_menu(r: Rect2) -> void:
 	if fs_supported:
 		items.append(["fullscreen_m", "Во весь экран"])
 	items.append(["menu_help", "Как растёт герой"])
-	items.append(["restart", "Выйти в лобби" if main.coop else "Начать заново"])
+	if not main.coop:
+		items.append(["restart", "Начать заново"])
+	items.append(["home", "Выйти на главную"])
 	var h := 56.0 + items.size() * 62.0 + 6.0
+	if confirm_id != "":
+		h += 26.0
 	r.size.y = h
 	menu_rect = r
 	buttons.append({"id": "menu_panel", "rect": r})
@@ -599,6 +618,9 @@ func draw_menu(r: Rect2) -> void:
 		fit_text(r.position + Vector2(110, 37), "игра идёт", 14, Color(INK, 0.5), 160)
 	var y := r.position.y + 56
 	for it in items:
+		if confirm_id == it[0]:
+			fit_text(Vector2(r.position.x + 16, y + 16), "Прогресс забега пропадёт" if not main.coop else "Вы покинете комнату", 15, Color(1.0, 0.75, 0.7), r.size.x - 32)
+			y += 26
 		var br := Rect2(r.position.x + 12, y, r.size.x - 24, 54)
 		match it[0]:
 			"resume":
@@ -613,9 +635,25 @@ func draw_menu(r: Rect2) -> void:
 					buttons.append({"id": "speed_%d" % int(speed_steps[k]), "rect": sb})
 					panel(sb, 10, GOLD_HI if on else Color(GOLD, 0.4), Color(0.45, 0.33, 0.12, 0.95) if on else PANEL, 2)
 					text_c(sb.get_center() + Vector2(0, 6), "x%d" % int(speed_steps[k]), 17, INK if on else Color(INK, 0.7))
+			"restart", "home":
+				if confirm_id == it[0]:
+					# подтверждение: прогресс забега пропадёт
+					var hw := (br.size.x - 8) / 2
+					var yes := Rect2(br.position, Vector2(hw, br.size.y))
+					var no := Rect2(br.position + Vector2(hw + 8, 0), Vector2(hw, br.size.y))
+					buttons.append({"id": it[0] + "_yes", "rect": yes})
+					buttons.append({"id": "confirm_no", "rect": no})
+					panel(yes, 12, Color(1.0, 0.55, 0.5), Color(0.5, 0.16, 0.14, 0.97), 2)
+					text_c(yes.get_center() + Vector2(0, 7), "Да, выйти" if it[0] == "home" else "Да, заново", 17, INK)
+					panel(no, 12, Color(GOLD, 0.45), PANEL, 2)
+					text_c(no.get_center() + Vector2(0, 7), "Отмена", 17, INK)
+				else:
+					buttons.append({"id": it[0], "rect": br})
+					panel(br, 12, Color(0.9, 0.45, 0.4, 0.7), PANEL, 2)
+					text_c(br.get_center() + Vector2(0, 7), it[1], 18, Color(1.0, 0.75, 0.7))
 			_:
 				buttons.append({"id": it[0], "rect": br})
-				var danger: bool = it[0] == "restart"
+				var danger := false
 				panel(br, 12, Color(0.9, 0.45, 0.4, 0.7) if danger else Color(GOLD, 0.45), PANEL, 2)
 				text_c(br.get_center() + Vector2(0, 7), it[1], 18, Color(1.0, 0.75, 0.7) if danger else INK)
 		y += 62
