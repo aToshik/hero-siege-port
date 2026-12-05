@@ -1,0 +1,21 @@
+// node test/smoke.mjs ws://127.0.0.1:8787
+import WebSocket from "ws";
+const base = process.argv[2] || "ws://127.0.0.1:8787";
+const wait = (ws, pred) => new Promise((res) => ws.on("message", function h(d, bin) { const v = bin ? new Uint8Array(d) : JSON.parse(d.toString()); if (pred(v)) { ws.off("message", h); res(v); } }));
+const host = new WebSocket(base + "/create");
+const room = await wait(host, (m) => m.t === "room");
+console.log("room", room.code);
+const g = new WebSocket(base + "/join/" + room.code.toLowerCase());
+const [j, pj] = await Promise.all([wait(g, (m) => m.t === "joined"), wait(host, (m) => m.t === "peer_join")]);
+console.log("joined", j.id, "host saw", pj.id);
+g.send(new Uint8Array([7, 8]));
+const fromG = await wait(host, (m) => m instanceof Uint8Array);
+console.log("host got", [...fromG]);
+host.send(new Uint8Array([0, 42]));
+console.log("guest got", [...(await wait(g, (m) => m instanceof Uint8Array))]);
+const bad = new WebSocket(base + "/join/ZZZZ");
+console.log("bad", (await wait(bad, (m) => m.t === "error")).reason);
+const left = wait(g, (m) => m.t === "error");
+host.close();
+console.log("guest after host left", (await left).reason);
+process.exit(0);

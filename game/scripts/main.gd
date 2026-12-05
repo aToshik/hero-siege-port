@@ -7,6 +7,8 @@ const GameScript = preload("res://scripts/game.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const WorldScript = preload("res://scripts/world3d.gd")
 const OverlayScript = preload("res://scripts/overlay.gd")
+const LobbyScript = preload("res://scripts/lobby.gd")
+const SessionScript = preload("res://scripts/net/session.gd")
 
 var game
 var hud
@@ -25,6 +27,11 @@ var force_pick := false
 var preview_pos := Vector2.ZERO
 var picking := false   # экран выбора героя
 var picked_once := false
+var session          # кооп-сессия (net/session.gd), живёт дольше одного забега
+var lobby            # меню и лобби (lobby.gd)
+var lobby_layer: CanvasLayer
+var relay_arg := ""
+var room_arg := ""
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -45,7 +52,68 @@ func _ready() -> void:
 			force_pick = true
 		elif a == "--flat":
 			flat = true
+		elif a.begins_with("--relay="):
+			relay_arg = a.substr(8)
+		elif a.begins_with("--room="):
+			room_arg = a.substr(7)
+	read_url_params()
+	session = SessionScript.new()
+	add_child(session)
+	session.left.connect(_on_session_left)
+	lobby_layer = CanvasLayer.new()
+	lobby_layer.layer = 5
+	add_child(lobby_layer)
+	lobby = Control.new()
+	lobby.set_script(LobbyScript)
+	lobby.main = self
+	lobby.session = session
+	lobby_layer.add_child(lobby)
 	start()
+	show_lobby(picking and shot_path == "")
+	if room_arg != "":
+		session.join(relay_url(), room_arg)
+		lobby.screen = "lobby"
+
+
+## ?room=KMRX и ?relay=... из адреса страницы (веб).
+func read_url_params() -> void:
+	if not OS.has_feature("web"):
+		return
+	var q := String(JavaScriptBridge.eval("location.search", true))
+	for part in q.trim_prefix("?").split("&", false):
+		var kv := part.split("=", true, 1)
+		if kv.size() == 2:
+			var v := kv[1].uri_decode()
+			if kv[0] == "room":
+				room_arg = v
+			elif kv[0] == "relay":
+				relay_arg = v
+
+
+func relay_url() -> String:
+	if relay_arg != "":
+		return relay_arg
+	return String(Cfg.load_json("net").get("relay", "ws://127.0.0.1:8787"))
+
+
+## Меню → «Играть одному»: старый экран выбора героя.
+func solo_pick() -> void:
+	show_lobby(false)
+
+
+func show_lobby(v: bool) -> void:
+	lobby.visible = v
+	if hud:
+		hud.visible = not v
+	if v and lobby_layer:
+		move_child(lobby_layer, -1)
+
+
+func _on_session_left(_reason: String) -> void:
+	# Связь закончилась: показываем причину в лобби, забег не трогаем, если он одиночный
+	show_lobby(true)
+	if lobby.screen != "lobby":
+		lobby.screen = "menu"
 
 
 func start(hk := "") -> void:
