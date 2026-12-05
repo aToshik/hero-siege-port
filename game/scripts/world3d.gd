@@ -259,8 +259,8 @@ func build_lighthouse_island() -> void:
 			if max(abs(q), abs(r), abs(-q - r)) != 3:
 				continue
 			var p := lh + Vector3(w * (q + r * 0.5), 0, w * 0.866 * r)
-			if p.x > lh.x + 3.0 and abs(p.z) < 6.0:
-				continue  # к мосту обзор свободный
+			if at_bridge_entrance(p, 6.0):
+				continue  # у входа на каждый открытый мост обзор свободный: горы перед камерой и тормозили, и закрывали бой
 			var hgt := rng.randf_range(-0.2, 0.6)
 			tint(put("res://assets/env/hex_grass.gltf", p + Vector3(0, hgt, 0), ts, 0), GRASS)
 			for k in 2 + rng.randi_range(0, 1):
@@ -275,7 +275,7 @@ func build_lighthouse_island() -> void:
 		var a := rng.randf() * TAU
 		var rr := rng.randf_range(5.6, 7.0)
 		var p2 := lh + Vector3(cos(a) * rr, 0, sin(a) * rr)
-		if p2.x > lh.x + 4.5 and abs(p2.z) < 3.5:
+		if at_bridge_entrance(p2, 3.5):
 			continue  # вход на мост свободен
 		tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][rng.randi() % 5], p2, rng.randf_range(5, 9), rng.randf() * TAU), ROCK)
 	# Припасы Смотрителей у Маяка
@@ -564,6 +564,18 @@ func build_far_islands() -> void:
 		add_child(b)
 		var gate := put("res://assets/env/fence_stone_straight.gltf", lh + dir * 6.6, 3.0, 0.0 if dir.x != 0 else PI / 2)
 		gate.position.y = 0
+
+
+## Точка острова Маяка (метры) в проходе к открытому мосту? hw — полуширина прохода.
+func at_bridge_entrance(p: Vector3, hw: float) -> bool:
+	var lh := to3(game.LH)
+	var v := Vector2(p.x - lh.x, p.z - lh.z)
+	for b in 4:
+		if game.open_bridges[b]:
+			var dv: Vector2 = game.BRIDGE_DIRS[b]
+			if v.dot(dv) > 3.0 and absf(v.dot(Vector2(-dv.y, dv.x))) < hw:
+				return true
+	return false
 
 
 ## Точка (в метрах, x/z) рядом с открытым мостом 2–4? Чтобы скалы не торчали сквозь доски.
