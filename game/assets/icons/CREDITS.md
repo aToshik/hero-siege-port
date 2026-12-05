@@ -35,4 +35,25 @@
 | `stat_radiance.svg` | crystal-shine | Lorc |
 | `upgrade.svg` | upgrade | Delapouite |
 | `fullscreen.svg` | expand | Delapouite |
+| `amber.svg` | amber-mosquito | Delapouite |
+| `it_belt.svg` | belt | Lucas |
+| `it_boots.svg` | boots | Lorc |
+| `it_breakwater.svg` | spiked-mace | Lorc |
+| `it_charm.svg` | gem-pendant | Lorc |
+| `it_cuirass.svg` | breastplate | Lorc |
+| `it_cutlass.svg` | machete | Lorc |
+| `it_dawn_censer.svg` | lantern-flame | Lorc |
+| `it_gaff.svg` | meat-hook | Lorc |
+| `it_gather_bell.svg` | bell-shield | Lorc |
+| `it_gloves.svg` | gloves | Delapouite |
+| `it_harpoon_blade.svg` | trident | Lorc |
+| `it_herald_fang.svg` | fangs | Skoll |
+| `it_lamp.svg` | candle-holder | Lorc |
+| `it_lh_armor.svg` | heavy-helm | Lorc |
+| `it_lh_heart.svg` | heart-tower | Lorc |
+| `it_mist_eye.svg` | crystal-eye | Lorc |
+| `it_ring.svg` | ring | Delapouite |
+| `it_sail_cloak.svg` | cape | Delapouite |
+| `it_storm_staff.svg` | wizard-staff | Lorc |
+| `it_vest.svg` | leather-vest | Lorc |
 Иконка веб-приложения (`web/icon-*.png`) собрана из `lighthouse` (Delapouite, CC BY 3.0).

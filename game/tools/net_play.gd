@@ -66,6 +66,8 @@ func _process(delta: float) -> bool:
 				g.cast(0)
 			if g.abil.points > 0:
 				g.learn(0)  # очко навыка: гость шлёт «изучить» хосту
+			if g.items.is_empty() and g.gold >= 300:
+				g.buy_item("vest")  # покупка в лавке: тоже через хоста
 		if g.time >= secs and not printed:
 			printed = true
 			var hs := []
@@ -73,7 +75,7 @@ func _process(delta: float) -> bool:
 				var rk := []
 				for a in h.abil.list:
 					rk.append(h.abil.rank(a))
-				hs.append("%d:%s(%d,%d) lvl%d gold%d ranks%s pts%d" % [h.slot, h.key, h.pos.x, h.pos.y, h.level, h.gold, rk, h.abil.points])
+				hs.append("%d:%s(%d,%d) lvl%d gold%d ranks%s pts%d items%s amber%d" % [h.slot, h.key, h.pos.x, h.pos.y, h.level, h.gold, rk, h.abil.points, h.items, h.amber])
 			print("SUMMARY role=%s slot=%d time=%.1f enemies=%d light=%d kills=%d heroes=%s in=%.1fKB/s out=%.1fKB/s" % [role, main.coop_local, g.time, g.enemies.size(), g.light, g.kills, hs, s.net.bytes_in / 1024.0 / g.time, s.net.bytes_out / 1024.0 / g.time])
 			return role != "host"
 		if printed and role == "host" and t > secs + 8:

@@ -69,6 +69,10 @@ func encode(g) -> PackedByteArray:
 		b.put_u8(h.abil.points)
 		for a in h.abil.list:
 			b.put_u8(h.abil.rank(a))
+		b.put_u16(h.amber)
+		b.put_u8(h.items.size())
+		for id in h.items:
+			b.put_u8(max(item_ids(g).find(id), 0))
 		b.put_u8(1 if h.online else 0)
 	# твари
 	b.put_u16(g.enemies.size())
@@ -169,6 +173,13 @@ func apply(g, data: PackedByteArray) -> void:
 		var rks := []
 		for k in ncd:
 			rks.append(b.get_u8())
+		var amb := b.get_u16()
+		var nit := b.get_u8()
+		var its := []
+		for k in nit:
+			var ids := item_ids(g)
+			var ii := b.get_u8()
+			its.append(ids[ii] if ii < ids.size() else ids[0])
 		var online := b.get_u8() == 1
 		if h == null:
 			continue
@@ -191,13 +202,16 @@ func apply(g, data: PackedByteArray) -> void:
 		for k in min(cds.size(), h.abil.list.size()):
 			h.abil.cd_left[h.abil.list[k].id] = cds[k]
 		h.abil.points = pts
+		h.amber = amb
+		var items_changed: bool = h.items != its
+		h.items = its
 		var ranks_changed := false
 		for k in min(rks.size(), h.abil.list.size()):
 			var aid = h.abil.list[k].id
 			if h.abil.ranks.get(aid, 0) != rks[k]:
 				h.abil.ranks[aid] = rks[k]
 				ranks_changed = true
-		if ranks_changed and not stats_changed:
+		if (ranks_changed or items_changed) and not stats_changed:
 			var prev2 = g.H
 			g.use_hero(h)
 			g.recalc()
@@ -312,3 +326,11 @@ func tick(g, delta: float) -> void:
 			g.use_hero(prev)
 		else:
 			h.pos = hi.from.lerp(hi.to, k)
+
+
+var _item_ids := []
+## Порядок предметов в снимке: ключи items.json (одинаковы у хоста и гостей одной сборки).
+func item_ids(g) -> Array:
+	if _item_ids.is_empty():
+		_item_ids = g.C_items.items.keys()
+	return _item_ids
