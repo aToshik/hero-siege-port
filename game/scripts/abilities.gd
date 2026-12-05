@@ -89,6 +89,8 @@ func tick(delta: float) -> void:
 	for k in cd_left.keys():
 		cd_left[k] -= delta
 	for z in g.zones.duplicate():
+		if int(z.get("own", 0)) != g.H.slot:
+			continue  # каждую зону ведёт умение её хозяина (в коопе героев несколько)
 		z.t -= delta
 		z.pulse -= delta
 		if z.type == "wall":
@@ -172,7 +174,7 @@ func on_kill(u) -> void:
 	# Морок: тварь, павшая в тумане Ткача, встаёт на нашу сторону
 	if u.raise_t > 0.0 and not u.ally:
 		for z in g.zones:
-			if z.raise > 0 and z.raised < z.raise and u.pos.distance_to(z.pos) <= z.r + u.size:
+			if int(z.get("raise", 0)) > 0 and z.raised < z.raise and u.pos.distance_to(z.pos) <= z.r + u.size:
 				z.raised += 1
 				g.raise_thrall(u, z.raise_dur)
 				break
@@ -407,7 +409,7 @@ func do_zone(a: Dictionary) -> bool:
 		"slow": float(val(a, "slow", 0.0)), "ignite": float(val(a, "ignite", 0.0)), "ignite_dur": float(a.get("ignite_dur", 3.0)),
 		"haste": float(val(a, "haste", 0.0)), "heal_pct": float(val(a, "heal_pct", 0.0)), "light_regen": float(val(a, "light_regen", 0.0)),
 		"invuln": bool(a.get("invuln", false)), "follow": bool(a.get("follow", false)), "raise": int(val(a, "raise", 0)), "raised": 0, "raise_dur": float(a.get("raise_dur", 10.0)),
-		"col": zone_color(a)}
+		"col": zone_color(a), "own": g.H.slot}
 	g.zones.append(z)
 	if a.has("dmg"):
 		var dmg := power_of(a)
@@ -428,14 +430,17 @@ func zone_color(a: Dictionary) -> Color:
 
 
 func do_wall(a: Dictionary) -> bool:
+	# стенка встаёт поперёк моста, на котором стоит герой; x — расстояние от Маяка вдоль моста
+	var b: int = g.bridge_at(g.hero_pos)
 	for z in g.zones.duplicate():
-		if z.type == "wall":
+		if z.type == "wall" and int(z.get("b", 0)) == b:
 			g.zones.erase(z)
-	var x: float = clamp(g.hero_pos.x + float(a.get("offset", 70.0)), g.BRIDGE.position.x + 20, g.BRIDGE.end.x - 60)
+	var x: float = clamp(g.along(g.hero_pos, b) + float(a.get("offset", 70.0)), g.BRIDGE_START + 20, g.BRIDGE_END - 60)
 	var hp: float = power_of(a, "hp") / g.d.spell_amp  # прочность от Мощи, не от Сияния
-	g.zones.append({"type": "wall", "pos": Vector2(x, g.BRIDGE.get_center().y), "r": g.BRIDGE.size.y * 0.5, "x": x,
-		"hp": hp, "max_hp": hp, "t": float(val(a, "dur", 6.0)), "pulse": 0.0, "col": Color(0.8, 0.8, 0.85)})
-	g.fx.append({"type": "ring", "p": Vector2(x, g.BRIDGE.get_center().y), "r": 60, "t": 0.4, "max": 0.4, "col": Color(0.9, 0.9, 1.0)})
+	var wp: Vector2 = g.bridge_point(b, x, 0.0)
+	g.zones.append({"type": "wall", "pos": wp, "r": g.BRIDGE_HW, "x": x, "b": b, "dir": g.BRIDGE_DIRS[b],
+		"hp": hp, "max_hp": hp, "t": float(val(a, "dur", 6.0)), "pulse": 0.0, "col": Color(0.8, 0.8, 0.85), "own": g.H.slot})
+	g.fx.append({"type": "ring", "p": wp, "r": 60, "t": 0.4, "max": 0.4, "col": Color(0.9, 0.9, 1.0)})
 	return true
 
 

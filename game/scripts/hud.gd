@@ -110,8 +110,13 @@ func press(id: String) -> void:
 		return
 	if game.state != "play":
 		if id == "restart":
-			main.start()
+			if main.coop:
+				main.coop_again()
+			else:
+				main.start()
 		return
+	if main.coop and id in ["speed", "pause"]:
+		return  # в коопе время общее
 	match id:
 		"ab0": game.cast(0)
 		"ab1": game.cast(1)
@@ -130,7 +135,10 @@ func press(id: String) -> void:
 			paused = not paused
 			Engine.time_scale = 0.0 if paused else speed_steps[speed_i]
 		"restart":
-			main.start()
+			if main.coop:
+				main.session.leave()
+			else:
+				main.start()
 
 
 # ================= Отрисовка =================
@@ -227,9 +235,12 @@ func _draw() -> void:
 	panel(gr, 12)
 	coin(Vector2(gr.position.x + 26, gr.position.y + 22))
 	text(Vector2(gr.position.x + 48, gr.position.y + 31), "%d" % game.gold, 24, GOLD_HI)
-	small_btn("speed", Rect2(S.x - 262, 60, 70, 34), "x%d" % int(speed_steps[speed_i]), false)
-	small_btn("pause", Rect2(S.x - 186, 60, 84, 34), "Пауза" if not paused else "Дальше", paused)
-	small_btn("restart", Rect2(S.x - 96, 60, 84, 34), "Заново", false)
+	if main.coop:
+		small_btn("restart", Rect2(S.x - 96, 60, 84, 34), "Выйти", false)
+	else:
+		small_btn("speed", Rect2(S.x - 262, 60, 70, 34), "x%d" % int(speed_steps[speed_i]), false)
+		small_btn("pause", Rect2(S.x - 186, 60, 84, 34), "Пауза" if not paused else "Дальше", paused)
+		small_btn("restart", Rect2(S.x - 96, 60, 84, 34), "Заново", false)
 
 	# --- Стик ---
 	if joy_index >= 0:
@@ -288,7 +299,7 @@ func _draw() -> void:
 		text_c(Vector2(S.x / 2, S.y / 2 - 70), "ПОБЕДА" if win else "МАЯК ПОГАС", 52, GOLD_HI if win else MIST.lightened(0.3))
 		text_c(Vector2(S.x / 2, S.y / 2 - 22), game.end_reason, 22, INK)
 		text_c(Vector2(S.x / 2, S.y / 2 + 14), "Время %s   Убийств %d   Уровень %d" % [game.fmt_time(game.time), game.kills, game.level], 18, Color(0.8, 0.78, 0.88))
-		big_btn("restart", Rect2(S.x / 2 - 120, S.y / 2 + 50, 240, 60), "Ещё раз", true)
+		big_btn("restart", Rect2(S.x / 2 - 120, S.y / 2 + 50, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
 
 
 func draw_pick(S: Vector2) -> void:

@@ -1,0 +1,16 @@
+{
+  "name": "mayak-relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "local": "node local.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

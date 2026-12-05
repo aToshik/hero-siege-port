@@ -7,6 +7,9 @@ const GameScript = preload("res://scripts/game.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const WorldScript = preload("res://scripts/world3d.gd")
 const OverlayScript = preload("res://scripts/overlay.gd")
+const LobbyScript = preload("res://scripts/lobby.gd")
+const SessionScript = preload("res://scripts/net/session.gd")
+const SnapshotScript = preload("res://scripts/net/snapshot.gd")
 
 var game
 var hud
@@ -28,6 +31,18 @@ var force_pick := false
 var preview_pos := Vector2.ZERO
 var picking := false   # экран выбора героя
 var picked_once := false
+var session          # кооп-сессия (net/session.gd), живёт дольше одного забега
+var lobby            # меню и лобби (lobby.gd)
+var lobby_layer: CanvasLayer
+var relay_arg := ""
+var room_arg := ""
+var coop := false         # идёт кооп-забег (хост или гость)
+var coop_players := []    # [{slot, key}]
+var coop_local := 0
+var bot_players := []
+var cam_dist := 19.0     # tools/sim.gd: несколько героев без сети
+var snap                  # net/snapshot.gd
+var snap_t := 0.0
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -53,10 +68,125 @@ func _ready() -> void:
 			force_pick = true
 		elif a == "--flat":
 			flat = true
+		elif a.begins_with("--cam-dist="):
+			cam_dist = float(a.substr(11))
+		elif a.begins_with("--players=") and bot_players.is_empty():
+			var ks := a.substr(10).split(",")
+			for i in min(ks.size(), 4):
+				bot_players.append({"slot": i, "key": ks[i]})
+		elif a.begins_with("--relay="):
+			relay_arg = a.substr(8)
+		elif a.begins_with("--room="):
+			room_arg = a.substr(7)
 	if OS.has_feature("web"):
 		perf = bool(JavaScriptBridge.eval("location.search.indexOf('perf') >= 0", true))
 	perf = perf or bench
+	read_url_params()
+	session = SessionScript.new()
+	add_child(session)
+	session.left.connect(_on_session_left)
+	session.game_started.connect(_on_coop_start)
+	session.remote_input.connect(func(slot, mv): if coop and game: game.set_input(slot, mv))
+	session.remote_action.connect(func(slot, a, arg): if coop and game: game.act(slot, a, arg))
+	session.snapshot.connect(func(data): if coop and game and snap: snap.apply(game, data))
+	session.banner.connect(func(t): if hud: hud.show_banner(t))
+	session.changed.connect(_on_session_changed)
+	lobby_layer = CanvasLayer.new()
+	lobby_layer.layer = 5
+	add_child(lobby_layer)
+	lobby = Control.new()
+	lobby.set_script(LobbyScript)
+	lobby.main = self
+	lobby.session = session
+	lobby_layer.add_child(lobby)
 	start()
+	show_lobby((picking and shot_path == "") or "--menu" in OS.get_cmdline_user_args())
+	if room_arg != "":
+		session.join(relay_url(), room_arg)
+		lobby.screen = "lobby"
+
+
+## ?room=KMRX и ?relay=... из адреса страницы (веб).
+func read_url_params() -> void:
+	if not OS.has_feature("web"):
+		return
+	var q := String(JavaScriptBridge.eval("location.search", true))
+	for part in q.trim_prefix("?").split("&", false):
+		var kv := part.split("=", true, 1)
+		if kv.size() == 2:
+			var v := kv[1].uri_decode()
+			if kv[0] == "room":
+				room_arg = v
+			elif kv[0] == "relay":
+				relay_arg = v
+
+
+func relay_url() -> String:
+	if relay_arg != "":
+		return relay_arg
+	return String(Cfg.load_json("net").get("relay", "ws://127.0.0.1:8787"))
+
+
+## Меню → «Играть одному»: старый экран выбора героя.
+func solo_pick() -> void:
+	show_lobby(false)
+
+
+func show_lobby(v: bool) -> void:
+	lobby.visible = v
+	if hud:
+		hud.visible = not v
+	if v and lobby_layer:
+		move_child(lobby_layer, -1)
+
+
+func _on_session_left(_reason: String) -> void:
+	# Связь закончилась: показываем причину в лобби, забег не трогаем, если он одиночный
+	show_lobby(true)
+	if lobby.screen != "lobby":
+		lobby.screen = "menu"
+	if coop:
+		coop = false
+		if game:
+			game.state = "lose" if game.state == "play" else game.state
+			game.net_role = "solo"
+
+
+## Хост нажал «В бой» (или гость получил старт): строим кооп-забег из слотов лобби.
+func _on_coop_start(_seed: int) -> void:
+	coop_players = []
+	for i in session.slots.size():
+		var sl: Dictionary = session.slots[i]
+		if not sl.is_empty():
+			coop_players.append({"slot": i, "key": String(sl.hero)})
+	coop_local = session.my_slot
+	coop = true
+	picked_once = true
+	hero_key = String(session.slots[coop_local].hero)
+	start()
+	show_lobby(false)
+
+
+## Гость: хост вернул всех в лобби. Хост/гость: кто в сети.
+func _on_session_changed() -> void:
+	if coop and not session.in_game and not session.is_host:
+		coop = false
+		show_lobby(true)
+		lobby.screen = "lobby"
+	if coop and game and session.is_host:
+		for i in session.slots.size():
+			var h = game.hero_by_slot.get(i)
+			if h:
+				h.online = not session.slots[i].is_empty() and session.slots[i].get("online", true)
+
+
+## Кнопка «Ещё раз» в кооп-забеге: все возвращаются в лобби той же комнаты.
+func coop_again() -> void:
+	if session.is_host:
+		session.back_to_lobby()
+	coop = false
+	show_lobby(true)
+	lobby.screen = "lobby"
 
 
 func start(hk := "") -> void:
@@ -74,6 +204,20 @@ func start(hk := "") -> void:
 	game = Node2D.new()
 	game.set_script(GameScript)
 	game.hero_key = hero_key
+	snap = null
+	if not bot_players.is_empty():
+		game.players = bot_players.duplicate(true)
+	if coop:
+		Engine.time_scale = 1.0
+		game.players = coop_players.duplicate(true)
+		game.local_slot = coop_local
+		game.net_role = "host" if session.is_host else "guest"
+		snap = SnapshotScript.new()
+		snap.interval = 1.0 / float(Cfg.load_json("net").get("snapshot_hz", 15))
+		if session.is_host:
+			game.announced.connect(session.send_banner)
+		else:
+			game.remote_act = session.send_action
 	add_child(game)
 	game.visible = flat
 	if flat:
@@ -87,6 +231,7 @@ func start(hk := "") -> void:
 		world.game = game
 		world.hero_key = hero_key
 		world.off = off
+		world.cam_dist = cam_dist
 		add_child(world)
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -136,6 +281,17 @@ func update_quality(delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
+	if coop and game and snap:
+		if session.is_host:
+			snap_t += _delta
+			if snap_t >= snap.interval:
+				snap_t = fmod(snap_t, snap.interval)
+				session.send_snapshot(snap.encode(game))
+		else:
+			snap.tick(game, _delta)
+			var lh = game.local_hero()
+			if lh:
+				session.send_input(lh.mv, _delta)
 	if autocast and game and game.state == "play" and not picking:
 		for i in 3:
 			game.cast(i)

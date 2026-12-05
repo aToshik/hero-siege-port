@@ -20,6 +20,7 @@ const CREATURES := {
 var game
 var off: PackedStringArray = []   # отладка: что выключить (fog, units, fx, labels, world)
 var hero_key := "signal"
+var cam_dist := 19.0     # отладка: -- --cam-dist=60 показывает все мосты сверху
 
 var cam: Camera3D
 var cam_target := Vector3.ZERO
@@ -29,16 +30,17 @@ var lamp_core: MeshInstance3D
 var beam_pivot: Node3D
 var nest_root: Node3D
 var nest_core: MeshInstance3D
+var nest_cores: Array = []   # [{core, nest}] на каждое открытое гнездо
+var build_parent: Node       # куда собирать мост и гнездо (повёрнутый узел для мостов 2–4)
 var nest_light: OmniLight3D
 var abyss_mat: ShaderMaterial
 var mist_mats: Array = []
 var env: Environment
 
-var hero_node: Node3D
+var hero_node: Node3D   # свой герой (для совместимости)
 var hero_anim: AnimationPlayer
-var hero_prev_cd := 0.0
-var hero_last_pos := Vector2.ZERO
-var hero_dead_shown := false
+var hero_vis := {}       # slot -> {node, anim, key, prev_cd, last_pos, dead_shown}
+const SLOT_COLS := [Color(0.4, 1.0, 0.5), Color(0.45, 0.75, 1.0), Color(1.0, 0.85, 0.35), Color(0.95, 0.5, 0.75)]
 
 var units := {}          # Unit -> {node, anim, prev_pos, prev_cd, hit}
 var corpses: Array = []  # {node, t}
@@ -68,8 +70,30 @@ func _ready() -> void:
 	build_environment()
 	build_abyss()
 	build_lighthouse_island()
+	build_parent = self
 	build_bridge()
 	build_nest_island()
+	nest_cores.append({"core": nest_core, "nest": game.nests[0] if game.nests.size() > 0 else {}})
+	# Мосты других игроков: та же сборка, повёрнутая вокруг Маяка
+	var lh3 := to3(game.LH)
+	var ni := 1
+	for b in range(1, 4):
+		if not game.open_bridges[b]:
+			continue
+		var dv: Vector2 = game.BRIDGE_DIRS[b]
+		var pivot := Node3D.new()
+		pivot.position = lh3
+		pivot.rotation.y = atan2(-dv.y, dv.x)
+		add_child(pivot)
+		var holder := Node3D.new()
+		holder.position = -lh3
+		pivot.add_child(holder)
+		build_parent = holder
+		build_bridge()
+		build_nest_island()
+		nest_cores.append({"core": nest_core, "nest": game.nests[ni] if ni < game.nests.size() else {}})
+		ni += 1
+	build_parent = self
 	build_far_islands()
 	merge_static()
 	if not "fog" in off:
@@ -77,10 +101,9 @@ func _ready() -> void:
 	build_hero()
 	cam = Camera3D.new()
 	cam.fov = 42
-	cam.far = 220
+	cam.far = 220 + cam_dist * 2.0
 	add_child(cam)
 	cam.make_current()
-	cam_target = to3(game.hero_pos)
 	update_camera(1.0)
 
 
@@ -97,7 +120,7 @@ func put(path: String, pos: Vector3, scl := 1.0, rot_y := 0.0, parent: Node = nu
 	n.position = pos
 	n.scale = Vector3.ONE * scl
 	n.rotation.y = rot_y
-	(parent if parent else self).add_child(n)
+	(parent if parent else (build_parent if build_parent else self)).add_child(n)
 	return n
 
 
@@ -389,16 +412,16 @@ func build_bridge() -> void:
 		var plank := box(Vector3(pw - 0.05, 0.18, (z1 - z0) + 0.5 + rng.randf_range(-0.15, 0.15)), woods[rng.randi() % woods.size()])
 		plank.position = Vector3(x + pw / 2, -0.09 + rng.randf_range(-0.03, 0.02), (z0 + z1) / 2 + rng.randf_range(-0.1, 0.1))
 		plank.rotation.y = rng.randf_range(-0.03, 0.03)
-		add_child(plank)
+		build_parent.add_child(plank)
 		x += pw
 	# Продольные балки и перила
 	for z in [z0 - 0.1, z1 + 0.1]:
 		var bb := box(Vector3(x1 - x0, 0.35, 0.35), beam_mat)
 		bb.position = Vector3((x0 + x1) / 2, -0.3, z)
-		add_child(bb)
+		build_parent.add_child(bb)
 		var rail := box(Vector3(x1 - x0, 0.14, 0.14), beam_mat)
 		rail.position = Vector3((x0 + x1) / 2, 1.0, z)
-		add_child(rail)
+		build_parent.add_child(rail)
 	# Столбы перил и опоры, уходящие в Мглу
 	var stone := StandardMaterial3D.new()
 	stone.albedo_color = Color(0.5, 0.48, 0.5)
@@ -408,14 +431,14 @@ func build_bridge() -> void:
 		for z in [z0 - 0.1, z1 + 0.1]:
 			var post := box(Vector3(0.22, 1.3, 0.22), beam_mat)
 			post.position = Vector3(px, 0.45, z)
-			add_child(post)
+			build_parent.add_child(post)
 		if i % 3 == 1:
 			var pillar := cyl(0.9, 1.3, 9.0, 7, stone)
 			pillar.position = Vector3(px, -4.9, (z0 + z1) / 2)
-			add_child(pillar)
+			build_parent.add_child(pillar)
 			var cap := box(Vector3(0.6, 0.5, z1 - z0 + 1.0), beam_mat)
 			cap.position = Vector3(px, -0.55, (z0 + z1) / 2)
-			add_child(cap)
+			build_parent.add_child(cap)
 		if i % 3 == 2:
 			# фонари вдоль моста: держат кусочек света
 			var side := 1.0 if (i / 3) % 2 == 0 else -1.0
@@ -434,7 +457,7 @@ func build_nest_island() -> void:
 	hex_island(c, 1, 2.2, rng, true)
 	nest_root = Node3D.new()
 	nest_root.position = np
-	add_child(nest_root)
+	build_parent.add_child(nest_root)
 	# Кольцо обломанных колонн вокруг разлома
 	for i in 9:
 		var a := TAU * i / 9.0
@@ -493,6 +516,8 @@ func build_far_islands() -> void:
 	var spots := [Vector3(-1, -4.0, -17), Vector3(8, -5.0, 15), Vector3(-30, -3.5, 12), Vector3(26, -4.5, -16), Vector3(-26, -3.0, -16), Vector3(3, -6.0, 24), Vector3(18, -4.0, 19), Vector3(-12, -5.0, 20), Vector3(34, -3.5, 6), Vector3(12, -5.5, -22)]
 	for p in spots:
 		var ts := rng.randf_range(1.4, 2.0)
+		if near_open_bridge(Vector2(p.x, p.z), 6.0):
+			continue
 		tint(put("res://assets/env/hex_grass.gltf", p, ts, rng.randf() * TAU), GRASS)
 		for k in 3:
 			soil(put("res://assets/env/hex_grass_bottom.gltf", p + Vector3(0, -ts * (2.0 * k + 1.0), 0), ts * (0.95 - 0.2 * k), rng.randf() * TAU))
@@ -503,12 +528,28 @@ func build_far_islands() -> void:
 	wood.albedo_color = Color(0.42, 0.28, 0.18)
 	var lh := to3(game.LH)
 	for dir in [Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(-1, 0, 0)]:
+		var bi: int = game.BRIDGE_DIRS.find(Vector2(dir.x, dir.z))
+		if bi >= 0 and game.open_bridges[bi]:
+			continue  # мост открыт: вместо обрубка стоит настоящий
 		var len := 14.0
 		var b := box(Vector3(5.6, 0.2, len) if dir.x == 0 else Vector3(len, 0.2, 5.6), wood)
 		b.position = lh + dir * (7.0 + len / 2) + Vector3(0, -0.12, 0)
 		add_child(b)
 		var gate := put("res://assets/env/fence_stone_straight.gltf", lh + dir * 6.6, 3.0, 0.0 if dir.x != 0 else PI / 2)
 		gate.position.y = 0
+
+
+## Точка (в метрах, x/z) рядом с открытым мостом 2–4? Чтобы скалы не торчали сквозь доски.
+func near_open_bridge(p: Vector2, r: float) -> bool:
+	var lh := to3(game.LH)
+	for b in range(1, 4):
+		if game.open_bridges[b]:
+			var dv: Vector2 = game.BRIDGE_DIRS[b]
+			var v := p - Vector2(lh.x, lh.z)
+			var a := v.dot(dv)
+			if a > 0 and abs(v.dot(Vector2(-dv.y, dv.x))) < 3.0 + r:
+				return true
+	return false
 
 
 func build_mist_layers() -> void:
@@ -664,30 +705,37 @@ func set_loop(ap: AnimationPlayer, names: Array) -> void:
 
 
 func build_hero() -> void:
-	if hero_node:
-		hero_node.queue_free()
-	var h: Dictionary = HeroModels.get_cfg(hero_key)
-	hero_node = scene(h.scene)
-	hero_node.scale = Vector3.ONE * h.scale
-	HeroModels.dress(hero_node, h)
-	merge_skinned(hero_node, "hero:" + hero_key)
-	add_child(hero_node)
-	hero_anim = anim_of(hero_node)
-	set_loop(hero_anim, ["Idle", "Run"])
-	play(hero_anim, "Idle")
-	# Мягкий свет вокруг Смотрителя
-	# Кольцо выделения под ногами
-	var ring := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(1.6, 1.6)
-	ring.mesh = pm
-	var rm := ShaderMaterial.new()
-	rm.shader = ring_shader
-	rm.set_shader_parameter("col", Color(0.4, 1.0, 0.5))
-	rm.set_shader_parameter("fade", 0.6)
-	ring.material_override = rm
-	ring.position.y = 0.04
-	hero_node.add_child(ring)
+	for v in hero_vis.values():
+		v.node.queue_free()
+	hero_vis.clear()
+	for h in game.heroes:
+		var mine: bool = h.slot == game.local_slot
+		var hc: Dictionary = HeroModels.get_cfg(h.key)
+		var n := scene(hc.scene)
+		n.scale = Vector3.ONE * hc.scale
+		HeroModels.dress(n, hc)
+		merge_skinned(n, "hero:" + h.key)
+		add_child(n)
+		var ap := anim_of(n)
+		set_loop(ap, ["Idle", "Run"])
+		play(ap, "Idle")
+		# Кольцо под ногами: своё зелёное, у товарищей цвет их слота
+		var ring := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(1.6, 1.6)
+		ring.mesh = pm
+		var rm := ShaderMaterial.new()
+		rm.shader = ring_shader
+		rm.set_shader_parameter("col", SLOT_COLS[0] if mine or game.heroes.size() == 1 else SLOT_COLS[h.slot])
+		rm.set_shader_parameter("fade", 0.6)
+		ring.material_override = rm
+		ring.position.y = 0.04
+		n.add_child(ring)
+		n.position = to3(h.pos)
+		hero_vis[h.slot] = {"node": n, "anim": ap, "key": h.key, "prev_cd": 0.0, "last_pos": h.pos, "dead_shown": false}
+		if mine:
+			hero_node = n
+			hero_anim = ap
 
 
 func spawn_unit_visual(u) -> Dictionary:
@@ -728,33 +776,38 @@ func _process(delta: float) -> void:
 
 
 func sync_hero(delta: float) -> void:
-	var dead: bool = game.hero_dead > 0.0
-	if dead != hero_dead_shown:
-		hero_dead_shown = dead
+	for h in game.heroes:
+		var v: Dictionary = hero_vis.get(h.slot, {})
+		if v.is_empty():
+			continue
+		var ap: AnimationPlayer = v.anim
+		var dead: bool = h.dead > 0.0
+		if dead != v.dead_shown:
+			v.dead_shown = dead
+			if dead:
+				play(ap, "Death", 0.1)
+			else:
+				play(ap, "Idle", 0.0)
+				ring_fx(h.pos, 1.6, Color(0.6, 0.85, 1.0), 0.5)
 		if dead:
-			play(hero_anim, "Death", 0.1)
-		else:
-			play(hero_anim, "Idle", 0.0)
-			ring_fx(game.hero_pos, 1.6, Color(0.6, 0.85, 1.0), 0.5)
-	if dead:
-		return
-	var p: Vector2 = game.hero_pos
-	hero_node.position = to3(p)
-	var moved := p.distance_to(hero_last_pos) > 0.5
-	var face: Vector2 = game.hero_dir
-	if game.attack_cd_left > hero_prev_cd + 0.01:
-		var hk: Dictionary = HeroModels.get_cfg(hero_key)
-		play(hero_anim, hk.attack, 0.05, 1.6)
-		hero_anim.queue("Run" if moved else "Idle")
-	elif moved:
-		if hero_anim.current_animation in ["Idle", "Run", ""] or not hero_anim.is_playing():
-			play(hero_anim, "Run", 0.12)
-	elif hero_anim.current_animation == "Run" or not hero_anim.is_playing():
-		play(hero_anim, "Idle", 0.2)
-	hero_prev_cd = game.attack_cd_left
-	hero_last_pos = p
-	var target_yaw := atan2(face.x, face.y)
-	hero_node.rotation.y = lerp_angle(hero_node.rotation.y, target_yaw, clamp(delta * 14.0, 0.0, 1.0))
+			continue
+		var p: Vector2 = h.pos
+		v.node.position = to3(p)
+		var moved: bool = p.distance_to(v.last_pos) > 0.5
+		var face: Vector2 = h.dir
+		if h.attack_cd_left > v.prev_cd + 0.01:
+			var hk: Dictionary = HeroModels.get_cfg(v.key)
+			play(ap, hk.attack, 0.05, 1.6)
+			ap.queue("Run" if moved else "Idle")
+		elif moved:
+			if ap.current_animation in ["Idle", "Run", ""] or not ap.is_playing():
+				play(ap, "Run", 0.12)
+		elif ap.current_animation == "Run" or not ap.is_playing():
+			play(ap, "Idle", 0.2)
+		v.prev_cd = h.attack_cd_left
+		v.last_pos = p
+		var target_yaw := atan2(face.x, face.y)
+		v.node.rotation.y = lerp_angle(v.node.rotation.y, target_yaw, clamp(delta * 14.0, 0.0, 1.0))
 
 
 var pools := {}          # kind -> [visual dict]
@@ -824,7 +877,8 @@ func sync_units(delta: float) -> void:
 		var attacked: bool = u.cd_left > v.prev_cd + 0.01
 		if attacked:
 			# удар: смотрим на цель (герой рядом или Маяк)
-			var tgt: Vector2 = game.hero_pos if u.pos.distance_to(game.hero_pos) < game.AGGRO_R * 1.8 and game.hero_dead <= 0 else game.LH
+			var th = game.nearest_hero(u.pos, game.AGGRO_R * 1.8)
+			var tgt: Vector2 = th.pos if th != null else game.LH
 			var dir: Vector2 = tgt - u.pos
 			n.rotation.y = atan2(dir.x, dir.y)
 			play(ap, v.cfg.attack, 0.05, 1.4)
@@ -874,8 +928,9 @@ func consume_fx() -> void:
 			continue
 		f["seen"] = true
 		if f.type == "shot":
-			var hero_shot: bool = f.a.distance_to(game.hero_pos) < 4.0
-			var hc: Dictionary = HeroModels.get_cfg(hero_key)
+			var shooter = game.nearest_hero(f.a, 4.0)
+			var hero_shot: bool = shooter != null
+			var hc: Dictionary = HeroModels.get_cfg(shooter.key) if shooter != null else {}
 			var basic: bool = hero_shot and absf(float(f.max) - 0.12) < 0.005  # обычная атака героя
 			if basic and hc.get("melee", false):
 				spark(to3(f.b, 1.0), Color(1.0, 0.85, 0.6))  # удар клинком: искры на цели
@@ -1109,23 +1164,34 @@ func update_world(delta: float) -> void:
 	sun.light_energy = lerp(sun.light_energy, 0.55 if storm else 1.15, delta)
 	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.6, 0.35, 0.6) if storm else Color(0.55, 0.5, 0.72), delta)
 	# Гнездо
-	if nest_root:
-		var alive: bool = game.nest.hp > 0
-		nest_core.visible = alive
-		nest_core.rotation.y += delta * 0.8
-		nest_core.position.y = 1.9 + sin(Time.get_ticks_msec() * 0.002) * 0.2
-		var pulse := 0.9 + (1.0 if storm else 0.0) + (1.5 if game.nest.hit_t > 0 else 0.0)
-		(nest_core.material_override as StandardMaterial3D).emission_energy_multiplier = pulse
+	for nc in nest_cores:
+		var core: MeshInstance3D = nc.core
+		var ns: Dictionary = nc.nest
+		if core == null or ns.is_empty():
+			continue
+		core.visible = ns.hp > 0
+		core.rotation.y += delta * 0.8
+		core.position.y = 1.9 + sin(Time.get_ticks_msec() * 0.002) * 0.2
+		var pulse := 0.9 + (1.0 if storm else 0.0) + (1.5 if ns.hit_t > 0 else 0.0)
+		(core.material_override as StandardMaterial3D).emission_energy_multiplier = pulse
 
 
 func update_camera(delta: float) -> void:
-	var t: Vector3 = to3(game.hero_pos) if game.hero_dead <= 0 else to3(game.LH)
-	# держим кадр чуть впереди героя по ходу моста
-	t.x = clamp(t.x + 3.0, -10.0, 16.0)
-	t.z = clamp(t.z * 0.5, -2.0, 2.0)
+	# свой герой; держим кадр чуть впереди по ходу его моста (у Маяка — его мост)
+	var lh = game.local_hero()
+	var p: Vector2 = lh.pos if lh and lh.dead <= 0 else game.LH
+	var b: int = lh.slot if lh else 0
+	if p.distance_to(game.LH) > game.ISLAND_R:
+		b = game.bridge_at(p)
+	var dv: Vector2 = game.BRIDGE_DIRS[b]
+	var side := Vector2(-dv.y, dv.x)
+	var a: float = clamp((p - game.LH).dot(dv) / S + 3.0, 4.7, 30.7)
+	var c: float = clamp((p - game.LH).dot(side) / S * 0.5, -2.0, 2.0)
+	var lh3 := to3(game.LH)
+	var t := lh3 + Vector3(dv.x, 0, dv.y) * a + Vector3(side.x, 0, side.y) * c
 	cam_target = cam_target.lerp(t, clamp(delta * 3.0, 0.0, 1.0))
 	var pitch := deg_to_rad(54.0)
-	var dist := 19.0
+	var dist := cam_dist
 	cam.position = cam_target + Vector3(0, sin(pitch) * dist, cos(pitch) * dist)
 	cam.look_at(cam_target, Vector3.UP)
 
@@ -1160,7 +1226,7 @@ func sync_zones(delta: float) -> void:
 				var hr: float = clamp(z.hp / max(z.max_hp, 1.0), 0.0, 1.0)
 				root.scale.y = 0.4 + 0.6 * hr
 				if v.last_hp > z.hp:
-					root.position.x += randf_range(-0.08, 0.08)
+					root.position += Vector3(randf_range(-0.08, 0.08), 0, randf_range(-0.08, 0.08))
 				v["last_hp"] = z.hp
 			"bell":
 				v.bell.rotation.z = sin(tsec * 3.0) * 0.35
@@ -1210,6 +1276,9 @@ func make_zone(z: Dictionary) -> Dictionary:
 		seam.position = Vector3(0, 1.1, 0)
 		root.add_child(seam)
 		ring_fx(z.pos, 1.8, Color(1.0, 0.6, 0.3), 0.4)
+		# в коопе стенка бывает на западном, северном или южном мосту: поворачиваем поперёк него
+		var wd: Vector2 = z.get("dir", Vector2.RIGHT)
+		root.rotation.y = atan2(-wd.y, wd.x)
 		return {"root": root, "kind": "wall"}
 	var kind := "disc"
 	if z.type in ["puddle", "ash_rain"]:

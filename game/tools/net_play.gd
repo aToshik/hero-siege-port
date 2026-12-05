@@ -1,0 +1,76 @@
+extends SceneTree
+## Сквозная проверка кооператива: несколько процессов игры через релей.
+##   node ../relay/local.mjs &
+##   godot --headless -s res://tools/net_play.gd -- --flat --role=host --guests=3 --code-file=/tmp/room.txt &
+##   godot --headless -s res://tools/net_play.gd -- --flat --role=guest --code-file=/tmp/room.txt   (×3)
+## Хост ждёт гостей, запускает бой; все печатают сводку через --secs секунд игры.
+var main
+var role := "host"
+var guests := 1
+var code_file := "/tmp/room.txt"
+var secs := 40.0
+var relay := "ws://127.0.0.1:8787"
+var t := 0.0
+var joined := false
+var printed := false
+var mv_t := 0.0
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--role="): role = a.substr(7)
+		elif a.begins_with("--guests="): guests = int(a.substr(9))
+		elif a.begins_with("--code-file="): code_file = a.substr(12)
+		elif a.begins_with("--secs="): secs = float(a.substr(7))
+		elif a.begins_with("--relay="): relay = a.substr(8)
+	main = load("res://main.tscn").instantiate()
+	root.add_child(main)
+
+var dbg_t := 0
+func _process(delta: float) -> bool:
+	t = Time.get_ticks_msec() / 1000.0   # реальное время: в меню time_scale = 0
+	if int(t) / 3 != dbg_t:
+		dbg_t = int(t) / 3
+		var sx = main.session
+		print("[%s] t=%d status=%s slot=%d players=%d in_game=%s coop=%s gtime=%.1f" % [role, t, sx.status, sx.my_slot, sx.player_count(), sx.in_game, main.coop, main.game.time if main.game else -1.0])
+	var s = main.session
+	if t > secs + 60.0:
+		print("FAIL timeout role=", role, " status=", s.status, " slot=", s.my_slot)
+		return true
+	if role == "host":
+		if not joined:
+			s.host(relay, "signal")
+			main.lobby.screen = "lobby"
+			joined = true
+		if s.code() != "" and not FileAccess.file_exists(code_file):
+			var f := FileAccess.open(code_file, FileAccess.WRITE)
+			f.store_string(s.code())
+			f.close()
+		if not s.in_game and s.player_count() == guests + 1 and s.can_start():
+			s.start()
+	else:
+		if not joined and FileAccess.file_exists(code_file):
+			var c := FileAccess.get_file_as_string(code_file).strip_edges()
+			if c.length() == 4:
+				s.join(relay, c)
+				joined = true
+		if s.my_slot > 0 and not s.in_game and not s.slots[s.my_slot].get("ready", false):
+			s.pick(["smith", "signal", "weaver"][s.my_slot % 3])
+			s.set_ready(true)
+	var g = main.game
+	if main.coop and g:
+		# гость водит своего героя по кругу и жмёт умение
+		mv_t += 1.0 / 60.0
+		if role != "host":
+			main.hud.joy_vector = Vector2(cos(mv_t), sin(mv_t * 0.7))
+			if int(mv_t * 2) % 7 == 0:
+				g.cast(0)
+		if g.time >= secs and not printed:
+			printed = true
+			var hs := []
+			for h in g.heroes:
+				hs.append("%d:%s(%d,%d) lvl%d gold%d" % [h.slot, h.key, h.pos.x, h.pos.y, h.level, h.gold])
+			print("SUMMARY role=%s slot=%d time=%.1f enemies=%d light=%d kills=%d heroes=%s in=%.1fKB/s out=%.1fKB/s" % [role, main.coop_local, g.time, g.enemies.size(), g.light, g.kills, hs, s.net.bytes_in / 1024.0 / g.time, s.net.bytes_out / 1024.0 / g.time])
+			return role != "host"
+		if printed and role == "host" and t > secs + 8:
+			return true
+	return false

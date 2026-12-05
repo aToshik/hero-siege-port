@@ -1,6 +1,11 @@
 extends Node2D
-## Симуляция забега на одного игрока и отрисовка примитивами.
+## Симуляция забега на 1–4 Смотрителей и отрисовка примитивами.
 ## Все числа баланса берутся из res://config/*.json.
+##
+## Кооп: у каждого игрока свой герой (Hero) и свой мост. Поля hero_*, stats, gold, abil и т.п.
+## читают «текущего» героя H: перед ходом героя игра переключает H (use_hero), поэтому
+## abilities.gd и HUD работают с одним героем, как раньше. После шага H = свой (local_slot).
+## net_role: solo / host (считает бой) / guest (только рисует снимки, см. net/snapshot.gd).
 
 # --- Геометрия арены (мировые координаты 1280×720) ---
 const LH := Vector2(170, 300)          # Маяк
@@ -11,16 +16,37 @@ const NEST_POS := Vector2(1185, 300)
 const SPAWN_X := 1130.0
 const AGGRO_R := 210.0
 
+# --- Мосты: Маяк в центре, мост на каждую сторону света. Мост i принадлежит слоту i. ---
+const BRIDGE_DIRS := [Vector2(1, 0), Vector2(-1, 0), Vector2(0, -1), Vector2(0, 1)]
+const BRIDGE_START := 120.0   # от центра Маяка до начала моста
+const BRIDGE_END := 1070.0    # до конца моста
+const BRIDGE_HW := 95.0       # половина ширины
+const NEST_DIST := 1015.0
+const SPAWN_DIST := 960.0
+const HOME_DIST := 90.0       # где герой появляется и возрождается
+
 const AbilitiesScript = preload("res://scripts/abilities.gd")
 
 var hud  # ссылка на HUD (ставит main.gd)
-var hero_key := "signal"  # какой Смотритель (heroes.json → heroes)
+var _solo_key := "signal"
+
+# --- Игроки ---
+var players: Array = []   # [{slot, key}] до _ready; пусто = один игрок героем hero_key
+var heroes: Array = []    # Hero по порядку слотов
+var hero_by_slot := {}    # slot -> Hero
+var H                     # текущий герой
+var local_slot := 0       # чей герой у этого экрана
+var open_bridges: Array = [true, false, false, false]
+var nests: Array = []     # гнездо на конце каждого открытого моста
+var net_role := "solo"    # solo / host / guest
+var remote_act: Callable  # гость: отправить действие хосту
+var next_uid := 1
+signal announced(msg: String)
 
 # --- Конфиги ---
 var C_tl: Dictionary
 var C_en: Dictionary
 var C_wv: Dictionary
-var C_hero: Dictionary
 var C_lens: Dictionary
 var C_lh: Dictionary
 var C_heroes: Dictionary
@@ -44,30 +70,97 @@ var light_max := 0.0
 
 var enemies: Array = []   # твари; союзные мороки тоже здесь, с ally = true
 var zones: Array = []     # зоны умений: {type, pos, r, t, …}; стенка: type = "wall", hp, x
-var nest := {}
 var fx: Array = []        # визуальные эффекты: линии выстрелов, кольца
 var texts: Array = []     # всплывающие числа
 
-# --- Герой ---
-var hero_pos := LH + Vector2(90, 0)
-var hero_dir := Vector2.RIGHT
-var hero_hp := 0.0
-var hero_dead := 0.0      # >0: время до возрождения
-var stats := {"power": 0, "agility": 0, "radiance": 0}
-var level := 1
-var xp := 0
-var gold := 0
-var attack_cd_left := 0.0
-var recall_cd_left := 0.0
-var hero_shield := 0.0    # щит поглощает урон
-var hero_shield_t := 0.0
-var deaths := 0
-var d := {}               # производные статы героя
-var abil                  # abilities.gd: умения выбранного Смотрителя
+# --- Герой: поля текущего героя H (см. use_hero) ---
+var hero_key: String:
+	get: return H.key if H else _solo_key
+	set(v):
+		if H: H.key = v
+		else: _solo_key = v
+var C_hero: Dictionary:
+	get: return H.C
+	set(v): H.C = v
+var hero_pos: Vector2:
+	get: return H.pos
+	set(v): H.pos = v
+var hero_dir: Vector2:
+	get: return H.dir
+	set(v): H.dir = v
+var hero_hp: float:
+	get: return H.hp
+	set(v): H.hp = v
+var hero_dead: float:     # >0: время до возрождения
+	get: return H.dead
+	set(v): H.dead = v
+var stats: Dictionary:
+	get: return H.stats
+	set(v): H.stats = v
+var level: int:
+	get: return H.level
+	set(v): H.level = v
+var xp: int:
+	get: return H.xp
+	set(v): H.xp = v
+var gold: int:
+	get: return H.gold
+	set(v): H.gold = v
+var attack_cd_left: float:
+	get: return H.attack_cd_left
+	set(v): H.attack_cd_left = v
+var recall_cd_left: float:
+	get: return H.recall_cd_left
+	set(v): H.recall_cd_left = v
+var hero_shield: float:   # щит поглощает урон
+	get: return H.shield
+	set(v): H.shield = v
+var hero_shield_t: float:
+	get: return H.shield_t
+	set(v): H.shield_t = v
+var deaths: int:
+	get: return H.deaths
+	set(v): H.deaths = v
+var d: Dictionary:        # производные статы героя
+	get: return H.d
+	set(v): H.d = v
+var abil:                 # abilities.gd: умения героя
+	get: return H.abil
+	set(v): H.abil = v
+## Гнездо, ближайшее к текущему герою (для умений и бота); все гнёзда — nests.
+var nest: Dictionary:
+	get: return nearest_nest(H.pos if H else LH)
 
 var font: Font
 
+class Hero:
+	var slot := 0
+	var key := "signal"
+	var C: Dictionary = {}
+	var pos := Vector2.ZERO
+	var dir := Vector2.RIGHT
+	var hp := 0.0
+	var dead := 0.0
+	var stats := {"power": 0, "agility": 0, "radiance": 0}
+	var level := 1
+	var xp := 0
+	var gold := 0
+	var attack_cd_left := 0.0
+	var recall_cd_left := 0.0
+	var shield := 0.0
+	var shield_t := 0.0
+	var deaths := 0
+	var d := {}
+	var abil
+	var mv := Vector2.ZERO    # стик: свой с HUD, чужой из сети
+	var online := true
+
+
 class Unit:
+	var id := 0
+	var bridge := 0         # мост, на котором появилась
+	var last_hit := -1      # слот героя, ударившего последним: ему золото и опыт
+	var owner := -1         # союзный морок: чей
 	var kind := "melee"
 	var pos := Vector2.ZERO
 	var hp := 1.0
@@ -103,31 +196,70 @@ func _ready() -> void:
 	C_tl = Cfg.load_json("run_timeline")
 	C_en = Cfg.load_json("enemies")
 	C_wv = Cfg.load_json("waves")
-	C_hero = Cfg.load_json("hero")
 	C_heroes = Cfg.load_json("heroes")
-	# Смотритель: общие числа + поправки выбранного героя
-	if not C_heroes.heroes.has(hero_key):
-		hero_key = C_heroes.order[0]
-	var hv: Dictionary = C_heroes.heroes[hero_key]
-	for k in hv.keys():
-		C_hero[k] = hv[k]
-	abil = AbilitiesScript.new()
-	abil.setup(self, C_hero.get("abilities", []))
 	C_lens = Cfg.load_json("lenses")
 	C_lh = Cfg.load_json("lighthouse")
 
 	light_max = float(C_lh.light)
 	light = light_max
+	if players.is_empty():
+		players = [{"slot": 0, "key": _solo_key}]
+	open_bridges = [false, false, false, false]
+	for p in players:
+		open_bridges[int(p.slot)] = true
+		add_hero(int(p.slot), String(p.key))
+	for b in 4:
+		if open_bridges[b]:
+			nests.append({"pos": LH + BRIDGE_DIRS[b] * NEST_DIST, "bridge": b, "hp": float(C_en.nest.hp), "max_hp": float(C_en.nest.hp),
+				"reduction": float(C_en.nest.reduction), "size": float(C_en.nest.size), "hit_t": 0.0})
+	if not hero_by_slot.has(local_slot):
+		local_slot = heroes[0].slot
+	use_hero(hero_by_slot[local_slot])
+	next_wave_at = float(C_tl.big_wave_first_at)
+	spawn_timer = 1.5
+	herald_timer = float(C_tl.herald_interval)
+
+
+func add_hero(slot: int, key: String) -> void:
+	var h := Hero.new()
+	h.slot = slot
+	if not C_heroes.heroes.has(key):
+		key = C_heroes.order[0]
+	h.key = key
+	# Смотритель: общие числа + поправки выбранного героя
+	h.C = Cfg.load_json("hero")
+	var hv: Dictionary = C_heroes.heroes[key]
+	for k in hv.keys():
+		h.C[k] = hv[k]
+	heroes.append(h)
+	hero_by_slot[slot] = h
+	use_hero(h)
+	abil = AbilitiesScript.new()
+	abil.setup(self, C_hero.get("abilities", []))
 	for k in stats.keys():
 		stats[k] = int(C_hero.start[k])
 	gold = int(C_lens.get("start_gold", 0))
 	recalc()
 	hero_hp = d.max_hp
-	next_wave_at = float(C_tl.big_wave_first_at)
-	spawn_timer = 1.5
-	herald_timer = float(C_tl.herald_interval)
-	nest = {"pos": NEST_POS, "hp": float(C_en.nest.hp), "max_hp": float(C_en.nest.hp),
-		"reduction": float(C_en.nest.reduction), "size": float(C_en.nest.size), "hit_t": 0.0}
+	hero_pos = hero_home()
+	hero_dir = BRIDGE_DIRS[slot]
+
+
+## Сделать героя текущим: поля hero_*, stats, gold, abil… теперь его.
+func use_hero(h) -> void:
+	H = h
+
+
+func local_hero():
+	return hero_by_slot.get(local_slot, heroes[0] if heroes.size() > 0 else null)
+
+
+func hero_home() -> Vector2:
+	return LH + BRIDGE_DIRS[H.slot] * HOME_DIST
+
+
+func n_players() -> int:
+	return heroes.size()
 
 
 # ================= Производные статы =================
@@ -161,7 +293,9 @@ func armor_reduction(a: float) -> float:
 # ================= Цикл =================
 
 func _process(delta: float) -> void:
-	if state == "play":
+	if net_role == "guest":
+		pass  # мир приходит снимками (net/snapshot.gd)
+	elif state == "play":
 		step(delta)
 	update_fx(delta)
 	if visible:
@@ -204,12 +338,17 @@ func step(delta: float) -> void:
 		announce("ШТОРМ! Гнездо уязвимо. Погасите его до %s" % fmt_time(C_tl.storm_deadline))
 	if storm:
 		light -= float(C_tl.storm_drain_per_sec) * delta
-		if time >= float(C_tl.storm_deadline) and nest.hp > 0:
+		if time >= float(C_tl.storm_deadline) and nests_alive() > 0:
 			finish("lose", "Шторм поглотил Маяк: гнездо не погашено вовремя")
 	light = min(light + float(C_lh.get("regen", 0)) * delta, light_max)
 
-	update_hero(delta)
+	read_local_input()
+	for h in heroes:
+		use_hero(h)
+		update_hero(delta)
+	use_hero(local_hero())
 	update_enemies(delta)
+	use_hero(local_hero())
 
 	if light <= 0.0:
 		light = 0.0
@@ -231,12 +370,72 @@ func finish(s: String, reason: String) -> void:
 
 # ================= Спавн =================
 
+## Точка на мосту b: along — от центра Маяка вдоль моста, across — поперёк.
+func bridge_point(b: int, along: float, across: float) -> Vector2:
+	var dv: Vector2 = BRIDGE_DIRS[b]
+	return LH + dv * along + Vector2(-dv.y, dv.x) * across
+
+
+func along(p: Vector2, b: int) -> float:
+	return (p - LH).dot(BRIDGE_DIRS[b])
+
+
+## Мост, на котором (или напротив которого) точка p.
+func bridge_at(p: Vector2) -> int:
+	var best := 0
+	var bd := -INF
+	var v := p - LH
+	for b in 4:
+		if open_bridges[b]:
+			var dd: float = v.dot(BRIDGE_DIRS[b])
+			if dd > bd:
+				bd = dd
+				best = b
+	return best
+
+
+func spawn_pos(b: int, extra := 0.0) -> Vector2:
+	return bridge_point(b, SPAWN_DIST + randf_range(-20, 30) + extra, randf_range(-BRIDGE_HW + 25, BRIDGE_HW - 25))
+
+
 func rand_spawn_pos() -> Vector2:
-	return Vector2(SPAWN_X + randf_range(-20, 30), randf_range(BRIDGE.position.y + 25, BRIDGE.end.y - 25))
+	return spawn_pos(0)
+
+
+func add_unit(u: Unit, b: int) -> void:
+	u.id = next_uid
+	next_uid = next_uid % 65000 + 1
+	u.bridge = b
+	enemies.append(u)
+
+
+func nests_alive() -> int:
+	var n := 0
+	for ns in nests:
+		if ns.hp > 0:
+			n += 1
+	return n
+
+
+func nearest_nest(p: Vector2) -> Dictionary:
+	var best: Dictionary = nests[0] if nests.size() > 0 else {}
+	var bd := INF
+	for ns in nests:
+		if ns.hp > 0 and ns.pos.distance_to(p) < bd:
+			bd = ns.pos.distance_to(p)
+			best = ns
+	return best
 
 
 func spawn_stream() -> void:
 	var tdata: Dictionary = C_en.tiers[clamp(tier, 1, C_en.tiers.size()) - 1]
+	for b in 4:
+		if open_bridges[b]:
+			spawn_stream_on(b, tdata)
+
+
+func spawn_stream_on(b: int, tdata: Dictionary) -> void:
+	# active_bridges из таймлайна множит поток на каждом мосту (для подстройки сложности)
 	for g in C_tl.spawn_groups:
 		var kd: Dictionary = C_en.kinds[g.kind]
 		for i in int(g.count) * int(C_tl.active_bridges):
@@ -253,11 +452,18 @@ func spawn_stream() -> void:
 			u.size = kd.size
 			u.gold = int(tdata.gold)
 			u.xp = int(tdata.xp)
-			u.pos = rand_spawn_pos() + Vector2(i * 14, 0)
-			enemies.append(u)
+			u.pos = spawn_pos(b, i * 14)
+			add_unit(u, b)
 
 
 func spawn_herald() -> void:
+	for b in 4:
+		if open_bridges[b]:
+			spawn_herald_on(b)
+	announce("Вестник Мглы на мосту" if n_players() == 1 else "Вестники Мглы на мостах")
+
+
+func spawn_herald_on(b: int) -> void:
 	var h: Dictionary = C_en.herald
 	var stat: float = tier * float(C_tl.difficulty) * 50.0
 	var u := Unit.new()
@@ -273,9 +479,8 @@ func spawn_herald() -> void:
 	u.size = h.size
 	u.gold = int(h.gold_per_tier * tier)
 	u.xp = int(h.xp_per_tier * tier)
-	u.pos = rand_spawn_pos()
-	enemies.append(u)
-	announce("Вестник Мглы на мосту")
+	u.pos = spawn_pos(b)
+	add_unit(u, b)
 
 
 func spawn_wave(n: int) -> void:
@@ -284,6 +489,14 @@ func spawn_wave(n: int) -> void:
 	var dmg: float = w.dmg_coef * pow(n, w.dmg_exp) * w.dmg_scale
 	var g: int = int(min(w.gold_per_wave * (n + 1), w.gold_cap))
 	var count: int = (int(w.count_base) + int(ceil(n / 2.0))) * int(C_tl.active_bridges)
+	for b in 4:
+		if open_bridges[b]:
+			spawn_wave_on(b, n, count, hp, dmg, g)
+	announce("Большая волна %d: %d тварей" % [n, count * n_players()])
+
+
+func spawn_wave_on(b: int, n: int, count: int, hp: float, dmg: float, g: int) -> void:
+	var w := C_wv
 	for i in count:
 		var u := Unit.new()
 		u.kind = "wave"
@@ -298,9 +511,8 @@ func spawn_wave(n: int) -> void:
 		u.size = w.size
 		u.gold = g
 		u.xp = int(w.xp)
-		u.pos = rand_spawn_pos() + Vector2(40 + (i % 3) * 30, 0)
-		enemies.append(u)
-	announce("Большая волна %d: %d тварей" % [n, count])
+		u.pos = spawn_pos(b, 40 + (i % 3) * 30)
+		add_unit(u, b)
 
 
 # ================= Герой =================
@@ -316,17 +528,12 @@ func update_hero(delta: float) -> void:
 		hero_dead -= delta
 		if hero_dead <= 0.0:
 			hero_dead = 0.0
-			hero_pos = LH + Vector2(90, 0)
+			hero_pos = hero_home()
 			hero_hp = d.max_hp
 		return
 
-	# Движение: стик + клавиатура
-	var mv: Vector2 = hud.joy_vector if hud else Vector2.ZERO
-	var kb := Vector2(
-		float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
-		float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
-	if kb != Vector2.ZERO:
-		mv = kb.normalized()
+	# Движение: стик своего игрока (read_local_input) или пришедший по сети
+	var mv: Vector2 = H.mv
 	if mv.length() > 0.05:
 		hero_dir = mv.normalized()
 		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * delta, 16.0)
@@ -355,19 +562,68 @@ func update_hero(delta: float) -> void:
 			damage_target(target, dmg)
 
 
+## Стик своего игрока: экранный стик HUD или клавиатура.
+func read_local_input() -> void:
+	var h = hero_by_slot.get(local_slot)
+	if h == null:
+		return
+	var mv: Vector2 = hud.joy_vector if hud else Vector2.ZERO
+	var kb := Vector2(
+		float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
+		float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
+	if kb != Vector2.ZERO:
+		mv = kb.normalized()
+	h.mv = mv
+
+
+## Стик чужого игрока (хост получает по сети).
+func set_input(slot: int, mv: Vector2) -> void:
+	var h = hero_by_slot.get(slot)
+	if h:
+		h.mv = mv.limit_length(1.0)
+
+
+## Действие чужого игрока: делаем его героя текущим и жмём кнопку.
+func act(slot: int, name: String, arg = null) -> void:
+	var h = hero_by_slot.get(slot)
+	if h == null:
+		return
+	use_hero(h)
+	match name:
+		"cast": abil.cast(int(arg))
+		"recall": recall()
+		"facet": facet(String(arg))
+	use_hero(local_hero())
+
+
 func nearest_target(r: float):
 	var best = null
 	var best_d := INF
+	var hp_: Vector2 = hero_pos
 	for u in enemies:
 		if u.ally:
 			continue
-		var dist: float = hero_pos.distance_to(u.pos) - u.size
+		var dist: float = hp_.distance_to(u.pos) - u.size
 		if dist <= r and dist < best_d:
 			best_d = dist
 			best = u
-	if best == null and storm and nest.hp > 0:
-		if hero_pos.distance_to(nest.pos) - nest.size <= r:
-			best = nest
+	if best == null and storm:
+		var ns := nearest_nest(hp_)
+		if ns.size() > 0 and ns.hp > 0 and hp_.distance_to(ns.pos) - ns.size <= r:
+			best = ns
+	return best
+
+
+## Ближайший живой герой к точке p (или null).
+func nearest_hero(p: Vector2, r := INF):
+	var best = null
+	var bd := r
+	for h in heroes:
+		if h.dead <= 0.0:
+			var dd: float = h.pos.distance_to(p)
+			if dd < bd:
+				bd = dd
+				best = h
 	return best
 
 
@@ -383,27 +639,39 @@ func damage_target(target, amount: float, _tick := false) -> void:
 		target.hp -= dealt
 		target.hit_t = 0.12
 		target.aggro = true
+		target.last_hit = H.slot
 		if target.hp <= 0.0:
 			kill(target)
-	else:
-		var dealt2: float = amount * (1.0 - nest.reduction)
-		nest.hp -= dealt2
-		nest.hit_t = 0.12
-		if nest.hp <= 0.0:
-			nest.hp = 0.0
-			announce("Гнездо погашено!")
-			finish("win", "Гнездо Мглы погашено, Маяк выстоял")
+	elif target is Dictionary and target.has("bridge"):
+		var ns: Dictionary = target
+		if ns.hp <= 0.0:
+			return
+		var dealt2: float = amount * (1.0 - ns.reduction)
+		ns.hp -= dealt2
+		ns.hit_t = 0.12
+		if ns.hp <= 0.0:
+			ns.hp = 0.0
+			if nests_alive() == 0:
+				announce("Гнездо погашено!" if nests.size() == 1 else "Все гнёзда погашены!")
+				finish("win", "Гнездо Мглы погашено, Маяк выстоял" if nests.size() == 1 else "Гнёзда Мглы погашены, Маяк выстоял")
+			else:
+				announce("Гнездо погашено! Осталось: %d" % nests_alive())
 
 
 func kill(u: Unit) -> void:
 	if not enemies.has(u):
 		return
 	enemies.erase(u)
+	# золото и опыт — тому, кто ударил последним (горение, мороки и т.п. тоже его)
+	var prev = H
+	var killer = hero_by_slot.get(u.last_hit, H)
+	use_hero(killer)
 	abil.on_kill(u)
 	kills += 1
 	gold += u.gold
 	add_text(u.pos, "+%d" % u.gold, Color(1, 0.85, 0.3))
 	gain_xp(u.xp)
+	use_hero(prev)
 
 
 func gain_xp(amount: int) -> void:
@@ -439,13 +707,17 @@ func hero_take_damage(amount: float) -> void:
 		hero_hp = 0.0
 		deaths += 1
 		hero_dead = float(C_hero.respawn_base) + float(C_hero.respawn_per_level) * level
-		announce("Смотритель пал. Возрождение у Маяка через %d с" % int(ceil(hero_dead)))
+		var who: String = "Смотритель" if n_players() == 1 else String(C_hero.get("name", "Смотритель"))
+		announce("%s пал. Возрождение у Маяка через %d с" % [who, int(ceil(hero_dead))])
 
 
 # --- Действия игрока (вызывает HUD) ---
 
 ## Умение по кнопке: 0, 1 — активные, 2 — ульта (см. abilities.gd).
 func cast(i: int) -> bool:
+	if net_role == "guest":
+		remote_act.call("cast", i)
+		return true
 	return abil.cast(i)
 
 
@@ -464,16 +736,20 @@ func raise_thrall(src: Unit, dur: float) -> void:
 	u.pos = src.pos
 	u.ally = true
 	u.ally_t = dur
-	enemies.append(u)
+	u.owner = H.slot
+	add_unit(u, src.bridge)
 	fx.append({"type": "ring", "p": u.pos, "r": 30, "t": 0.4, "max": 0.4, "col": Color(0.6, 0.75, 1.0)})
 
 
 func recall() -> void:
+	if net_role == "guest":
+		remote_act.call("recall", null)
+		return
 	if state != "play" or hero_dead > 0.0 or recall_cd_left > 0.0:
 		return
 	recall_cd_left = float(C_hero.recall_cooldown)
 	fx.append({"type": "ring", "p": hero_pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(0.6, 0.8, 1)})
-	hero_pos = LH + Vector2(90, 0)
+	hero_pos = hero_home()
 	fx.append({"type": "ring", "p": hero_pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(0.6, 0.8, 1)})
 
 
@@ -493,6 +769,9 @@ func facet_preview(stat: String) -> Array:
 
 
 func facet(stat: String) -> void:
+	if net_role == "guest":
+		remote_act.call("facet", stat)
+		return
 	if state != "play":
 		return
 	var p := facet_preview(stat)
@@ -521,11 +800,10 @@ static func stat_name(s: String) -> String:
 # ================= Твари =================
 
 func update_enemies(delta: float) -> void:
-	var hero_alive := hero_dead <= 0.0
-	var wall = null
+	var walls := {}   # мост -> стенка
 	for z in zones:
 		if z.type == "wall":
-			wall = z
+			walls[int(z.get("b", 0))] = z
 	for u in enemies.duplicate():
 		if u.hp <= 0.0:
 			continue
@@ -549,37 +827,47 @@ func update_enemies(delta: float) -> void:
 		var spd: float = u.speed * (1.0 - u.slow_amt if u.slow_t > 0.0 else 1.0)
 		if u.slow_t <= 0.0:
 			u.slow_amt = 0.0
-		# Цель: герой, если рядом, ударил или провоцирует; иначе Маяк
+		# Цель: ближайший герой, если рядом, ударил или провоцирует; иначе Маяк
 		var reach: float = AGGRO_R * (2.5 if u.taunt_t > 0.0 else 1.8)
-		var to_hero: bool = hero_alive and (u.pos.distance_to(hero_pos) < AGGRO_R or (u.aggro and u.pos.distance_to(hero_pos) < reach))
-		if not hero_alive:
+		var th = nearest_hero(u.pos, reach if u.aggro else AGGRO_R)
+		if th == null:
 			u.aggro = false
-		var tpos: Vector2 = hero_pos if to_hero else LH
+		var to_hero: bool = th != null
+		var tpos: Vector2 = th.pos if to_hero else LH
 		var trad: float = 16.0 if to_hero else LH_R
 		var dist: float = u.pos.distance_to(tpos) - trad - u.size
 		# Кованая стенка: тварь по ту сторону упирается в неё, если цель за стенкой
+		var wall = walls.get(u.bridge)
 		var at_wall := false
-		if wall != null and u.pos.x > wall.x and tpos.x < wall.x:
-			at_wall = u.pos.x - u.size - wall.x <= max(u.range, 6.0)
+		var ua := 0.0
+		var ta := 0.0
+		if wall != null:
+			ua = along(u.pos, u.bridge)
+			ta = along(tpos, u.bridge)
+			if ua > wall.x and ta < wall.x:
+				at_wall = ua - u.size - wall.x <= max(u.range, 6.0)
 		if at_wall:
 			if u.cd_left <= 0.0:
 				u.cd_left = u.attack_cd
 				wall.hp -= u.damage
 				if u.kind == "ranged":
-					fx.append({"type": "shot", "a": u.pos, "b": Vector2(wall.x, u.pos.y), "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
+					fx.append({"type": "shot", "a": u.pos, "b": u.pos - BRIDGE_DIRS[u.bridge] * (ua - wall.x), "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
 		elif dist > u.range:
 			var dir: Vector2 = (tpos - u.pos).normalized()
-			var old_x: float = u.pos.x
 			u.pos = clamp_walk(u.pos + (dir * spd + separation(u) * 60.0) * delta, u.size)
-			if wall != null and tpos.x < wall.x and old_x >= wall.x and u.pos.x < wall.x + u.size:
-				u.pos.x = wall.x + u.size
+			if wall != null and ta < wall.x and ua >= wall.x:
+				var na := along(u.pos, u.bridge)
+				if na < wall.x + u.size:
+					u.pos += BRIDGE_DIRS[u.bridge] * (wall.x + u.size - na)
 		elif u.cd_left <= 0.0:
 			u.cd_left = u.attack_cd
 			if u.kind == "ranged":
 				fx.append({"type": "shot", "a": u.pos, "b": tpos, "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
 			if to_hero:
 				hero_dmg_by_kind[u.kind] = hero_dmg_by_kind.get(u.kind, 0.0) + u.damage
+				use_hero(th)
 				hero_take_damage(u.damage)
+				use_hero(local_hero())
 			else:
 				var ld: float = u.damage * float(C_lh.get("damage_taken_mult", 1.0))
 				light -= ld
@@ -615,7 +903,8 @@ func update_ally(u: Unit, delta: float) -> void:
 				bd = dd
 				best = o
 	if best == null:
-		var home := hero_pos + Vector2(40, 0)
+		var oh = hero_by_slot.get(u.owner, H)
+		var home: Vector2 = oh.pos + BRIDGE_DIRS[oh.slot] * 40.0
 		if u.pos.distance_to(home) > 30:
 			u.pos = clamp_walk(u.pos + (home - u.pos).normalized() * u.speed * delta, u.size)
 		return
@@ -624,15 +913,22 @@ func update_ally(u: Unit, delta: float) -> void:
 	elif u.cd_left <= 0.0:
 		u.cd_left = u.attack_cd
 		fx.append({"type": "shot", "a": u.pos, "b": best.pos, "t": 0.15, "max": 0.15, "col": Color(0.6, 0.75, 1.0)})
+		var prev = H
+		use_hero(hero_by_slot.get(u.owner, H))
 		damage_target(best, u.damage)
+		use_hero(prev)
 
 
+## Держим точку на острове или на открытом мосту.
 func clamp_walk(p: Vector2, r: float) -> Vector2:
 	if p.distance_to(LH) <= ISLAND_R - r:
 		return p
-	var b := BRIDGE.grow(-r)
-	if p.x >= BRIDGE.position.x:
-		return Vector2(clamp(p.x, b.position.x, b.end.x), clamp(p.y, b.position.y, b.end.y))
+	var b := bridge_at(p)
+	var dv: Vector2 = BRIDGE_DIRS[b]
+	var a := (p - LH).dot(dv)
+	if a >= BRIDGE_START:
+		var c: float = clamp((p - LH).dot(Vector2(-dv.y, dv.x)), -BRIDGE_HW + r, BRIDGE_HW - r)
+		return bridge_point(b, clamp(a, BRIDGE_START + r, BRIDGE_END - r), c)
 	var q := LH + (p - LH).limit_length(ISLAND_R - r)
 	return q
 
@@ -642,6 +938,7 @@ func clamp_walk(p: Vector2, r: float) -> Vector2:
 func announce(msg: String) -> void:
 	if hud:
 		hud.show_banner(msg)
+	announced.emit(msg)
 
 
 func add_text(p: Vector2, s: String, c: Color) -> void:
@@ -678,25 +975,24 @@ func _draw() -> void:
 
 	# Остров и мост
 	draw_circle(LH, ISLAND_R, Color(0.33, 0.33, 0.36))
-	draw_rect(BRIDGE, Color(0.28, 0.27, 0.3))
-	var x := BRIDGE.position.x + 30
-	while x < BRIDGE.end.x:
-		draw_line(Vector2(x, BRIDGE.position.y), Vector2(x, BRIDGE.end.y), Color(0.24, 0.23, 0.26), 2)
-		x += 38
-	draw_line(BRIDGE.position, Vector2(BRIDGE.end.x, BRIDGE.position.y), Color(0.45, 0.44, 0.48), 3)
-	draw_line(Vector2(BRIDGE.position.x, BRIDGE.end.y), BRIDGE.end, Color(0.45, 0.44, 0.48), 3)
+	for bi in 4:
+		if not open_bridges[bi]:
+			continue
+		var pts := PackedVector2Array([bridge_point(bi, BRIDGE_START, -BRIDGE_HW), bridge_point(bi, BRIDGE_END, -BRIDGE_HW), bridge_point(bi, BRIDGE_END, BRIDGE_HW), bridge_point(bi, BRIDGE_START, BRIDGE_HW)])
+		draw_colored_polygon(pts, Color(0.28, 0.27, 0.3))
 
-	# Гнездо Мглы
-	var nc := Color(0.35, 0.15, 0.45)
-	if nest.hit_t > 0:
-		nc = nc.lightened(0.4)
-	if nest.hp > 0:
-		draw_circle(nest.pos, nest.size, nc)
-		draw_circle(nest.pos, nest.size * 0.5, Color(0.55, 0.25, 0.7))
-		if not storm:
-			draw_arc(nest.pos, nest.size + 8, 0, TAU, 40, Color(0.7, 0.7, 0.9, 0.6), 3)
-		else:
-			bar(nest.pos + Vector2(0, -nest.size - 14), 90, nest.hp / nest.max_hp, Color(0.8, 0.4, 1))
+	# Гнёзда Мглы
+	for ns in nests:
+		var nc := Color(0.35, 0.15, 0.45)
+		if ns.hit_t > 0:
+			nc = nc.lightened(0.4)
+		if ns.hp > 0:
+			draw_circle(ns.pos, ns.size, nc)
+			draw_circle(ns.pos, ns.size * 0.5, Color(0.55, 0.25, 0.7))
+			if not storm:
+				draw_arc(ns.pos, ns.size + 8, 0, TAU, 40, Color(0.7, 0.7, 0.9, 0.6), 3)
+			else:
+				bar(ns.pos + Vector2(0, -ns.size - 14), 90, ns.hp / ns.max_hp, Color(0.8, 0.4, 1))
 
 	# Маяк
 	draw_circle(LH, LH_R, Color(0.75, 0.75, 0.78))
@@ -723,14 +1019,15 @@ func _draw() -> void:
 		if u.hp < u.max_hp:
 			bar(u.pos + Vector2(0, -s - 8), s * 2.2, u.hp / u.max_hp, Color(0.9, 0.3, 0.3))
 
-	# Герой
-	if hero_dead <= 0.0:
-		draw_arc(hero_pos, float(C_hero.attack_range), 0, TAU, 48, Color(1, 1, 1, 0.06), 2)
-		draw_circle(hero_pos, 17, Color(0.55, 0.8, 1))
-		draw_line(hero_pos, hero_pos + hero_dir * 24, Color(1, 1, 1), 4)
-		bar(hero_pos + Vector2(0, -30), 50, hero_hp / d.max_hp, Color(0.4, 1, 0.5))
-	else:
-		draw_arc(LH + Vector2(90, 0), 17, 0, TAU, 24, Color(0.55, 0.8, 1, 0.5), 2)
+	# Герои
+	for h in heroes:
+		if h.dead <= 0.0:
+			draw_arc(h.pos, float(h.C.attack_range), 0, TAU, 48, Color(1, 1, 1, 0.06), 2)
+			draw_circle(h.pos, 17, Color(0.55, 0.8, 1))
+			draw_line(h.pos, h.pos + h.dir * 24, Color(1, 1, 1), 4)
+			bar(h.pos + Vector2(0, -30), 50, h.hp / h.d.max_hp, Color(0.4, 1, 0.5))
+		else:
+			draw_arc(LH + BRIDGE_DIRS[h.slot] * HOME_DIST, 17, 0, TAU, 24, Color(0.55, 0.8, 1, 0.5), 2)
 
 	# Эффекты
 	for f in fx:
