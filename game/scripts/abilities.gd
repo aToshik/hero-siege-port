@@ -438,7 +438,7 @@ func do_wall(a: Dictionary) -> bool:
 		if z.type == "wall" and int(z.get("b", 0)) == b:
 			g.zones.erase(z)
 	var x: float = clamp(g.along(g.hero_pos, b) + float(a.get("offset", 70.0)), g.BRIDGE_START + 20, g.BRIDGE_END - 60)
-	var hp: float = power_of(a, "hp") / g.d.spell_amp  # прочность от Мощи, не от Сияния
+	var hp: float = power_of(a, "hp") / g.d.spell_amp  # прочность от Силы, не от Магии
 	var wp: Vector2 = g.bridge_point(b, x, 0.0)
 	g.zones.append({"type": "wall", "pos": wp, "r": g.BRIDGE_HW, "x": x, "b": b, "dir": g.BRIDGE_DIRS[b],
 		"hp": hp, "max_hp": hp, "t": float(val(a, "dur", 6.0)), "pulse": 0.0, "col": Color(0.8, 0.8, 0.85), "own": g.H.slot})

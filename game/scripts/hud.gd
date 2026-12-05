@@ -11,12 +11,14 @@ var joy_base := Vector2.ZERO
 var joy_knob := Vector2.ZERO
 const JOY_R := 80.0
 
-var stat_sel := "power"
+var shop_open := false   # окно «Улучшить» (открывается от бара с золотом)
+var shop_rect := Rect2()
 var banner := ""
 var banner_t := 0.0
 var speed_steps := [1.0, 2.0, 4.0]
 var speed_i := 0
-var paused := false
+var menu_open := false   # меню: скорость, звук, во весь экран, заново/выйти; в одиночной игре ставит паузу
+var menu_rect := Rect2()
 
 var font: Font
 var buttons := []   # [{id, rect|circle}]
@@ -40,6 +42,18 @@ func _ready() -> void:
 		font = load("res://assets/ui/font.ttf")
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # мелкие иконки без «лесенки»
+	# превью: -- --help-card (открыть подсказку), --shop (окно улучшения), --insets=л,п,в,н (вырезы экрана)
+	for a in OS.get_cmdline_user_args():
+		if a == "--help-card":
+			help_open = true
+		elif a == "--shop":
+			shop_open = true
+		elif a == "--game-menu":
+			menu_open = true
+		elif a.begins_with("--insets="):
+			var v := a.substr(9).split(",")
+			fake_ins = {"l": float(v[0]), "r": float(v[1]), "t": float(v[2]), "b": float(v[3])}
 
 
 func show_banner(msg: String) -> void:
@@ -49,6 +63,11 @@ func show_banner(msg: String) -> void:
 
 func _process(delta: float) -> void:
 	size = get_viewport_rect().size
+	ins_t -= delta
+	if ins_t <= 0.0:
+		ins_t = 1.0
+		update_insets()
+		hide_sound_button()
 	banner_t -= delta / max(Engine.time_scale, 0.001)
 	queue_redraw()
 
@@ -63,7 +82,14 @@ func _input(event: InputEvent) -> void:
 				press(id)
 				get_viewport().set_input_as_handled()
 				return
-			if joy_index == -1 and event.position.x < size.x * 0.5 and event.position.y > 90:
+			# тап мимо окна улучшения закрывает его и дальше работает как обычно (стик)
+			if shop_open and not shop_rect.has_point(event.position):
+				shop_open = false
+			if menu_open and not menu_rect.has_point(event.position):
+				press("menu")   # тап мимо меню закрывает его
+				get_viewport().set_input_as_handled()
+				return
+			if joy_index == -1 and not help_open and event.position.x < size.x * 0.5 and event.position.y > ins.t + 120:
 				joy_index = event.index
 				joy_base = event.position
 				joy_knob = event.position
@@ -84,17 +110,20 @@ func _input(event: InputEvent) -> void:
 			KEY_Q: press("ab0")
 			KEY_E: press("ab1")
 			KEY_SPACE: press("ab2")
-			KEY_F: press("facet")
+			KEY_F: press("shop")
 			KEY_R: press("recall")
-			KEY_1: press("stat_power")
-			KEY_2: press("stat_agility")
-			KEY_3: press("stat_radiance")
-			KEY_4: press("stat_all")
-			KEY_P: press("pause")
+			KEY_1: press("buy_power")
+			KEY_2: press("buy_agility")
+			KEY_3: press("buy_radiance")
+			KEY_P: press("menu")
+			KEY_ESCAPE: press("menu")
+			KEY_H: press("help")
 
 
 func hit(p: Vector2):
-	for b in buttons:
+	# с конца: что нарисовано позже, то сверху (окно улучшения над служебными кнопками)
+	for i in range(buttons.size() - 1, -1, -1):
+		var b: Dictionary = buttons[i]
 		if b.has("c"):
 			if p.distance_to(b.c) <= b.r + 8:
 				return b.id
@@ -115,30 +144,85 @@ func press(id: String) -> void:
 			else:
 				main.start()
 		return
-	if main.coop and id in ["speed", "pause"]:
-		return  # в коопе время общее
+	if id == "fullscreen":
+		if OS.has_feature("web"):
+			JavaScriptBridge.eval("window.lmToggleFullscreen && window.lmToggleFullscreen()", true)
+		return
+	if id == "help":
+		help_open = not help_open
+		menu_open = false
+		apply_time()
+		return
+	if help_open:
+		return
 	match id:
 		"ab0": game.cast(0)
 		"ab1": game.cast(1)
 		"ab2": game.cast(2)
 		"recall": game.recall()
-		"facet": game.facet(stat_sel)
-		"stat_power": stat_sel = "power"
-		"stat_agility": stat_sel = "agility"
-		"stat_radiance": stat_sel = "radiance"
-		"stat_all": stat_sel = "all"
-		"speed":
-			speed_i = (speed_i + 1) % speed_steps.size()
-			if not paused:
-				Engine.time_scale = speed_steps[speed_i]
-		"pause":
-			paused = not paused
-			Engine.time_scale = 0.0 if paused else speed_steps[speed_i]
+		"shop":
+			shop_open = not shop_open
+			menu_open = false
+			apply_time()
+		"shop_close": shop_open = false
+		"buy_power": game.facet("power")
+		"buy_agility": game.facet("agility")
+		"buy_radiance": game.facet("radiance")
+		"menu":
+			menu_open = not menu_open
+			shop_open = false
+			apply_time()
+		"menu_panel": pass
+		"speed_1", "speed_2", "speed_4":
+			if not main.coop:
+				speed_i = {"speed_1": 0, "speed_2": 1, "speed_4": 2}[id]
+		"sound":
+			menu_open = false
+			apply_time()
+			open_sound()
+		"menu_help":
+			menu_open = false
+			help_open = true
+			apply_time()
+		"fullscreen_m":
+			menu_open = false
+			apply_time()
+			if OS.has_feature("web"):
+				JavaScriptBridge.eval("window.lmToggleFullscreen && window.lmToggleFullscreen()", true)
 		"restart":
+			menu_open = false
+			apply_time()
 			if main.coop:
 				main.session.leave()
 			else:
 				main.start()
+
+
+## Время в одиночной игре: стоит, пока открыто меню или подсказка. В коопе время общее и не трогается.
+func apply_time() -> void:
+	if main.coop or game == null:
+		return
+	Engine.time_scale = 0.0 if (menu_open or help_open) else speed_steps[speed_i]
+
+
+## Настройки звука живут в audio.gd (если он есть): открываем его окно.
+func has_sound() -> bool:
+	var au = main.get("audio")
+	return au != null and is_instance_valid(au) and "panel_open" in au
+
+
+## Кнопка-динамик из audio.gd не нужна: звук открывается из меню.
+func hide_sound_button() -> void:
+	var au = main.get("audio")
+	if au != null and is_instance_valid(au) and "show_button" in au and au.show_button:
+		au.show_button = false
+		au.queue_redraw()
+
+
+func open_sound() -> void:
+	if has_sound():
+		main.audio.panel_open = true
+		main.audio.queue_redraw()
 
 
 # ================= Отрисовка =================
@@ -183,6 +267,44 @@ func gem_bar(r: Rect2, v: float, col: Color, back := Color(0.05, 0.04, 0.07)) ->
 		draw_style_box(sbox(Color(1, 1, 1, 0.22), Color(1, 1, 1, 0.22), 0, int((r.size.y - 6) / 4)), Rect2(r.position + Vector2(5, 4), Vector2(max(w - 4, 0), (r.size.y - 6) * 0.35)))
 
 
+## Отступы от краёв: базовые + вырезы и закругления экрана (safe area из CSS env()).
+const EDGE := 28.0       # от левого/правого края
+const EDGE_B := 22.0     # от нижнего края
+const EDGE_T := 12.0     # от верхнего края
+var ins := {"l": 0.0, "r": 0.0, "t": 0.0, "b": 0.0}
+var ins_t := 0.0
+var fs_supported := false
+var help_open := false
+
+const STAT_COL := {"power": Color(0.95, 0.45, 0.35), "agility": Color(0.45, 0.9, 0.5), "radiance": Color(0.55, 0.75, 1.0), "all": Color(1.0, 0.88, 0.55)}
+
+
+var fake_ins := {}
+
+func update_insets() -> void:
+	if not fake_ins.is_empty():
+		ins = fake_ins
+		return
+	if not OS.has_feature("web"):
+		var sa := DisplayServer.get_display_safe_area()
+		var ws := DisplayServer.window_get_size()
+		if sa.size.x <= 0 or ws.x <= 0:
+			return
+		var k0: float = get_viewport_rect().size.x / float(ws.x)
+		ins = {"l": sa.position.x * k0, "t": sa.position.y * k0, "r": max(0.0, ws.x - sa.end.x) * k0, "b": max(0.0, ws.y - sa.end.y) * k0}
+		return
+	var js := "window.lmInsets ? window.lmInsets() : \"\""
+	var r = JavaScriptBridge.eval(js, true)
+	if r == null:
+		return
+	var v := String(r).split(",")
+	if v.size() < 6:
+		return
+	var k: float = get_viewport_rect().size.x / max(float(v[4]), 1.0)
+	ins = {"l": float(v[0]) * k, "r": float(v[1]) * k, "t": float(v[2]) * k, "b": float(v[3]) * k}
+	fs_supported = v[5] == "1"
+
+
 func _draw() -> void:
 	var S := get_viewport_rect().size
 	buttons.clear()
@@ -192,11 +314,16 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, S), Color(0, 0, 0, 0.85))
 		text_c(S / 2, "Поверните телефон горизонтально", 34, Color.WHITE)
 		return
+	var L: float = ins.l + EDGE
+	var R: float = S.x - ins.r - EDGE
+	var T: float = ins.t + EDGE_T
+	var B: float = S.y - ins.b - EDGE_B
 
-	# --- Слева сверху: Смотритель ---
-	var hp_r := Rect2(12, 10, 330, 92)
+	# --- Слева сверху: Смотритель (тап — подсказка по прокачке) ---
+	var hp_r := Rect2(L, T, 350, 100)
 	panel(hp_r, 14)
-	var pc := Vector2(56, 56)
+	buttons.append({"id": "help", "rect": hp_r})
+	var pc := hp_r.position + Vector2(46, 48)
 	draw_circle(pc, 38, Color(0.05, 0.04, 0.07))
 	draw_circle(pc, 34, Color(0.22, 0.32, 0.3) if main.hero_key == "signal" else Color(0.35, 0.22, 0.16))
 	portrait(pc, main.hero_key)
@@ -205,42 +332,58 @@ func _draw() -> void:
 	draw_circle(pc + Vector2(26, 26), 15, Color(0.12, 0.09, 0.15))
 	draw_arc(pc + Vector2(26, 26), 15, 0, TAU, 32, GOLD_HI, 2, true)
 	text_c(pc + Vector2(26, 33), str(game.level), 18, GOLD_HI)
-	text(Vector2(104, 34), String(game.C_hero.get("name", "Смотритель")), 20, GOLD_HI)
+	var x0 := hp_r.position.x + 94
+	text(Vector2(x0, T + 26), String(game.C_hero.get("name", "Смотритель")), 20, GOLD_HI)
 	var hp_v: float = 0.0 if game.hero_dead > 0 else game.hero_hp / game.d.max_hp
-	gem_bar(Rect2(104, 42, 226, 20), hp_v, Color(0.3, 0.85, 0.35))
+	gem_bar(Rect2(x0, T + 34, 214, 20), hp_v, Color(0.3, 0.85, 0.35))
 	var hp_txt := "пал · %d с" % int(ceil(game.hero_dead)) if game.hero_dead > 0 else "%d / %d" % [int(game.hero_hp), int(game.d.max_hp)]
-	text_c(Vector2(217, 58), hp_txt, 14, INK)
+	text_c(Vector2(x0 + 107, T + 50), hp_txt, 14, INK)
 	var xp_v: float = float(game.xp) / max(game.xp_needed(), 1)
-	gem_bar(Rect2(104, 66, 226, 10), xp_v, Color(0.55, 0.75, 1.0))
-	stat_pill(Vector2(104, 80), "М", game.stats.power, Color(0.95, 0.45, 0.35))
-	stat_pill(Vector2(180, 80), "С", game.stats.agility, Color(0.45, 0.9, 0.5))
-	stat_pill(Vector2(256, 80), "Си", game.stats.radiance, Color(0.55, 0.75, 1.0))
+	gem_bar(Rect2(x0, T + 58, 214, 10), xp_v, Color(0.55, 0.75, 1.0))
+	var main_stat := String(game.C_hero.get("main_stat", "power"))
+	var sx := x0
+	for st in ["power", "agility", "radiance"]:
+		sx += stat_pill(Vector2(sx, T + 74), st, int(game.stats[st]), st == main_stat) + 6
+	# значок «?» — подсказка, что сюда можно нажать
+	var qc := Vector2(hp_r.end.x - 4, T + 4)
+	draw_circle(qc, 13, Color(0.12, 0.09, 0.15))
+	draw_arc(qc, 13, 0, TAU, 32, GOLD_HI, 2, true)
+	text_c(qc + Vector2(0, 6), "?", 17, GOLD_HI)
 
-	# --- Центр: Свет Маяка ---
+	# --- «К Маяку» сразу справа от панели героя ---
+	var rc := Vector2(hp_r.end.x + 54, T + 44)
+	ability("recall", rc, 40, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
+
+	# --- Центр: Свет Маяка (на узком экране сдвигается вправо от «К Маяку») ---
 	var ratio: float = clamp(game.light / game.light_max, 0, 1)
 	var lw := 380.0
-	var lr := Rect2(S.x / 2 - lw / 2, 10, lw, 70)
+	var lr := Rect2(max(S.x / 2 - lw / 2, rc.x + 56), T, lw, 70)
 	panel(lr, 14, MIST if game.storm else GOLD)
-	lighthouse_icon(Vector2(lr.position.x + 30, 44), ratio)
-	gem_bar(Rect2(lr.position.x + 56, 22, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
-	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, 39), "%d" % int(game.light), 15, Color(0.15, 0.08, 0.02) if ratio > 0.5 else INK)
+	lighthouse_icon(Vector2(lr.position.x + 30, T + 34), ratio)
+	gem_bar(Rect2(lr.position.x + 56, T + 12, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
+	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 29), "%d" % int(game.light), 15, Color(0.15, 0.08, 0.02) if ratio > 0.5 else INK)
 	var to_wave: float = game.next_wave_at - game.time
 	var sub := "%s · угроза %d · волна %d через %s" % [game.fmt_time(game.time), game.tier, game.wave_n + 1, game.fmt_time(ceil(to_wave))]
 	if game.storm:
 		sub = "ШТОРМ · погасите гнездо до %s" % game.fmt_time(game.C_tl.storm_deadline)
-	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, 68), sub, 16, MIST.lightened(0.4) if game.storm else INK)
+	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 58), sub, 16, MIST.lightened(0.4) if game.storm else INK)
 
 	# --- Справа сверху: золото и служебные кнопки ---
-	var gr := Rect2(S.x - 262, 10, 250, 44)
-	panel(gr, 12)
-	coin(Vector2(gr.position.x + 26, gr.position.y + 22))
-	text(Vector2(gr.position.x + 48, gr.position.y + 31), "%d" % game.gold, 24, GOLD_HI)
-	if main.coop:
-		small_btn("restart", Rect2(S.x - 96, 60, 84, 34), "Выйти", false)
-	else:
-		small_btn("speed", Rect2(S.x - 262, 60, 70, 34), "x%d" % int(speed_steps[speed_i]), false)
-		small_btn("pause", Rect2(S.x - 186, 60, 84, 34), "Пауза" if not paused else "Дальше", paused)
-		small_btn("restart", Rect2(S.x - 96, 60, 84, 34), "Заново", false)
+	var top_w := 300.0
+	var mb := Rect2(R - 50, T, 50, 46)
+	var gr := Rect2(mb.position.x - 8 - top_w, T, top_w, 46)
+	draw_gold_bar(gr)
+	# одна кнопка меню вместо скорости, паузы и «Заново»
+	buttons.append({"id": "menu", "rect": mb})
+	panel(mb, 12, GOLD_HI if menu_open else GOLD, PANEL_HI if menu_open else PANEL, 2)
+	for k in 3:
+		var ly := mb.position.y + 15 + k * 8
+		draw_line(Vector2(mb.position.x + 14, ly), Vector2(mb.end.x - 14, ly), INK, 3, true)
+	if not main.coop and speed_i > 0:
+		# напоминание, что включена перемотка
+		var sr := Rect2(gr.position.x - 52, T + 8, 44, 30)
+		draw_style_box(sbox(Color(0.45, 0.33, 0.12, 0.95), GOLD_HI, 1, 15), sr)
+		text_c(sr.get_center() + Vector2(0, 6), "x%d" % int(speed_steps[speed_i]), 16, INK)
 
 	# --- Стик ---
 	if joy_index >= 0:
@@ -249,45 +392,47 @@ func _draw() -> void:
 		draw_circle(joy_knob, 34, Color(GOLD, 0.45))
 		draw_arc(joy_knob, 34, 0, TAU, 32, GOLD_HI, 2, true)
 	else:
-		var hb := Vector2(150, S.y - 150)
+		var hb := Vector2(L + 130, B - 120)
 		draw_arc(hb, JOY_R, 0, TAU, 48, Color(GOLD, 0.25), 2, true)
 		draw_circle(hb, 30, Color(GOLD, 0.12))
 
-	# --- Правый нижний блок ---
-	var bx := S.x - 372
-	var by := S.y - 400
-	panel(Rect2(bx - 10, by - 10, 360, 128), 14)
-	var chips := [["power", "Мощь", Color(0.95, 0.45, 0.35)], ["agility", "Сноровка", Color(0.45, 0.9, 0.5)], ["radiance", "Сияние", Color(0.55, 0.75, 1.0)], ["all", "Все", GOLD_HI]]
-	for i in 4:
-		var cw := 92.0 if i < 3 else 52.0
-		chip("stat_" + chips[i][0], Rect2(bx + i * 96, by, cw, 40), chips[i][1], stat_sel == chips[i][0], chips[i][2])
-	var pv: Array = game.facet_preview(stat_sel)
-	var ftxt := "Огранить линзу  +%d" % pv[0] if pv[0] > 0 else "Огранить линзу"
-	if pv[0] > 0 and stat_sel == "all":
-		ftxt = "Огранить  +%d ко всем" % pv[0]
-	big_btn("facet", Rect2(bx, by + 48, 340, 58), ftxt, pv[0] > 0)
-
-	# Умения: ульта большая в углу, два активных вокруг неё
+	# --- Умения: ульта большая в углу, два активных вокруг неё ---
 	var acts: Array = game.abil.active_list()
-	var spots := [[Vector2(S.x - 236, S.y - 70), 42.0], [Vector2(S.x - 160, S.y - 222), 42.0], [Vector2(S.x - 96, S.y - 96), 62.0]]
+	var spots := [[Vector2(R - 272, B - 64), 54.0], [Vector2(R - 216, B - 236), 54.0], [Vector2(R - 80, B - 92), 72.0]]
 	for i in min(acts.size(), 3):
 		var ab: Dictionary = acts[i]
 		var rk: int = game.abil.rank(ab)
 		var locked: int = 0 if rk > 0 else int(game.abil.unlock.get(ab.slot, 1))
-		ability("ab%d" % i, spots[i][0], spots[i][1], ab.name, game.abil.cd_left.get(ab.id, 0.0), game.abil.cooldown(ab), ab.type, locked, rk, 4 if ab.slot != "ult" else 2)
-	ability("recall", Vector2(S.x - 336, S.y - 52), 34, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
+		ability("ab%d" % i, spots[i][0], spots[i][1], ab.name, game.abil.cd_left.get(ab.id, 0.0), game.abil.cooldown(ab), String(ab.get("icon", ab.type)), locked, rk, 4 if ab.slot != "ult" else 2)
+
+	# --- Меню под кнопкой ---
+	if menu_open and game.state == "play" and not main.picking:
+		draw_menu(Rect2(R - 300, T + 54, 300, 0))
+	else:
+		menu_open = false
+
+	# --- Окно «Улучшить» под баром с золотом ---
+	if shop_open and game.state == "play" and not main.picking:
+		draw_shop(Rect2(R - 540, T + 54, 540, 380), main_stat)
+	else:
+		shop_open = false
 
 	# --- Баннер ---
 	if banner_t > 0:
 		var a: float = clamp(banner_t, 0, 1)
 		var bw := font.get_string_size(banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 80
-		var br := Rect2(S.x / 2 - bw / 2, 96, bw, 44)
+		var br := Rect2(S.x / 2 - bw / 2, T + 86, bw, 44)
 		panel(br, 22, Color(GOLD, a), Color(0.1, 0.06, 0.14, 0.85 * a))
-		text_c(Vector2(S.x / 2, 125), banner, 22, Color(INK, a))
+		text_c(Vector2(S.x / 2, T + 115), banner, 22, Color(INK, a))
 
 	# --- Выбор героя ---
 	if main.picking:
 		draw_pick(S)
+		return
+
+	# --- Подсказка по прокачке ---
+	if help_open:
+		draw_help(S, main_stat)
 		return
 
 	# --- Конец забега ---
@@ -300,6 +445,263 @@ func _draw() -> void:
 		text_c(Vector2(S.x / 2, S.y / 2 - 22), game.end_reason, 22, INK)
 		text_c(Vector2(S.x / 2, S.y / 2 + 14), "Время %s   Убийств %d   Уровень %d" % [game.fmt_time(game.time), game.kills, game.level], 18, Color(0.8, 0.78, 0.88))
 		big_btn("restart", Rect2(S.x / 2 - 120, S.y / 2 + 50, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
+
+
+## Меню: в одиночной игре «Продолжить» и скорость, дальше звук, экран, подсказка, «Заново»/«Выйти».
+func draw_menu(r: Rect2) -> void:
+	var items := []
+	if not main.coop:
+		items.append(["resume", "Продолжить"])
+		items.append(["speed", ""])
+	if has_sound():
+		items.append(["sound", "Звук"])
+	if fs_supported:
+		items.append(["fullscreen_m", "Во весь экран"])
+	items.append(["menu_help", "Как растёт герой"])
+	items.append(["restart", "Выйти в лобби" if main.coop else "Начать заново"])
+	var h := 56.0 + items.size() * 62.0 + 6.0
+	r.size.y = h
+	menu_rect = r
+	buttons.append({"id": "menu_panel", "rect": r})
+	panel(r, 16, GOLD_HI, Color(0.11, 0.085, 0.15, 0.97), 3)
+	var tx := r.end.x - 25
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 11, r.position.y + 1), Vector2(tx, r.position.y - 10), Vector2(tx + 11, r.position.y + 1)]), GOLD_HI)
+	text(r.position + Vector2(20, 38), "Пауза" if not main.coop else "Меню", 22, GOLD_HI)
+	if main.coop:
+		fit_text(r.position + Vector2(110, 37), "игра идёт", 14, Color(INK, 0.5), 160)
+	var y := r.position.y + 56
+	for it in items:
+		var br := Rect2(r.position.x + 12, y, r.size.x - 24, 54)
+		match it[0]:
+			"resume":
+				buttons.append({"id": "menu", "rect": br})
+				panel(br, 12, GOLD_HI, Color(0.55, 0.38, 0.12, 0.97), 2)
+				text_c(br.get_center() + Vector2(0, 7), it[1], 20, INK)
+			"speed":
+				text(Vector2(br.position.x + 6, br.get_center().y + 6), "Скорость", 17, Color(INK, 0.8))
+				for k in 3:
+					var sb := Rect2(br.end.x - 3 * 56 + k * 56, br.position.y + 4, 50, 46)
+					var on: bool = speed_i == k
+					buttons.append({"id": "speed_%d" % int(speed_steps[k]), "rect": sb})
+					panel(sb, 10, GOLD_HI if on else Color(GOLD, 0.4), Color(0.45, 0.33, 0.12, 0.95) if on else PANEL, 2)
+					text_c(sb.get_center() + Vector2(0, 6), "x%d" % int(speed_steps[k]), 17, INK if on else Color(INK, 0.7))
+			_:
+				buttons.append({"id": it[0], "rect": br})
+				var danger: bool = it[0] == "restart"
+				panel(br, 12, Color(0.9, 0.45, 0.4, 0.7) if danger else Color(GOLD, 0.45), PANEL, 2)
+				text_c(br.get_center() + Vector2(0, 7), it[1], 18, Color(1.0, 0.75, 0.7) if danger else INK)
+		y += 62
+
+
+## Сколько золота стоит самая дешёвая линза стата.
+func lens_price(st: String) -> int:
+	var price := 0
+	for l in game.C_lens.lenses:
+		if not bool(l.get("all", false)):
+			price = int(l.price_radiance) if st == "radiance" else int(l.price)
+	return price
+
+
+func can_upgrade() -> bool:
+	for st in ["power", "agility", "radiance"]:
+		if int(game.gold) >= lens_price(st):
+			return true
+	return false
+
+
+## Бар с золотом — кнопка окна улучшения. Хватает на линзу — справа светится «Улучшить».
+func draw_gold_bar(gr: Rect2) -> void:
+	buttons.append({"id": "shop", "rect": gr})
+	var ready := can_upgrade()
+	var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() / 250.0)
+	panel(gr, 12, GOLD_HI if (ready or shop_open) else GOLD, PANEL_HI if shop_open else PANEL, 3 if ready else 2)
+	coin(Vector2(gr.position.x + 26, gr.position.y + 23))
+	text(Vector2(gr.position.x + 48, gr.position.y + 32), "%d" % game.gold, 24, GOLD_HI)
+	var pr := Rect2(gr.end.x - 136, gr.position.y + 7, 128, 32)
+	if ready:
+		draw_style_box(sbox(Color(0.2, 0.42, 0.18, 0.95), Color(0.6, 1.0, 0.55, 0.6 + 0.4 * pulse), 2, 16), pr)
+		icon_tex("upgrade", pr.position + Vector2(18, 16), 22, Color(0.75, 1.0, 0.65))
+		text(pr.position + Vector2(34, 22), "Улучшить", 16, INK)
+		draw_circle(Vector2(pr.end.x - 2, pr.position.y + 2), 5 + 1.5 * pulse, Color(0.6, 1.0, 0.5))
+	else:
+		draw_style_box(sbox(Color(0, 0, 0, 0.25), Color(GOLD, 0.35), 1, 16), pr)
+		icon_tex("upgrade", pr.position + Vector2(18, 16), 22, Color(INK, 0.45))
+		text(pr.position + Vector2(34, 22), "Улучшить", 16, Color(INK, 0.45))
+
+
+## Окно улучшения: три стата строками, у каждого своя кнопка «+N за цену».
+func draw_shop(r: Rect2, main_stat: String) -> void:
+	shop_rect = r
+	buttons.append({"id": "shop_panel", "rect": r})   # тап внутри окна не уходит в стик
+	panel(r, 16, GOLD_HI, Color(0.11, 0.085, 0.15, 0.97), 3)
+	# хвостик к бару с золотом
+	var tx := r.end.x - 72
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 11, r.position.y + 1), Vector2(tx, r.position.y - 10), Vector2(tx + 11, r.position.y + 1)]), GOLD_HI)
+	icon_tex("upgrade", r.position + Vector2(32, 32), 26, GOLD_HI)
+	text(r.position + Vector2(54, 40), "Улучшить героя", 22, GOLD_HI)
+	var cb := Rect2(r.end.x - 52, r.position.y + 10, 42, 42)
+	buttons.append({"id": "shop_close", "rect": cb})
+	draw_circle(cb.get_center(), 17, Color(0, 0, 0, 0.35))
+	draw_line(cb.get_center() + Vector2(-7, -7), cb.get_center() + Vector2(7, 7), INK, 2.5, true)
+	draw_line(cb.get_center() + Vector2(7, -7), cb.get_center() + Vector2(-7, 7), INK, 2.5, true)
+	var y := r.position.y + 62
+	for st in ["power", "agility", "radiance"]:
+		shop_row(Rect2(r.position.x + 12, y, r.size.x - 24, 92), st, st == main_stat)
+		y += 100
+	text_c(Vector2(r.get_center().x, r.end.y - 14), "Тратится всё золото на линзы выбранного стата · Магия вдвое дешевле", 13, Color(INK, 0.55))
+
+
+const STAT_NAME := {"power": "Сила", "agility": "Ловкость", "radiance": "Магия"}
+
+func shop_row(r: Rect2, st: String, is_main: bool) -> void:
+	var col: Color = STAT_COL[st]
+	draw_style_box(sbox(Color(col.darkened(0.78), 0.95) if is_main else Color(1, 1, 1, 0.04), col if is_main else Color(GOLD, 0.25), 2, 12), r)
+	var ic := r.position + Vector2(40, r.size.y / 2)
+	draw_circle(ic, 27, Color(col.darkened(0.55), 0.95))
+	draw_arc(ic, 27, 0, TAU, 40, Color(col, 0.8), 2, true)
+	icon_tex("stat_" + st, ic, 34, col.lightened(0.3))
+	var x0 := r.position.x + 80
+	var name_s: String = STAT_NAME[st]
+	text(Vector2(x0, r.position.y + 28), name_s, 20, col.lightened(0.25))
+	var nw := font.get_string_size(name_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+	var vs := str(int(game.stats[st]))
+	text(Vector2(x0 + nw + 8, r.position.y + 28), vs, 16, Color(INK, 0.6))
+	if is_main:
+		var vw := font.get_string_size(vs, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var tag := Rect2(x0 + nw + vw + 18, r.position.y + 11, 98, 22)
+		draw_style_box(sbox(Color(0.45, 0.33, 0.12, 0.95), GOLD_HI, 1, 11), tag)
+		star(tag.position + Vector2(13, 11), 7, GOLD_HI)
+		text(tag.position + Vector2(25, 16), "основной", 13, GOLD_HI)
+	var pv: Array = game.facet_preview(st)
+	var lines := stat_lines(st, pv[0], is_main)
+	var tw := r.size.x - 80 - 152
+	fit_text(Vector2(x0, r.position.y + 54), lines[0], 14, Color(INK, 0.75), tw)
+	fit_text(Vector2(x0, r.position.y + 77), lines[1], 14, Color(0.62, 1.0, 0.62) if pv[0] > 0 else Color(INK, 0.45), tw)
+	# кнопка покупки
+	var ok: bool = pv[0] > 0
+	var br := Rect2(r.end.x - 142, r.position.y + 12, 130, r.size.y - 24)
+	buttons.append({"id": "buy_" + st, "rect": br})
+	panel(br, 12, GOLD_HI if ok else Color(GOLD, 0.3), Color(0.55, 0.38, 0.12, 0.97) if ok else Color(0, 0, 0, 0.3), 2)
+	var cost: int = int(pv[1]) if ok else lens_price(st)
+	if ok:
+		text_c(Vector2(br.get_center().x, br.position.y + 31), "+%d" % pv[0], 24, INK)
+	else:
+		text_c(Vector2(br.get_center().x, br.position.y + 28), "мало золота", 14, Color(INK, 0.5))
+	var ct := str(cost)
+	var cw := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var cx := br.get_center().x - (cw + 22) / 2
+	coin_small(Vector2(cx + 8, br.end.y - 16))
+	text(Vector2(cx + 22, br.end.y - 10), ct, 16, GOLD_HI if ok else Color(1.0, 0.6, 0.5, 0.8))
+
+
+func coin_small(c: Vector2) -> void:
+	draw_circle(c, 8, Color(0.55, 0.38, 0.1))
+	draw_circle(c, 6.5, Color(1.0, 0.8, 0.3))
+
+
+## Текст, ужатый по ширине.
+func fit_text(p: Vector2, s: String, fs: int, c: Color, w: float) -> void:
+	while fs > 11 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+		fs -= 1
+	text(p, s, fs, c)
+
+
+static func num(v: float, digits := 1) -> String:
+	var t := String.num(v, digits)
+	if t.ends_with(".0"):
+		t = t.left(-2)
+	return t.replace(".", ",")
+
+
+## Строка 1: что даёт очко. Строка 2: как изменятся числа (или сколько не хватает).
+func stat_lines(st: String, gain: int, is_main: bool) -> Array:
+	var h: Dictionary = game.C_hero
+	var desc := ""
+	match st:
+		"power":
+			desc = "+%s здоровья за очко" % num(float(h.hp_per_power))
+		"agility":
+			desc = "+%s%% скорости атаки, +%s брони за очко" % [num(float(h.attack_speed_per_agility) * 100.0), num(float(h.armor_per_agility), 2)]
+		"radiance":
+			desc = "+%s%% к умениям, быстрее перезарядка" % num(float(h.spell_amp_per_radiance) * 100.0, 2)
+	if is_main:
+		desc += ", +%s урона" % num(float(h.damage_per_main), 2)
+	if gain <= 0:
+		return [desc, "Не хватает %d золота" % max(lens_price(st) - int(game.gold), 0)]
+	var now: Dictionary = game.derived_for(game.stats)
+	var st2: Dictionary = game.stats.duplicate()
+	st2[st] = int(st2[st]) + gain
+	var nx: Dictionary = game.derived_for(st2)
+	var parts := []
+	match st:
+		"power":
+			parts.append("Здоровье %d → %d" % [int(now.max_hp), int(nx.max_hp)])
+		"agility":
+			parts.append("Атак в сек. %s → %s" % [num(1.0 / now.attack_cd, 2), num(1.0 / nx.attack_cd, 2)])
+		"radiance":
+			parts.append("Умения +%d%% → +%d%%" % [roundi((now.spell_amp - 1.0) * 100.0), roundi((nx.spell_amp - 1.0) * 100.0)])
+	if is_main:
+		parts.append("урон %s → %s" % [num(now.damage, 0), num(nx.damage, 0)])
+	elif st == "agility":
+		parts.append("броня %s → %s" % [num(now.armor), num(nx.armor)])
+	elif st == "radiance":
+		parts.append("перезарядка −%d%% → −%d%%" % [roundi((1.0 - now.cd_mult) * 100.0), roundi((1.0 - nx.cd_mult) * 100.0)])
+	return [desc, ",  ".join(parts)]
+
+
+## Карточка «Как растёт Смотритель»: что дают статы, какой основной, откуда берутся.
+func draw_help(S: Vector2, main_stat: String) -> void:
+	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.75))
+	buttons.clear()
+	buttons.append({"id": "help", "rect": Rect2(Vector2.ZERO, S)})
+	var h: Dictionary = game.C_hero
+	var w := 820.0
+	var hh := 470.0
+	var r := Rect2(S.x / 2 - w / 2, S.y / 2 - hh / 2, w, hh)
+	panel(r, 18, GOLD, PANEL_HI, 3)
+	text_c(Vector2(S.x / 2, r.position.y + 44), "Как растёт %s" % String(h.get("name", "Смотритель")), 28, GOLD_HI)
+	var dd: Dictionary = game.derived_for(game.stats)
+	var rows := [
+		["power", "Сила", "Живучесть: +%s здоровья за очко." % num(float(h.hp_per_power)), "Сейчас: %d здоровья" % int(dd.max_hp)],
+		["agility", "Ловкость", "Темп атаки +%s%% и броня +%s за очко." % [num(float(h.attack_speed_per_agility) * 100.0), num(float(h.armor_per_agility), 2)], "Сейчас: %s атак/с, броня %s" % [num(1.0 / dd.attack_cd, 2), num(dd.armor)]],
+		["radiance", "Магия", "Сила умений +%s%% за очко, перезарядка быстрее (до ×2)." % num(float(h.spell_amp_per_radiance) * 100.0, 2), "Сейчас: умения +%d%%, КД −%d%%" % [roundi((dd.spell_amp - 1.0) * 100.0), roundi((1.0 - dd.cd_mult) * 100.0)]],
+	]
+	var y := r.position.y + 76
+	for row in rows:
+		var isMain: bool = row[0] == main_stat
+		var rr := Rect2(r.position.x + 24, y, w - 48, 74)
+		panel(rr, 12, STAT_COL[row[0]] if isMain else Color(GOLD, 0.35), Color(STAT_COL[row[0]].darkened(0.7), 0.9) if isMain else PANEL, 3 if isMain else 2)
+		draw_circle(rr.position + Vector2(38, 37), 26, Color(STAT_COL[row[0]].darkened(0.5), 0.95))
+		icon_tex("stat_" + row[0], rr.position + Vector2(38, 37), 34, STAT_COL[row[0]].lightened(0.3))
+		var name_s: String = row[1]
+		text(rr.position + Vector2(78, 30), name_s, 22, STAT_COL[row[0]].lightened(0.25))
+		if isMain:
+			var nw := font.get_string_size(name_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+			var tag := Rect2(rr.position + Vector2(88 + nw, 10), Vector2(200, 26))
+			draw_style_box(sbox(Color(0.45, 0.33, 0.12, 0.95), GOLD_HI, 1, 13), tag)
+			star(tag.position + Vector2(16, 13), 8, GOLD_HI)
+			text(tag.position + Vector2(30, 19), "основной: +%s урона" % num(float(h.damage_per_main), 2), 14, GOLD_HI)
+		text(rr.position + Vector2(78, 56), row[2], 16, INK)
+		var nwr := font.get_string_size(row[3], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		text(Vector2(rr.end.x - 16 - nwr, rr.position.y + 30), row[3], 14, Color(INK, 0.7))
+		y += 82
+	var pl: Dictionary = h.per_level
+	var notes := [
+		"Основной стат героя (со звездой) ещё и усиливает автоатаку: +%s урона за каждое очко." % num(float(h.damage_per_main), 2),
+		"Статы растут сами с уровнем: +%d Силы, +%d Ловкости, +%d Магии." % [int(pl.power), int(pl.agility), int(pl.radiance)],
+		"Тап по золоту открывает «Улучшить»: всё золото уходит в выбранный стат. Магия вдвое дешевле.",
+	]
+	for i in notes.size():
+		text(Vector2(r.position.x + 32, y + 22 + i * 26), notes[i], 16, Color(INK, 0.9))
+	text_c(Vector2(S.x / 2, r.end.y - 16), "Нажмите, чтобы закрыть", 14, Color(INK, 0.5))
+
+
+func star(c: Vector2, rad: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 10:
+		var a := -PI / 2 + TAU * i / 10.0
+		pts.append(c + Vector2(cos(a), sin(a)) * (rad if i % 2 == 0 else rad * 0.45))
+	draw_colored_polygon(pts, col)
 
 
 func draw_pick(S: Vector2) -> void:
@@ -381,21 +783,17 @@ func coin(c: Vector2) -> void:
 	draw_circle(c + Vector2(-3, -3), 4, Color(1, 1, 0.8, 0.7))
 
 
-func stat_pill(p: Vector2, label: String, v: int, col: Color) -> void:
-	draw_circle(p + Vector2(6, 6), 5, col)
-	text(p + Vector2(15, 12), "%s %d" % [label, v], 14, INK)
-
-
-func small_btn(id: String, r: Rect2, label: String, active: bool) -> void:
-	buttons.append({"id": id, "rect": r})
-	panel(r, 10, GOLD if not active else GOLD_HI, PANEL if not active else Color(0.45, 0.33, 0.12, 0.95), 2)
-	text_c(r.get_center() + Vector2(0, 6), label, 16, INK)
-
-
-func chip(id: String, r: Rect2, label: String, active: bool, col: Color) -> void:
-	buttons.append({"id": id, "rect": r})
-	panel(r, 10, col if active else Color(GOLD, 0.5), Color(col.darkened(0.55), 0.95) if active else PANEL, 3 if active else 2)
-	text_c(r.get_center() + Vector2(0, 6), label, 16, INK if active else Color(INK, 0.7))
+## Стат в панели героя: значок, число; основной в золотой рамке со звездой. Возвращает ширину.
+func stat_pill(p: Vector2, st: String, v: int, is_main: bool) -> float:
+	var t := str(v)
+	var w: float = 30.0 + font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + (16.0 if is_main else 0.0)
+	var r := Rect2(p, Vector2(w, 22))
+	draw_style_box(sbox(Color(0.45, 0.33, 0.12, 0.9) if is_main else Color(0, 0, 0, 0.35), GOLD_HI if is_main else Color(0, 0, 0, 0), 1 if is_main else 0, 11), r)
+	icon_tex("stat_" + st, p + Vector2(13, 11), 18, STAT_COL[st])
+	text(p + Vector2(25, 16), t, 15, INK)
+	if is_main:
+		star(Vector2(r.end.x - 10, p.y + 11), 6, GOLD_HI)
+	return w
 
 
 func big_btn(id: String, r: Rect2, label: String, active: bool) -> void:
@@ -410,27 +808,19 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 	draw_circle(c, r + 4, Color(0.12, 0.09, 0.15))
 	draw_circle(c, r, Color(0.18, 0.22, 0.32) if icon == "recall" else Color(0.25, 0.19, 0.3))
 	if locked_lvl > 0:
-		ability_icon(c, r, icon, Color(0.6, 0.58, 0.62, 0.5))
+		icon_tex(icon, c, r * 1.15, Color(0.6, 0.58, 0.62, 0.5))
 		draw_circle(c, r, Color(0, 0, 0, 0.5))
-		text_c(c + Vector2(0, 7), "ур. %d" % locked_lvl, 17 if r < 50 else 20, Color(INK, 0.8))
+		text_c(c + Vector2(0, 7), "ур. %d" % locked_lvl, 19 if r < 60 else 22, Color(INK, 0.85))
 		draw_arc(c, r, 0, TAU, 64, Color(GOLD, 0.35), 3, true)
-		text_c(c + Vector2(0, r + 18), label, 13, Color(INK, 0.6))
+		text_c(c + Vector2(0, r + 19), label, 15, Color(INK, 0.6))
 		return
 	if max_rank > 0:
 		for k in max_rank:
 			var a := PI / 2 + (k - (max_rank - 1) / 2.0) * 0.22
 			draw_circle(c + Vector2(cos(a), sin(a)) * (r - 7), 3.5, GOLD_HI if k < rank else Color(0, 0, 0, 0.5))
-	# иконка
-	if icon != "flash" and icon != "recall":
+	# иконка (game-icons.net, см. assets/icons/CREDITS.md); без файла — простой значок
+	if not icon_tex(icon, c, r * 1.15, Color(1.0, 0.9, 0.62)):
 		ability_icon(c, r, icon, Color(1.0, 0.88, 0.5))
-	elif icon == "flash":
-		for i in 8:
-			var a := TAU * i / 8.0
-			var d := Vector2(cos(a), sin(a))
-			draw_line(c + d * r * 0.18, c + d * r * (0.62 if i % 2 == 0 else 0.45), Color(1.0, 0.88, 0.5), 4, true)
-		draw_circle(c, r * 0.2, Color(1.0, 0.95, 0.75))
-	else:
-		lighthouse_icon(c + Vector2(0, -2), 1.0)
 	var ready := cd_left <= 0
 	if not ready:
 		var frac: float = clamp(cd_left / max(cd, 0.01), 0, 1)
@@ -440,11 +830,24 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 			pts.append(c + Vector2(cos(a), sin(a)) * r)
 		if pts.size() > 2:
 			draw_colored_polygon(pts, Color(0, 0, 0, 0.6))
-		text_c(c + Vector2(0, 9), "%d" % int(ceil(cd_left)), 26, INK)
+		text_c(c + Vector2(0, 11), "%d" % int(ceil(cd_left)), 30, INK)
 	draw_arc(c, r, 0, TAU, 64, GOLD_HI if ready else Color(GOLD, 0.5), 4, true)
 	if ready:
 		draw_arc(c, r + 6, 0, TAU, 64, Color(GOLD_HI, 0.25), 3, true)
-	text_c(c + Vector2(0, r + 18), label, 13 if r < 50 else 14, INK)
+	text_c(c + Vector2(0, r + 19), label, 15, INK)
+
+
+var icon_cache := {}
+## Иконка из assets/icons/<name>.svg (белая, красится цветом). false — файла нет.
+func icon_tex(name: String, c: Vector2, sz: float, col: Color) -> bool:
+	if not icon_cache.has(name):
+		var path := "res://assets/icons/%s.svg" % name
+		icon_cache[name] = load(path) if ResourceLoader.exists(path) else null
+	var t: Texture2D = icon_cache[name]
+	if t == null:
+		return false
+	draw_texture_rect(t, Rect2(c - Vector2(sz, sz) / 2, Vector2(sz, sz)), false, col)
+	return true
 
 
 ## Простые значки по типу умения (пока нет нарисованных иконок).
