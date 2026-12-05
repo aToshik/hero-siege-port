@@ -74,6 +74,7 @@ func _ready() -> void:
 	build_bridge()
 	build_nest_island()
 	build_far_islands()
+	merge_static()
 	build_mist_layers()
 	build_hero()
 	cam = Camera3D.new()
@@ -111,7 +112,7 @@ func build_environment() -> void:
 	env.ambient_light_energy = 0.5
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.05
-	env.glow_enabled = true
+	env.glow_enabled = false
 	env.glow_intensity = 0.45
 	env.glow_bloom = 0.08
 	env.glow_hdr_threshold = 1.1
@@ -127,22 +128,42 @@ func build_environment() -> void:
 	sun.rotation_degrees = Vector3(-52, -35, 0)
 	sun.light_color = Color(1.0, 0.92, 0.82)
 	sun.light_energy = 1.15
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 60
 	add_child(sun)
 
 
+var _noise: Texture2D
+func mist_noise() -> Texture2D:
+	if _noise:
+		return _noise
+	var nt := NoiseTexture2D.new()
+	nt.width = 256
+	nt.height = 256
+	nt.seamless = true
+	var fn := FastNoiseLite.new()
+	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn.frequency = 0.012
+	fn.fractal_octaves = 4
+	nt.noise = fn
+	nt.generate_mipmaps = true
+	_noise = nt
+	return _noise
+
+
 func build_abyss() -> void:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(400, 400)
+	pm.size = Vector2(260, 260)
 	mi.mesh = pm
 	abyss_mat = ShaderMaterial.new()
 	abyss_mat.shader = load("res://shaders/mist_abyss.gdshader")
+	abyss_mat.set_shader_parameter("noise_tex", mist_noise())
 	abyss_mat.set_shader_parameter("lh_pos", Vector2(to3(game.LH).x, to3(game.LH).z))
 	mi.material_override = abyss_mat
 	mi.position = Vector3(0, -9, 0)
+	mi.add_to_group("dyn")
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
@@ -263,6 +284,7 @@ func build_lighthouse(lh: Vector3) -> void:
 	glass.emission_energy_multiplier = 2.2
 	lamp_core = cyl(0.85, 0.85, 1.3, 8, glass)
 	lamp_core.position.y = 8.95
+	lamp_core.add_to_group("dyn")
 	root.add_child(lamp_core)
 	for i in 8:
 		var post := box(Vector3(0.12, 1.3, 0.12), dark)
@@ -314,6 +336,7 @@ func build_lighthouse(lh: Vector3) -> void:
 		cm.cap_bottom = false
 		beam.mesh = cm
 		beam.material_override = bm
+		beam.add_to_group("dyn")
 		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		beam.rotation = Vector3(0, 0, -PI / 2 * side)
 		beam.position = Vector3(11 * side, -1.2, 0)
@@ -444,6 +467,7 @@ func build_nest_island() -> void:
 	nest_core.mesh = sm
 	nest_core.material_override = core_mat
 	nest_core.position.y = 1.9
+	nest_core.add_to_group("dyn")
 	nest_root.add_child(nest_core)
 	var disc := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -454,13 +478,14 @@ func build_nest_island() -> void:
 	dm.set_shader_parameter("col", Color(0.6, 0.2, 1.0))
 	disc.material_override = dm
 	disc.position.y = 0.06
+	disc.add_to_group("dyn")
 	nest_root.add_child(disc)
 	nest_light = OmniLight3D.new()
 	nest_light.light_color = Color(0.7, 0.3, 1.0)
 	nest_light.light_energy = 2.5
 	nest_light.omni_range = 9
 	nest_light.position.y = 2.0
-	nest_root.add_child(nest_light)
+	# свет гнезда убран ради скорости: свечение даёт эмиссия кристалла
 
 
 func build_far_islands() -> void:
@@ -491,13 +516,14 @@ func build_far_islands() -> void:
 func build_mist_layers() -> void:
 	var lh := to3(game.LH)
 	var nest := to3(game.NEST_POS)
-	for layer in [[0.35, 0.5, 0.11, 0.05], [1.6, 0.18, 0.07, 0.03], [-3.0, 0.7, 0.09, 0.04]]:
+	for layer in [[0.35, 0.55, 0.11, 0.05], [-3.0, 0.7, 0.09, 0.04]]:
 		var mi := MeshInstance3D.new()
 		var pm := PlaneMesh.new()
-		pm.size = Vector2(220, 220)
+		pm.size = Vector2(150, 110)
 		mi.mesh = pm
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/mist_layer.gdshader")
+		m.set_shader_parameter("noise_tex", mist_noise())
 		m.set_shader_parameter("lh_pos", Vector2(lh.x, lh.z))
 		m.set_shader_parameter("nest_pos", Vector2(nest.x, nest.z))
 		m.set_shader_parameter("density", layer[1])
@@ -508,6 +534,52 @@ func build_mist_layers() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		mist_mats.append(m)
+
+
+var canon_mats := {}
+## Одинаковые по виду материалы (каждый glTF-файл несёт свою копию атласа) сводим к одному.
+func canon(m: Material) -> Material:
+	if not (m is StandardMaterial3D):
+		return m
+	var sm := m as StandardMaterial3D
+	var key := [sm.albedo_texture.resource_path if sm.albedo_texture else "", sm.albedo_color, sm.emission_enabled, sm.emission, sm.shading_mode, sm.transparency, sm.roughness]
+	if not canon_mats.has(key):
+		canon_mats[key] = sm
+	return canon_mats[key]
+
+
+## Склеиваем всю неподвижную геометрию в несколько мешей (по одному на материал):
+## было ~900 вызовов отрисовки, станет пара десятков.
+func merge_static() -> void:
+	var groups := {}   # material -> SurfaceTool
+	var done := []
+	var inv := global_transform.affine_inverse()
+	for m in find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi.is_in_group("dyn") or not mi.visible or mi.mesh == null:
+			continue
+		var x := inv * mi.global_transform
+		for si in mi.mesh.get_surface_count():
+			var mat := canon(mi.get_active_material(si))
+			if not groups.has(mat):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				groups[mat] = st
+			groups[mat].append_from(mi.mesh, si, x)
+		done.append(mi)
+	# убираем исходники только после обхода: у некоторых узлов меши вложены друг в друга
+	for mi in done:
+		mi.queue_free()
+	for mat in groups.keys():
+		var st: SurfaceTool = groups[mat]
+		var am := st.commit()
+		if mat:
+			am.surface_set_material(0, mat)
+		var out := MeshInstance3D.new()
+		out.mesh = am
+		out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		out.add_to_group("dyn")
+		add_child(out)
 
 
 # ======================= Герой и твари =======================
@@ -521,8 +593,47 @@ func make_character(path: String, keep: Array, scl: float) -> Node3D:
 		var is_gear := nm.begins_with("1H_") or nm.begins_with("2H_") or nm.contains("Shield") or nm in ["Mug", "Knife", "Knife_Offhand", "Throwable", "Spellbook", "Spellbook_open", "Barbarian_Hat"]
 		if is_gear and not (nm in all_keep):
 			mi.visible = false
+	merge_skinned(n, path)
 	add_child(n)
 	return n
+
+
+var skinned_cache := {}
+## Части тела персонажа (руки, ноги, голова, плащ…) склеиваем в один меш со скином:
+## 1 вызов отрисовки на персонажа вместо 8–10.
+func merge_skinned(n: Node3D, key: String) -> void:
+	var sk := n.find_child("Skeleton3D", true, false) as Skeleton3D
+	if sk == null:
+		return
+	var parts := []
+	for c in sk.get_children():
+		if c is MeshInstance3D and c.skin != null and c.visible:
+			parts.append(c)
+	if parts.size() < 2:
+		return
+	if not skinned_cache.has(key):
+		var by_mat := {}
+		for mi in parts:
+			for si in mi.mesh.get_surface_count():
+				var mat: Material = mi.get_active_material(si)
+				if not by_mat.has(mat):
+					var st := SurfaceTool.new()
+					st.begin(Mesh.PRIMITIVE_TRIANGLES)
+					by_mat[mat] = st
+				by_mat[mat].append_from(mi.mesh, si, Transform3D.IDENTITY)
+		var am := ArrayMesh.new()
+		for mat in by_mat.keys():
+			by_mat[mat].commit(am)
+			am.surface_set_material(am.get_surface_count() - 1, mat)
+		skinned_cache[key] = {"mesh": am, "skin": parts[0].skin}
+	var out := MeshInstance3D.new()
+	out.mesh = skinned_cache[key].mesh
+	out.skin = skinned_cache[key].skin
+	for mi in parts:
+		sk.remove_child(mi)
+		mi.queue_free()
+	sk.add_child(out)
+	out.skeleton = NodePath("..")
 
 
 func anim_of(n: Node) -> AnimationPlayer:
@@ -563,12 +674,6 @@ func build_hero() -> void:
 	set_loop(hero_anim, ["Idle", "Run"])
 	play(hero_anim, "Idle")
 	# Мягкий свет вокруг Смотрителя
-	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.85, 0.6)
-	l.light_energy = 0.8
-	l.omni_range = 4.0
-	l.position.y = 2.0
-	hero_node.add_child(l)
 	# Кольцо выделения под ногами
 	var ring := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -590,8 +695,7 @@ func spawn_unit_visual(u) -> Dictionary:
 	if c.has("shield"):
 		attach(n, c.shield, "handslot.l")
 	tint(n, BONE if u.kind != "herald" else Color(0.75, 0.5, 0.6))
-	var rim: ShaderMaterial = herald_rim if u.kind == "herald" else rim_mat
-	set_overlay(n, rim)
+	var rim = null
 	var ap := anim_of(n)
 	set_loop(ap, ["Walk", "Run", "Idle"])
 	play(ap, c.move, 0.0)
@@ -674,14 +778,12 @@ func sync_units(delta: float) -> void:
 				play(ap, v.cfg.move, 0.15)
 		v.prev = u.pos
 		v.prev_cd = u.cd_left
-		var hit: bool = u.hit_t > 0.0
-		if hit != v.flash:
-			v.flash = hit
-			set_overlay(n, hit_mat if hit else v.rim)
+		# попадание: короткий «подскок» модели вместо отдельного шейдера
+		var k: float = 1.0 + (0.12 * u.hit_t / 0.12 if u.hit_t > 0.0 else 0.0)
+		n.scale = Vector3.ONE * v.cfg.scale * k
 	for u in units.keys():
 		if not alive.has(u):
 			var v: Dictionary = units[u]
-			set_overlay(v.node, null)
 			play(v.anim, "Death", 0.05, 1.3)
 			corpses.append({"node": v.node, "t": 1.6})
 			puff(u.pos, Color(0.55, 0.3, 0.8))
@@ -712,8 +814,6 @@ func consume_fx() -> void:
 				lamp_flicker()
 			else:
 				ring_fx(f.p, f.r / S * 1.15, f.col, f.max + 0.15)
-				if f.r > 100:
-					flash_light(f.p)
 	for tx in game.texts:
 		if tx.get("seen", false):
 			continue
@@ -905,7 +1005,6 @@ func update_world(delta: float) -> void:
 		nest_core.position.y = 1.9 + sin(Time.get_ticks_msec() * 0.002) * 0.2
 		var pulse := 0.9 + (1.0 if storm else 0.0) + (1.5 if game.nest.hit_t > 0 else 0.0)
 		(nest_core.material_override as StandardMaterial3D).emission_energy_multiplier = pulse
-		nest_light.light_energy = 2.5 if alive else 0.0
 
 
 func update_camera(delta: float) -> void:

@@ -7,11 +7,10 @@ const MODELS := {
 }
 
 func setup(key: String) -> void:
-	size = Vector2i(192, 192)
+	size = Vector2i(128, 128)
 	own_world_3d = true
 	transparent_bg = true
-	msaa_3d = Viewport.MSAA_2X
-	render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	render_target_update_mode = SubViewport.UPDATE_ONCE
 	var m: Dictionary = MODELS[key]
 	var n: Node3D = load(m.scene).instantiate()
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
@@ -25,6 +24,7 @@ func setup(key: String) -> void:
 	if ap and ap.has_animation("Idle"):
 		ap.get_animation("Idle").loop_mode = Animation.LOOP_LINEAR
 		ap.play("Idle")
+		ap.seek(0.6, true)
 	var cam := Camera3D.new()
 	cam.fov = 30
 	cam.position = Vector3(0, 1.85, 2.6)
