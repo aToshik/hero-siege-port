@@ -3,8 +3,12 @@ extends Control
 
 var game
 var world
+var main
+var font: Font
+var fps_hist: Array = []
 
 func _ready() -> void:
+	font = ThemeDB.fallback_font
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -14,6 +18,10 @@ func _process(_d: float) -> void:
 
 
 func _draw() -> void:
+	Prof.begin("overlay"); _d(); Prof.end("overlay")
+
+
+func _d() -> void:
 	if game == null or world == null or world.cam == null:
 		return
 	var k: float = get_viewport_rect().size.y / 720.0
@@ -29,6 +37,33 @@ func _draw() -> void:
 		bar(world.screen_pos(game.hero_pos, 2.6), 64 * k, game.hero_hp / game.d.max_hp, Color(0.35, 0.95, 0.4), k)
 	if game.storm and game.nest.hp > 0:
 		bar(world.screen_pos(game.nest.pos, 4.2), 140 * k, game.nest.hp / game.nest.max_hp, Color(0.8, 0.4, 1.0), k)
+	# всплывающие числа (золото, уровень)
+	for tx in game.texts:
+		var sp: Vector2 = world.screen_pos(tx.p, 2.4)
+		var a: float = clamp(tx.t * 2.0, 0.0, 1.0)
+		var fs := int(22 * k)
+		var w := font.get_string_size(tx.s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string_outline(font, sp - Vector2(w / 2, 0), tx.s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, int(5 * k), Color(0.1, 0.05, 0.1, a))
+		draw_string(font, sp - Vector2(w / 2, 0), tx.s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(tx.c, a))
+	if main and main.perf:
+		draw_perf()
+
+
+func draw_perf() -> void:
+	var fps := Engine.get_frames_per_second()
+	var rs := RenderingServer
+	var lines := [
+		"FPS %d   кадр %.1f мс" % [fps, 1000.0 / max(fps, 1)],
+		"скрипты %.1f мс" % (Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0),
+		"вызовов отрисовки %d" % rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		"треугольников %dk" % (rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000),
+		"тварей %d   3D %d%%" % [game.enemies.size(), int(get_viewport().scaling_3d_scale * 100)],
+		"экран %dx%d" % [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
+	]
+	var r := Rect2(12, 112, 250, 18 + lines.size() * 20)
+	draw_rect(r, Color(0, 0, 0, 0.6))
+	for i in lines.size():
+		draw_string(font, Vector2(20, 132 + i * 20), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.7, 1.0, 0.7))
 
 
 func bar(c: Vector2, w: float, v: float, col: Color, k: float) -> void:
