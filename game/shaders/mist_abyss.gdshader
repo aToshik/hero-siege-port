@@ -3,9 +3,9 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
 
 uniform sampler2D noise_tex : repeat_enable, filter_linear;
-uniform vec3 deep_col : source_color = vec3(0.07, 0.04, 0.13);
-uniform vec3 mid_col : source_color = vec3(0.26, 0.12, 0.38);
-uniform vec3 hi_col : source_color = vec3(0.62, 0.42, 0.78);
+uniform vec3 deep_col : source_color = vec3(0.03, 0.02, 0.06);
+uniform vec3 mid_col : source_color = vec3(0.15, 0.07, 0.24);
+uniform vec3 hi_col : source_color = vec3(0.42, 0.3, 0.58);
 uniform vec2 lh_pos = vec2(-14.4, 0.0);
 uniform float light_r = 18.0;
 
