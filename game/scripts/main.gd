@@ -185,6 +185,17 @@ func solo_pick() -> void:
 	show_lobby(false)
 
 
+## «Выйти на главную» из меню или с экрана конца забега: покинуть комнату (кооп), новый фон, главное меню.
+func go_home() -> void:
+	if coop or session.net != null:
+		session.leave()   # гость уходит, хост закрывает комнату для всех
+	coop = false
+	picked_once = false
+	start()
+	show_lobby(true)
+	lobby.screen = "menu"
+
+
 func show_lobby(v: bool) -> void:
 	lobby.visible = v
 	if hud:
