@@ -24,6 +24,7 @@ const CREATURES := {
 var game
 var off: PackedStringArray = []   # отладка: что выключить (fog, units, fx, labels, world)
 var hero_key := "signal"
+var cam_dist := 19.0     # отладка: -- --cam-dist=60 показывает все мосты сверху
 
 var cam: Camera3D
 var cam_target := Vector3.ZERO
@@ -104,7 +105,7 @@ func _ready() -> void:
 	build_hero()
 	cam = Camera3D.new()
 	cam.fov = 42
-	cam.far = 220
+	cam.far = 220 + cam_dist * 2.0
 	add_child(cam)
 	cam.make_current()
 	update_camera(1.0)
@@ -1184,7 +1185,7 @@ func update_camera(delta: float) -> void:
 	var t := lh3 + Vector3(dv.x, 0, dv.y) * a + Vector3(side.x, 0, side.y) * c
 	cam_target = cam_target.lerp(t, clamp(delta * 3.0, 0.0, 1.0))
 	var pitch := deg_to_rad(54.0)
-	var dist := 19.0
+	var dist := cam_dist
 	cam.position = cam_target + Vector3(0, sin(pitch) * dist, cos(pitch) * dist)
 	cam.look_at(cam_target, Vector3.UP)
 

@@ -219,7 +219,7 @@ func draw_lobby(S: Vector2) -> void:
 	# Выбор Смотрителя
 	var heroes: Array = SessionScript.playable_heroes()
 	var my: Dictionary = session.slots[session.my_slot] if session.my_slot >= 0 else {}
-	var hw := 170.0
+	var hw := 210.0
 	var hx := S.x / 2 - (heroes.size() * hw + (heroes.size() - 1) * 12) / 2
 	text_c(Vector2(S.x / 2, 418), "Твой Смотритель", 18, DIM)
 	for k in heroes.size():

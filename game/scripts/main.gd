@@ -38,7 +38,8 @@ var room_arg := ""
 var coop := false         # идёт кооп-забег (хост или гость)
 var coop_players := []    # [{slot, key}]
 var coop_local := 0
-var bot_players := []     # tools/sim.gd: несколько героев без сети
+var bot_players := []
+var cam_dist := 19.0     # tools/sim.gd: несколько героев без сети
 var snap                  # net/snapshot.gd
 var snap_t := 0.0
 
@@ -64,6 +65,8 @@ func _ready() -> void:
 			force_pick = true
 		elif a == "--flat":
 			flat = true
+		elif a.begins_with("--cam-dist="):
+			cam_dist = float(a.substr(11))
 		elif a.begins_with("--players="):
 			var ks := a.substr(10).split(",")
 			for i in ks.size():
@@ -94,7 +97,7 @@ func _ready() -> void:
 	lobby.session = session
 	lobby_layer.add_child(lobby)
 	start()
-	show_lobby(picking and shot_path == "")
+	show_lobby((picking and shot_path == "") or "--menu" in OS.get_cmdline_user_args())
 	if room_arg != "":
 		session.join(relay_url(), room_arg)
 		lobby.screen = "lobby"
@@ -225,6 +228,7 @@ func start(hk := "") -> void:
 		world.game = game
 		world.hero_key = hero_key
 		world.off = off
+		world.cam_dist = cam_dist
 		add_child(world)
 	var layer := CanvasLayer.new()
 	add_child(layer)

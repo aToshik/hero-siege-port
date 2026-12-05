@@ -163,8 +163,8 @@ func _host_packet(from: int, t: int, body) -> void:
 	if t == HELLO:
 		var p := String(body[0])
 		var idx := -1
-		for i in MAX_PLAYERS:   # тот же игрок вернулся
-			if not slots[i].is_empty() and slots[i].pid == p:
+		for i in MAX_PLAYERS:   # тот же игрок вернулся (старое соединение могло ещё не закрыться)
+			if not slots[i].is_empty() and slots[i].pid == p and int(slots[i].peer) != NetScript.HOST_ID:
 				idx = i
 		if idx < 0:
 			if in_game:
