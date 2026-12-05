@@ -155,6 +155,8 @@ class Hero:
 	var d := {}
 	var abil
 	var mv := Vector2.ZERO    # стик: свой с HUD, чужой из сети
+	var auto_attack := true   # бьёт сам ближайшую цель; false — только пока зажата кнопка атаки
+	var attack_hold := false  # кнопка атаки зажата
 	var online := true
 
 
@@ -561,8 +563,8 @@ func update_hero(delta: float) -> void:
 		regen += d.max_hp * float(C_hero.light_regen_pct)
 	hero_hp = min(hero_hp + regen * delta, d.max_hp)
 
-	# Автоатака ближайшей цели
-	if attack_cd_left <= 0.0:
+	# Атака ближайшей цели: сама (авто) или пока зажата кнопка атаки
+	if attack_cd_left <= 0.0 and (H.auto_attack or H.attack_hold):
 		var target = nearest_target(float(C_hero.attack_range))
 		if target != null:
 			attack_cd_left = d.attack_cd / (1.0 + zm[0])
@@ -610,6 +612,8 @@ func act(slot: int, name: String, arg = null) -> void:
 		"recall": recall()
 		"facet": facet(String(arg))
 		"learn": learn(int(arg))
+		"attack": set_attack(bool(arg))
+		"auto_attack": set_auto_attack(bool(arg))
 	use_hero(local_hero())
 
 
@@ -763,6 +767,22 @@ func hero_take_damage(amount: float) -> void:
 
 
 # --- Действия игрока (вызывает HUD) ---
+
+## Кнопка атаки зажата/отпущена (HUD). У гостя меняем и своего героя, чтобы интерфейс сразу видел режим.
+func set_attack(hold: bool) -> void:
+	if net_role == "guest" and remote_act.is_valid():
+		remote_act.call("attack", hold)
+	if H:
+		H.attack_hold = hold
+
+
+## Авто-атака вкл/выкл (долгое нажатие на кнопку атаки).
+func set_auto_attack(on: bool) -> void:
+	if net_role == "guest" and remote_act.is_valid():
+		remote_act.call("auto_attack", on)
+	if H:
+		H.auto_attack = on
+
 
 ## Умение по кнопке: 0, 1 — активные, 2 — ульта (см. abilities.gd).
 func cast(i: int) -> bool:
