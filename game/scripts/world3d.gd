@@ -894,6 +894,8 @@ func sync_units(delta: float) -> void:
 		v.prev = u.pos
 		v.prev_cd = u.cd_left
 		var k: float = 1.0 + (0.12 * u.hit_t / 0.12 if u.hit_t > 0.0 else 0.0)
+		if u.kind == "wave" and u.size > 24.0:
+			k *= u.size / 20.0   # вожак волны крупнее
 		n.scale = Vector3.ONE * v.cfg.scale * k
 		# ручной шаг анимации
 		v.acc += delta

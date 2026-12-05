@@ -201,6 +201,7 @@ class Unit:
 	var burn_dps := 0.0
 	var taunt_t := 0.0     # провокация: бьёт только героя
 	var raise_t := 0.0     # стоит в Мороке: при смерти может встать за нас
+	var boss := false      # вожак большой волны
 	var ally := false      # союзный морок
 	var ally_t := 0.0
 
@@ -226,7 +227,7 @@ func _ready() -> void:
 	for b in 4:
 		if open_bridges[b]:
 			nests.append({"pos": LH + BRIDGE_DIRS[b] * NEST_DIST, "bridge": b, "hp": float(C_en.nest.hp), "max_hp": float(C_en.nest.hp),
-				"reduction": float(C_en.nest.reduction), "size": float(C_en.nest.size), "hit_t": 0.0})
+				"reduction": float(C_en.nest.reduction), "size": float(C_en.nest.size), "hit_t": 0.0, "cd": 2.0})
 	if not hero_by_slot.has(local_slot):
 		local_slot = heroes[0].slot
 	use_hero(hero_by_slot[local_slot])
@@ -367,7 +368,7 @@ func step(delta: float) -> void:
 	# Поток тварей
 	spawn_timer -= delta
 	if spawn_timer <= 0.0:
-		spawn_timer = spawn_interval()
+		spawn_timer = spawn_interval() * (float(C_tl.get("storm_spawn_mult", 1.0)) if storm else 1.0)
 		spawn_stream()
 
 	# Вестник Мглы
@@ -379,13 +380,15 @@ func step(delta: float) -> void:
 
 	# Большие волны
 	if time >= next_wave_at:
-		next_wave_at += float(C_tl.big_wave_interval)
+		next_wave_at += float(C_tl.get("storm_wave_interval", C_tl.big_wave_interval)) if storm else float(C_tl.big_wave_interval)
 		wave_n += 1
 		spawn_wave(wave_n)
 
 	# Шторм
+	update_turrets(delta)
 	if not storm and time >= float(C_tl.storm_start):
 		storm = true
+		next_wave_at = min(next_wave_at, time + float(C_tl.get("storm_wave_interval", C_tl.big_wave_interval)))
 		announce("ШТОРМ! Гнездо уязвимо. Погасите его до %s" % fmt_time(C_tl.storm_deadline))
 	if storm:
 		light -= float(C_tl.storm_drain_per_sec) * delta
@@ -407,6 +410,30 @@ func step(delta: float) -> void:
 	if light <= 0.0:
 		light = 0.0
 		finish("lose", "Свет Маяка погас")
+
+
+## Гнездо отстреливается от героев рядом (отгоняет от спавна).
+func update_turrets(delta: float) -> void:
+	var t: Dictionary = C_en.nest.get("turret", {})
+	if t.is_empty():
+		return
+	for ns in nests:
+		if ns.hp <= 0.0:
+			continue
+		ns.cd = float(ns.get("cd", 0.0)) - delta
+		if ns.cd > 0.0:
+			continue
+		var th = nearest_hero(ns.pos, float(t.range) + float(ns.size))
+		if th == null:
+			continue
+		ns.cd = float(t.cd)
+		var dmg: float = float(t.dmg_base) + float(t.dmg_per_tier) * tier
+		fx.append({"type": "shot", "a": ns.pos, "b": th.pos, "t": 0.25, "max": 0.25, "col": Color(0.8, 0.3, 1)})
+		hero_dmg_by_kind["nest"] = hero_dmg_by_kind.get("nest", 0.0) + dmg
+		var prev = H
+		use_hero(th)
+		hero_take_damage(dmg)
+		use_hero(prev)
 
 
 func spawn_interval() -> float:
@@ -546,7 +573,9 @@ func spawn_wave(n: int) -> void:
 	for b in 4:
 		if open_bridges[b]:
 			spawn_wave_on(b, n, count, hp, dmg, g)
-	announce("Большая волна %d: %d тварей" % [n, count * n_players()])
+			if n >= int(w.get("boss", {}).get("from_wave", 999)):
+				spawn_boss_on(b, n, hp, dmg, g)
+	announce("Большая волна %d: %d тварей и вожак" % [n, count * n_players()] if n >= int(w.get("boss", {}).get("from_wave", 999)) else "Большая волна %d: %d тварей" % [n, count * n_players()])
 
 
 func spawn_wave_on(b: int, n: int, count: int, hp: float, dmg: float, g: int) -> void:
@@ -567,6 +596,27 @@ func spawn_wave_on(b: int, n: int, count: int, hp: float, dmg: float, g: int) ->
 		u.xp = int(w.xp)
 		u.pos = spawn_pos(b, 40 + (i % 3) * 30)
 		add_unit(u, b)
+
+
+func spawn_boss_on(b: int, n: int, hp: float, dmg: float, g: int) -> void:
+	var w := C_wv
+	var bc: Dictionary = w.boss
+	var u := Unit.new()
+	u.kind = "wave"
+	u.boss = true
+	u.tier = n
+	u.max_hp = hp * float(bc.hp_mult)
+	u.hp = u.max_hp
+	u.reduction = w.reduction
+	u.damage = dmg * float(bc.dmg_mult)
+	u.range = w.range + 6
+	u.attack_cd = w.attack_cd
+	u.speed = w.speed * 0.9
+	u.size = float(bc.size)
+	u.gold = int(g * float(bc.gold_mult))
+	u.xp = int(w.xp) * 3
+	u.pos = spawn_pos(b, 10)
+	add_unit(u, b)
 
 
 # ================= Герой =================
@@ -894,6 +944,8 @@ func gain_amber(u: Unit) -> void:
 	var n := 0
 	if u.kind == "herald":
 		n = int(a.get("herald", 3))
+	elif u.boss:
+		n = int(C_wv.get("boss", {}).get("amber", 2))
 	elif u.kind == "wave" and randf() < float(a.get("wave_chance", 0.25)):
 		n = int(a.get("wave", 1))
 	if n > 0:
