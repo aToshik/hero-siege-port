@@ -78,6 +78,7 @@ var _hp := 0.0
 var _dead := 0.0
 var _nest_hp: Array = []
 var _alt := 0
+var _prev_ms := 0
 var _test := false
 var _count := {}
 
@@ -117,6 +118,9 @@ func _ready() -> void:
 		add_child(p)
 		_pool.append({"p": p, "group": "", "prio": 0, "t0": 0.0})
 	_apply_bus()
+	if OS.has_feature("web"):
+		# HUD и лобби съедают первое касание раньше нашего _input, поэтому ждём жест прямо в браузере
+		JavaScriptBridge.eval("window.__gesture = false; ['pointerdown','touchstart','mousedown','keydown'].forEach(function(t){ window.addEventListener(t, function(){ window.__gesture = true; }, {capture: true, passive: true}); });")
 	if "--audio-test" in OS.get_cmdline_user_args():
 		unlocked = true   # отладка: без касания, считаем запуски по именам
 		_test = true
@@ -355,7 +359,17 @@ func duck(amount: float, hold := 0.8) -> void:
 
 # ---------------------------------------------------------------- события из игры
 
-func _process(delta: float) -> void:
+func _process(_scaled_delta: float) -> void:
+	# настоящее время: при паузе и выборе героя Engine.time_scale = 0, а музыка должна идти
+	var now_ms := Time.get_ticks_msec()
+	var delta: float = clamp((now_ms - _prev_ms) / 1000.0, 0.0, 0.1)
+	_prev_ms = now_ms
+	if not unlocked:
+		if OS.has_feature("web"):
+			if bool(JavaScriptBridge.eval("window.__gesture === true", true)):
+				_unlock()
+		elif Input.is_anything_pressed():
+			_unlock()
 	if not is_instance_valid(game):
 		return
 	if unlocked:
