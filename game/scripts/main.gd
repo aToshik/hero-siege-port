@@ -21,6 +21,8 @@ var hero_key := "signal"
 var shot_path := ""
 var shot_at := 8.0
 var shot_scale := 1.0
+var rec_n := 0           # превью: --rec=N — с момента --shot-at снять N кадров подряд (shot_path без .png + _000.png)
+var rec_i := 0
 var flat := false
 var bench := false
 var autocast := false
@@ -59,6 +61,8 @@ func _ready() -> void:
 			shot_path = a.substr(7)
 		elif a.begins_with("--shot-at="):
 			shot_at = float(a.substr(10))
+		elif a.begins_with("--rec="):
+			rec_n = int(a.substr(6))
 		elif a.begins_with("--shot-scale="):
 			shot_scale = float(a.substr(13))
 		elif a.begins_with("--hero="):
@@ -411,6 +415,13 @@ func _process(_delta: float) -> void:
 			print("BENCH t=%.0f fps=%.1f draws=%d objects=%d prims=%d enemies=%d" % [game.time, bench_frames / 3.0, rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), game.enemies.size()])
 			bench_t = Time.get_ticks_msec() / 1000.0
 			bench_frames = 0
+	if rec_n > 0 and shot_path != "" and game and game.time >= shot_at:
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(shot_path.get_basename() + "_%03d.png" % rec_i)
+		rec_i += 1
+		if rec_i >= rec_n:
+			get_tree().quit()
+		return
 	if shot_path != "" and game and (game.time >= shot_at or (picking and Time.get_ticks_msec() > shot_at * 1000.0)):
 		var p := shot_path
 		shot_path = ""

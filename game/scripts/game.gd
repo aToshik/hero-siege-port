@@ -673,6 +673,8 @@ func update_hero(delta: float) -> void:
 		if target != null:
 			attack_cd_left = d.attack_cd / (1.0 + zm[0])
 			var tp: Vector2 = target.pos if target is Unit else target["pos"]
+			if H.mv.length() <= 0.05 and tp != hero_pos:
+				hero_dir = (tp - hero_pos).normalized()  # стоя разворачивается к цели (видно удар, у гостей тоже)
 			fx.append({"type": "shot", "a": hero_pos, "b": tp, "t": 0.12, "max": 0.12, "col": Color(0.95, 0.95, 0.8)})
 			var dmg: float = abil.on_attack(target, d.damage)
 			if d.get("crit_chance", 0.0) > 0.0 and randf() < d.crit_chance:
