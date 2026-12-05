@@ -3,7 +3,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled, shadows_disabled;
 
 uniform sampler2D noise_tex : repeat_enable, filter_linear;
-uniform vec3 col : source_color = vec3(0.36, 0.18, 0.5);
+uniform vec3 col : source_color = vec3(0.2, 0.12, 0.32);
+uniform float vignette = 0.0;   // затемнение краёв кадра: бесплатно, слой и так рисуется на весь экран
 uniform vec2 lh_pos = vec2(-14.4, 0.0);
 uniform float light_r = 18.0;
 uniform vec2 nest_pos = vec2(17.0, 0.0);
@@ -23,6 +24,11 @@ void fragment() {
 	float clear_k = smoothstep(light_r * 0.75, light_r * 1.15, d);
 	float nest_k = smoothstep(10.0, 3.0, length(wxz - nest_pos));
 	float a = smoothstep(0.42, 0.8, n) * density * clear_k + nest_k * 0.2 * n;
-	ALBEDO = mix(col, col * 1.6 + vec3(0.1), smoothstep(0.6, 0.85, n));
-	ALPHA = clamp(a, 0.0, 0.92);
+	vec3 c = mix(col, col * 1.6 + vec3(0.06), smoothstep(0.6, 0.85, n));
+	vec2 sv = (SCREEN_UV - 0.5) * vec2(1.25, 1.6);
+	float vg = smoothstep(0.35, 0.95, length(sv)) * vignette;
+	a = clamp(a, 0.0, 0.92);
+	float out_a = a + vg * (1.0 - a);
+	ALBEDO = mix(c, vec3(0.01, 0.0, 0.03), vg * (1.0 - a) / max(out_a, 0.001));
+	ALPHA = out_a;
 }
