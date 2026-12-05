@@ -282,8 +282,8 @@ func cast(i: int, quiet := false) -> bool:
 		"execute": ok = do_execute(a)
 	if ok:
 		cd_left[a.id] = cooldown(a)
-		# метка для звука (audio.gd): невидимый эффект; по сети доходит до гостей вместе с остальными
-		g.fx.append({"type": "cast", "id": a.id, "slot": a.slot, "p": g.hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})
+		# метка для звука (audio.gd) и анимации каста (world3d.gd): невидимый эффект; по сети доходит до гостей вместе с остальными
+		g.fx.append({"type": "cast", "id": a.id, "slot": a.slot, "hero": int(g.H.slot), "p": g.hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})
 	elif not quiet:
 		g.add_text(g.hero_pos + Vector2(0, -34), "нет цели", Color(0.8, 0.8, 0.9))
 	return ok
