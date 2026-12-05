@@ -1,24 +1,46 @@
 {
-  "_comment": "Прототипный Смотритель. 1 очко стата даёт в 10 раз меньше, чем в оригинале (1 Мощь = 2,5 здоровья).",
+  "_comment": "Общие формулы Смотрителей. Поправки и наборы умений каждого героя — в heroes.json. 1 очко стата даёт в 10 раз меньше, чем в оригинале (1 Мощь = 2,5 здоровья).",
   "name": "Смотритель",
   "main_stat": "power",
-  "start": {"power": 40, "agility": 15, "radiance": 15},
-  "per_level": {"power": 13, "agility": 6, "radiance": 6},
+  "start": {
+    "power": 40,
+    "agility": 15,
+    "radiance": 15
+  },
+  "per_level": {
+    "power": 13,
+    "agility": 6,
+    "radiance": 6
+  },
   "max_level": 15,
   "xp_per_level": 60,
-  "base_hp": 100, "hp_per_power": 2.5,
-  "base_damage": 12, "damage_per_main": 0.5,
-  "attack_range": 170, "base_attack_cd": 1.0, "attack_speed_per_agility": 0.01, "attack_speed_cap": 4.0,
+  "base_hp": 100,
+  "hp_per_power": 2.5,
+  "base_damage": 12,
+  "damage_per_main": 0.35,
+  "attack_range": 170,
+  "base_attack_cd": 1.0,
+  "attack_speed_per_agility": 0.004,
+  "attack_speed_cap": 3.0,
   "armor_per_agility": 0.1,
-  "regen": 1.0, "light_regen_pct": 0.06,
+  "regen": 1.0,
+  "light_regen_pct": 0.06,
   "speed": 230,
-  "respawn_base": 4, "respawn_per_level": 0.5,
-  "flash": {"damage": 30, "damage_per_radiance": 0.5, "radius": 150, "cooldown": 7.0, "cdr_per_radiance": 0.01},
+  "respawn_base": 4,
+  "respawn_per_level": 0.5,
   "recall_cooldown": 30,
-  "_comment_heroes": "Поправки к общим числам для каждого Смотрителя. Сигнальщик = числа прототипа без изменений.",
-  "heroes": {
-    "signal": {"name": "Сигнальщик", "role": "Стрелок: ракетница бьёт издалека"},
-    "smith": {"name": "Ковальщица", "role": "Танк: держит тварей у себя, бьёт вблизи",
-              "attack_range": 75, "base_hp": 180, "base_damage": 16, "base_attack_cd": 1.15, "armor_per_agility": 0.15}
-  }
+  "spell_amp_per_radiance": 0.0005,
+  "cdr_per_radiance": 0.004,
+  "cdr_cap": 0.5,
+  "_comment_spell": "Сияние: сила умений +0,05% за очко (1000 Сияния = +50%, мягче, чем разум/50 в ремейке, потому что умения уже растут от стата через coef), перезарядка ÷(1 + 0,4% за очко), но не быстрее чем вдвое.",
+  "unlock_levels": {
+    "q": 1,
+    "w": 2,
+    "passive": 4,
+    "ult": 6
+  },
+  "rank_every": 3,
+  "ult_rank2_level": 12,
+  "_comment_ranks": "Уровни открытия умений и ранги. Оригинал: 1/1/5/8, ульта 10 (2-й ранг 20) из ~25; у нас 15 уровней, поэтому 1/2/4/6, ранг каждые 3 уровня, ульта 2-го ранга на 12.",
+  "_comment_attack": "С умениями герой сильнее, поэтому автоатака ближе к документу: 0,35 урона за очко основного стата (было 0,5), темп +0,4% за Сноровку (было 1%), потолок ×3."
 }

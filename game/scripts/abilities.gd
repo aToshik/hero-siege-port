@@ -1,0 +1,482 @@
+extends RefCounted
+## Умения Смотрителей: данные из res://config/heroes.json, логика по типу умения.
+## Активные: line, chain, nova, cone, zone, wall, hook, execute.
+## Пассивные: crit, bash, frost, aura, hunter, chain_burn.
+## Эффекты для отрисовки идут в game.fx (shot/ring), постоянные зоны лежат в game.zones.
+
+var g  # game.gd
+var list: Array = []        # умения героя по порядку слотов (q, w, passive, ult)
+var cd_left := {}           # id -> секунды до готовности
+var passives := {}          # type -> умение
+var unlock := {}            # слот -> уровень открытия
+var rank_every := 3
+var ult_rank2 := 12
+
+const SLOT_ORDER := ["q", "w", "passive", "ult"]
+
+
+func setup(game, abilities: Array) -> void:
+	g = game
+	var h: Dictionary = g.C_hero
+	var ul: Dictionary = h.get("unlock_levels", {"q": 1, "w": 2, "passive": 4, "ult": 6})
+	for s in ul.keys():
+		unlock[s] = int(ul[s])
+	rank_every = int(h.get("rank_every", 3))
+	ult_rank2 = int(h.get("ult_rank2_level", 12))
+	list.clear()
+	for s in SLOT_ORDER:
+		for a in abilities:
+			if a.slot == s:
+				list.append(a)
+				cd_left[a.id] = 0.0
+				if s == "passive":
+					passives[a.type] = a
+
+
+# ================= Ранги и числа =================
+
+func rank(a: Dictionary) -> int:
+	var lvl: int = g.level
+	var u: int = unlock.get(a.slot, 1)
+	if lvl < u:
+		return 0
+	if a.slot == "ult":
+		return 2 if lvl >= ult_rank2 else 1
+	return min(4, 1 + (lvl - u) / rank_every)
+
+
+## Значение по рангу: массив [r1, r2, …] или одно число.
+func val(a: Dictionary, key: String, def = 0.0):
+	if not a.has(key):
+		return def
+	var v = a[key]
+	if v is Array:
+		var r: int = max(rank(a), 1)
+		return v[min(r, v.size()) - 1]
+	return v
+
+
+## Урон умения: (база по рангу + коэф × стат) × сила умений.
+func power_of(a: Dictionary, key := "dmg") -> float:
+	var base: float = float(val(a, key, 0.0))
+	var stat: float = g.stats.get(a.get("scale", "radiance"), 0)
+	var coef_key := "coef" if key in ["dmg", "dps", "hp"] else key + "_coef"
+	return (base + float(a.get(coef_key, 0.0)) * stat) * g.d.spell_amp
+
+
+func cooldown(a: Dictionary) -> float:
+	return float(a.get("cd", 0.0)) * g.d.cd_mult
+
+
+func is_ready(a: Dictionary) -> bool:
+	return rank(a) > 0 and cd_left.get(a.id, 0.0) <= 0.0
+
+
+func active_list() -> Array:
+	return list.filter(func(a): return a.slot != "passive")
+
+
+func passive(type: String):
+	var a = passives.get(type)
+	if a == null or rank(a) == 0:
+		return null
+	return a
+
+
+# ================= Цикл =================
+
+func tick(delta: float) -> void:
+	for k in cd_left.keys():
+		cd_left[k] -= delta
+	for z in g.zones.duplicate():
+		z.t -= delta
+		z.pulse -= delta
+		if z.type == "wall":
+			if z.hp <= 0.0 or z.t <= 0.0:
+				g.zones.erase(z)
+			continue
+		if z.follow:
+			z.pos = g.hero_pos
+		var r: float = z.r
+		for u in g.enemies.duplicate():
+			if u.ally or u.hp <= 0.0:
+				continue
+			if u.pos.distance_to(z.pos) > r + u.size:
+				continue
+			if z.dps > 0.0:
+				g.damage_target(u, z.dps * delta, false)
+			if z.slow > 0.0:
+				u.slow_t = max(u.slow_t, 0.3)
+				u.slow_amt = max(u.slow_amt, z.slow)
+			if z.ignite > 0.0:
+				ignite(u, z.ignite, z.ignite_dur)
+			if z.raise > 0:
+				u.raise_t = max(u.raise_t, 0.3)
+		if z.dps > 0.0 and g.storm and g.nest.hp > 0 and g.nest.pos.distance_to(z.pos) <= r + g.nest.size:
+			g.damage_target(g.nest, z.dps * delta, false)
+		if z.light_regen > 0.0 and z.pos.distance_to(g.LH) < g.ISLAND_R + 40:
+			g.light = min(g.light + z.light_regen * delta, g.light_max)
+		if z.pulse <= 0.0:
+			z.pulse = 0.6
+			g.fx.append({"type": "ring", "p": z.pos, "r": r, "t": 0.45, "max": 0.45, "col": z.col})
+		if z.t <= 0.0:
+			g.zones.erase(z)
+
+
+## Бонусы зон для героя: [ускорение атаки, лечение % в с, неуязвим]
+func hero_zone_mods() -> Array:
+	var haste := 0.0
+	var heal := 0.0
+	var inv := false
+	for z in g.zones:
+		if z.type == "wall" or g.hero_pos.distance_to(z.pos) > z.r:
+			continue
+		haste = max(haste, z.haste)
+		heal = max(heal, z.heal_pct)
+		inv = inv or z.invuln
+	return [haste, heal, inv]
+
+
+# ================= Пассивки на атаке и смерти =================
+
+## Удар автоатакой: крит, оглушение, мороз. Возвращает итоговый урон.
+func on_attack(target, dmg: float) -> float:
+	var a = passive("crit")
+	if a != null and randf() < float(val(a, "chance")):
+		dmg *= float(a.get("mult", 2.0))
+		g.add_text(target_pos(target) + Vector2(0, -24), "%d!" % int(dmg), Color(1, 0.5, 0.3))
+	if target is Object:
+		a = passive("bash")
+		if a != null and randf() < float(val(a, "chance")):
+			dmg += power_of(a)
+			stun(target, float(a.get("stun", 0.5)))
+		a = passive("frost")
+		if a != null:
+			dmg += power_of(a)
+			target.slow_t = max(target.slow_t, float(a.get("slow_dur", 1.5)))
+			target.slow_amt = max(target.slow_amt, float(val(a, "slow")))
+	return dmg
+
+
+## Множитель урона героя по цели (Крупная дичь).
+func hunter_mult(target) -> float:
+	var a = passive("hunter")
+	if a == null:
+		return 1.0
+	if target is Object and not (target.kind in ["wave", "herald"]):
+		return 1.0
+	return 1.0 + float(val(a, "bonus"))
+
+
+func on_kill(u) -> void:
+	# Морок: тварь, павшая в тумане Ткача, встаёт на нашу сторону
+	if u.raise_t > 0.0 and not u.ally:
+		for z in g.zones:
+			if z.raise > 0 and z.raised < z.raise and u.pos.distance_to(z.pos) <= z.r + u.size:
+				z.raised += 1
+				g.raise_thrall(u, z.raise_dur)
+				break
+	# Цепной поджог
+	var a = passive("chain_burn")
+	if a != null and u.burn_t > 0.0:
+		var r: float = a.get("radius", 70.0)
+		g.fx.append({"type": "ring", "p": u.pos, "r": r, "t": 0.3, "max": 0.3, "col": Color(1, 0.5, 0.2)})
+		var dmg := power_of(a)
+		for o in g.enemies.duplicate():
+			if o != u and not o.ally and o.pos.distance_to(u.pos) <= r + o.size:
+				ignite(o, float(val(a, "ignite")), float(a.get("ignite_dur", 3.0)))
+				g.damage_target(o, dmg)
+
+
+# ================= Применение =================
+
+## Нажатие кнопки умения i (0..2 среди активных: q, w, ult). Возвращает true, если сработало.
+func cast(i: int, quiet := false) -> bool:
+	var acts := active_list()
+	if i < 0 or i >= acts.size():
+		return false
+	var a: Dictionary = acts[i]
+	if g.state != "play" or g.hero_dead > 0.0:
+		return false
+	if rank(a) == 0:
+		if not quiet:
+				g.announce("%s откроется на %d уровне" % [a.name, unlock.get(a.slot, 1)])
+		return false
+	if cd_left[a.id] > 0.0:
+		return false
+	var ok := false
+	match a.type:
+		"line": ok = do_line(a)
+		"chain": ok = do_chain(a)
+		"nova": ok = do_nova(a)
+		"cone": ok = do_cone(a)
+		"zone": ok = do_zone(a)
+		"wall": ok = do_wall(a)
+		"hook": ok = do_hook(a)
+		"execute": ok = do_execute(a)
+	if ok:
+		cd_left[a.id] = cooldown(a)
+	elif not quiet:
+		g.add_text(g.hero_pos + Vector2(0, -34), "нет цели", Color(0.8, 0.8, 0.9))
+	return ok
+
+
+func target_pos(t) -> Vector2:
+	return t.pos if t is Object else t["pos"]
+
+
+func foes() -> Array:
+	return g.enemies.filter(func(u): return not u.ally)
+
+
+func nearest(r: float):
+	var best = null
+	var bd := INF
+	for u in foes():
+		var dd: float = g.hero_pos.distance_to(u.pos) - u.size
+		if dd <= r and dd < bd:
+			bd = dd
+			best = u
+	return best
+
+
+## Точка с наибольшим числом тварей в радиусе rad (центры — сами твари).
+func densest(r: float, rad: float):
+	var best = null
+	var bn := 0
+	var fs := foes()
+	for u in fs:
+		if g.hero_pos.distance_to(u.pos) > r + u.size:
+			continue
+		var n := 0
+		for o in fs:
+			if o.pos.distance_to(u.pos) <= rad:
+				n += 1
+		if n > bn:
+			bn = n
+			best = u
+	return best
+
+
+## Самая «толстая» цель: волна/Вестник, иначе больше всего здоровья.
+func biggest(r: float):
+	var best = null
+	var bs := -1.0
+	for u in foes():
+		if g.hero_pos.distance_to(u.pos) - u.size > r:
+			continue
+		var s: float = u.max_hp * (3.0 if u.kind in ["wave", "herald"] else 1.0)
+		if s > bs:
+			bs = s
+			best = u
+	return best
+
+
+func aim(r: float) -> Vector2:
+	var t = nearest(r)
+	if t == null:
+		if g.storm and g.nest.hp > 0 and g.hero_pos.distance_to(g.nest.pos) - g.nest.size <= r:
+			return (g.nest.pos - g.hero_pos).normalized()
+		return Vector2.ZERO
+	var d: Vector2 = (t.pos - g.hero_pos).normalized()
+	g.hero_dir = d
+	return d
+
+
+func hit_nest_in(p: Vector2, r: float) -> bool:
+	return g.storm and g.nest.hp > 0 and g.nest.pos.distance_to(p) <= r + g.nest.size
+
+
+func do_line(a: Dictionary) -> bool:
+	var L: float = a.get("range", 300.0)
+	var dir := aim(L)
+	if dir == Vector2.ZERO:
+		return false
+	var w: float = a.get("width", 40.0)
+	var dmg := power_of(a)
+	var p0: Vector2 = g.hero_pos
+	var p1: Vector2 = p0 + dir * L
+	g.fx.append({"type": "shot", "a": p0, "b": p1, "t": 0.3, "max": 0.3, "col": Color(1.0, 0.75, 0.35)})
+	for u in foes():
+		var q := Geometry2D.get_closest_point_to_segment(u.pos, p0, p1)
+		if q.distance_to(u.pos) <= w * 0.5 + u.size:
+			if a.has("mark"):
+				u.mark_t = max(u.mark_t, float(a.get("mark_dur", 4.0)))
+				u.mark_amt = max(u.mark_amt, float(val(a, "mark")))
+			g.damage_target(u, dmg)
+	var qn := Geometry2D.get_closest_point_to_segment(g.nest.pos, p0, p1)
+	if g.storm and g.nest.hp > 0 and qn.distance_to(g.nest.pos) <= w * 0.5 + g.nest.size:
+		g.damage_target(g.nest, dmg)
+	return true
+
+
+func do_chain(a: Dictionary) -> bool:
+	var t = nearest(a.get("range", 200.0))
+	if t == null:
+		return false
+	var dmg := power_of(a)
+	var n: int = int(val(a, "bounces", 3))
+	var fall: float = a.get("falloff", 0.15)
+	var jump: float = a.get("jump", 140.0)
+	var from: Vector2 = g.hero_pos
+	var hit := []
+	for k in n:
+		g.fx.append({"type": "shot", "a": from, "b": t.pos, "t": 0.18, "max": 0.18, "col": Color(1.0, 0.85, 0.4)})
+		hit.append(t)
+		from = t.pos
+		g.damage_target(t, dmg)
+		dmg *= 1.0 - fall
+		var nxt = null
+		var bd := INF
+		for u in foes():
+			if u in hit or u.hp <= 0.0:
+				continue
+			var dd: float = u.pos.distance_to(from)
+			if dd <= jump and dd < bd:
+				bd = dd
+				nxt = u
+		if nxt == null:
+			break
+		t = nxt
+	return true
+
+
+func do_nova(a: Dictionary) -> bool:
+	var r: float = float(val(a, "radius", 100.0))
+	if nearest(r) == null and not hit_nest_in(g.hero_pos, r):
+		return false
+	var dmg := power_of(a)
+	g.fx.append({"type": "ring", "p": g.hero_pos, "r": min(r, 700.0), "t": 0.4, "max": 0.4, "col": Color(1, 0.9, 0.6)})
+	for u in foes():
+		if u.pos.distance_to(g.hero_pos) > r + u.size:
+			continue
+		if a.has("stun"):
+			stun(u, float(val(a, "stun")))
+		if a.has("slow"):
+			u.slow_t = max(u.slow_t, float(a.get("slow_dur", 2.0)))
+			u.slow_amt = max(u.slow_amt, float(val(a, "slow")))
+		if a.has("taunt"):
+			u.taunt_t = max(u.taunt_t, float(a.taunt))
+			u.aggro = true
+		g.damage_target(u, dmg)
+	if hit_nest_in(g.hero_pos, r):
+		g.damage_target(g.nest, dmg)
+	if a.has("shield"):
+		g.hero_shield = power_of(a, "shield")
+		g.hero_shield_t = float(a.get("shield_dur", 6.0))
+	return true
+
+
+func do_cone(a: Dictionary) -> bool:
+	var R: float = a.get("range", 200.0)
+	var dir := aim(R)
+	if dir == Vector2.ZERO:
+		return false
+	var half: float = deg_to_rad(float(a.get("angle", 35.0)))
+	var dmg := power_of(a)
+	for k in 3:
+		var dd := dir.rotated((k - 1) * half * 0.7)
+		g.fx.append({"type": "shot", "a": g.hero_pos, "b": g.hero_pos + dd * R, "t": 0.25, "max": 0.25, "col": Color(1, 0.6, 0.3)})
+	for u in foes():
+		var off: Vector2 = u.pos - g.hero_pos
+		if off.length() > R + u.size or abs(dir.angle_to(off)) > half:
+			continue
+		if a.has("knockback"):
+			u.pos = g.clamp_walk(u.pos + off.normalized() * float(a.knockback), u.size)
+		if a.has("ignite"):
+			ignite(u, float(val(a, "ignite")), float(a.get("ignite_dur", 3.0)))
+		g.damage_target(u, dmg)
+	var on: Vector2 = g.nest.pos - g.hero_pos
+	if g.storm and g.nest.hp > 0 and on.length() <= R + g.nest.size and abs(dir.angle_to(on)) <= half:
+		g.damage_target(g.nest, dmg)
+	return true
+
+
+func do_zone(a: Dictionary) -> bool:
+	var p: Vector2 = g.hero_pos
+	if a.get("target", "enemy") != "self":
+		var t = densest(a.get("range", 250.0), a.get("radius", 100.0))
+		if t != null:
+			p = t.pos
+		elif hit_nest_in(g.hero_pos, a.get("range", 250.0)):
+			p = g.nest.pos
+		else:
+			return false
+	var z := {"type": a.id, "pos": p, "r": float(a.get("radius", 100.0)), "t": float(val(a, "dur", 4.0)), "pulse": 0.0,
+		"dps": power_of(a, "dps") if a.has("dps") else 0.0,
+		"slow": float(val(a, "slow", 0.0)), "ignite": float(val(a, "ignite", 0.0)), "ignite_dur": float(a.get("ignite_dur", 3.0)),
+		"haste": float(val(a, "haste", 0.0)), "heal_pct": float(val(a, "heal_pct", 0.0)), "light_regen": float(val(a, "light_regen", 0.0)),
+		"invuln": bool(a.get("invuln", false)), "follow": bool(a.get("follow", false)), "raise": int(val(a, "raise", 0)), "raised": 0, "raise_dur": float(a.get("raise_dur", 10.0)),
+		"col": zone_color(a)}
+	g.zones.append(z)
+	if a.has("dmg"):
+		var dmg := power_of(a)
+		for u in foes():
+			if u.pos.distance_to(p) <= z.r + u.size:
+				u.raise_t = max(u.raise_t, 0.3) if z.raise > 0 else u.raise_t
+				g.damage_target(u, dmg)
+	return true
+
+
+func zone_color(a: Dictionary) -> Color:
+	match a.id:
+		"anvil": return Color(1.0, 0.8, 0.4)
+		"veil", "thrall": return Color(0.6, 0.75, 1.0)
+		"bell": return Color(1.0, 0.95, 0.6)
+		"puddle", "ash_rain": return Color(1.0, 0.45, 0.15)
+	return Color(1, 1, 1)
+
+
+func do_wall(a: Dictionary) -> bool:
+	for z in g.zones.duplicate():
+		if z.type == "wall":
+			g.zones.erase(z)
+	var x: float = clamp(g.hero_pos.x + float(a.get("offset", 70.0)), g.BRIDGE.position.x + 20, g.BRIDGE.end.x - 60)
+	var hp: float = power_of(a, "hp") / g.d.spell_amp  # прочность от Мощи, не от Сияния
+	g.zones.append({"type": "wall", "pos": Vector2(x, g.BRIDGE.get_center().y), "r": g.BRIDGE.size.y * 0.5, "x": x,
+		"hp": hp, "max_hp": hp, "t": float(val(a, "dur", 6.0)), "pulse": 0.0, "col": Color(0.8, 0.8, 0.85)})
+	g.fx.append({"type": "ring", "p": Vector2(x, g.BRIDGE.get_center().y), "r": 60, "t": 0.4, "max": 0.4, "col": Color(0.9, 0.9, 1.0)})
+	return true
+
+
+func do_hook(a: Dictionary) -> bool:
+	var t = biggest(a.get("range", 280.0))
+	if t == null:
+		return false
+	g.fx.append({"type": "shot", "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(0.7, 0.85, 1.0)})
+	var d: Vector2 = (g.hero_pos - t.pos)
+	t.pos = g.clamp_walk(g.hero_pos - d.normalized() * (t.size + 22.0), t.size)
+	stun(t, float(val(a, "stun", 1.0)))
+	t.aggro = true
+	g.damage_target(t, power_of(a))
+	return true
+
+
+func do_execute(a: Dictionary) -> bool:
+	var r: float = a.get("range", 220.0)
+	var t = biggest(r)
+	var pct: float = float(val(a, "pct", 0.2))
+	var dmg := power_of(a)
+	if hit_nest_in(g.hero_pos, r) and (t == null or g.nest.max_hp > t.max_hp):
+		g.fx.append({"type": "ring", "p": g.nest.pos, "r": 70, "t": 0.5, "max": 0.5, "col": Color(1, 0.3, 0.3)})
+		g.damage_target(g.nest, dmg + g.nest.max_hp * pct * float(a.get("pct_nest", 0.5)))
+		return true
+	if t == null:
+		return false
+	g.fx.append({"type": "shot", "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(1, 0.3, 0.3)})
+	g.fx.append({"type": "ring", "p": t.pos, "r": 50, "t": 0.5, "max": 0.5, "col": Color(1, 0.3, 0.3)})
+	g.damage_target(t, dmg + t.max_hp * pct)
+	return true
+
+
+# ================= Состояния =================
+
+func stun(u, s: float) -> void:
+	u.stun_t = max(u.stun_t, s)
+
+
+func ignite(u, dps: float, dur: float) -> void:
+	if dps <= 0.0:
+		return
+	u.burn_t = max(u.burn_t, dur)
+	u.burn_dps = max(u.burn_dps, dps * g.d.spell_amp)

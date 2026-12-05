@@ -11,8 +11,10 @@ const NEST_POS := Vector2(1185, 300)
 const SPAWN_X := 1130.0
 const AGGRO_R := 210.0
 
+const AbilitiesScript = preload("res://scripts/abilities.gd")
+
 var hud  # ссылка на HUD (ставит main.gd)
-var hero_key := "signal"  # какой Смотритель (hero.json → heroes)
+var hero_key := "signal"  # какой Смотритель (heroes.json → heroes)
 
 # --- Конфиги ---
 var C_tl: Dictionary
@@ -21,6 +23,7 @@ var C_wv: Dictionary
 var C_hero: Dictionary
 var C_lens: Dictionary
 var C_lh: Dictionary
+var C_heroes: Dictionary
 
 # --- Состояние забега ---
 var state := "play"   # play / win / lose
@@ -34,11 +37,13 @@ var herald_timer := 0.0
 var storm := false
 var kills := 0
 var light_dmg_by_kind := {}  # статистика: кто сколько выбил света
+var hero_dmg_by_kind := {}   # статистика: кто сколько снял здоровья герою
 
 var light := 0.0
 var light_max := 0.0
 
-var enemies: Array = []
+var enemies: Array = []   # твари; союзные мороки тоже здесь, с ally = true
+var zones: Array = []     # зоны умений: {type, pos, r, t, …}; стенка: type = "wall", hp, x
 var nest := {}
 var fx: Array = []        # визуальные эффекты: линии выстрелов, кольца
 var texts: Array = []     # всплывающие числа
@@ -53,9 +58,12 @@ var level := 1
 var xp := 0
 var gold := 0
 var attack_cd_left := 0.0
-var flash_cd_left := 0.0
 var recall_cd_left := 0.0
+var hero_shield := 0.0    # щит поглощает урон
+var hero_shield_t := 0.0
+var deaths := 0
 var d := {}               # производные статы героя
+var abil                  # abilities.gd: умения выбранного Смотрителя
 
 var font: Font
 
@@ -76,6 +84,18 @@ class Unit:
 	var tier := 1
 	var hit_t := 0.0
 	var aggro := false
+	# состояния от умений
+	var stun_t := 0.0
+	var slow_t := 0.0
+	var slow_amt := 0.0
+	var mark_t := 0.0      # метка: +mark_amt к получаемому урону
+	var mark_amt := 0.0
+	var burn_t := 0.0
+	var burn_dps := 0.0
+	var taunt_t := 0.0     # провокация: бьёт только героя
+	var raise_t := 0.0     # стоит в Мороке: при смерти может встать за нас
+	var ally := false      # союзный морок
+	var ally_t := 0.0
 
 
 func _ready() -> void:
@@ -84,10 +104,15 @@ func _ready() -> void:
 	C_en = Cfg.load_json("enemies")
 	C_wv = Cfg.load_json("waves")
 	C_hero = Cfg.load_json("hero")
+	C_heroes = Cfg.load_json("heroes")
 	# Смотритель: общие числа + поправки выбранного героя
-	var hv: Dictionary = C_hero.get("heroes", {}).get(hero_key, {})
+	if not C_heroes.heroes.has(hero_key):
+		hero_key = C_heroes.order[0]
+	var hv: Dictionary = C_heroes.heroes[hero_key]
 	for k in hv.keys():
 		C_hero[k] = hv[k]
+	abil = AbilitiesScript.new()
+	abil.setup(self, C_hero.get("abilities", []))
 	C_lens = Cfg.load_json("lenses")
 	C_lh = Cfg.load_json("lighthouse")
 
@@ -115,9 +140,16 @@ func recalc() -> void:
 	d.damage = h.base_damage + main_v * h.damage_per_main
 	var as_mult: float = min(1.0 + stats.agility * h.attack_speed_per_agility, h.attack_speed_cap)
 	d.attack_cd = h.base_attack_cd / as_mult
-	d.armor = stats.agility * h.armor_per_agility
-	d.flash_damage = h.flash.damage + stats.radiance * h.flash.damage_per_radiance
-	d.flash_cd = h.flash.cooldown / (1.0 + stats.radiance * h.flash.cdr_per_radiance)
+	d.armor = float(h.get("base_armor", 0.0)) + stats.agility * h.armor_per_agility
+	d.regen = float(h.regen)
+	# Сияние: сила умений и перезарядка (не быстрее, чем на cdr_cap)
+	d.spell_amp = 1.0 + stats.radiance * float(h.spell_amp_per_radiance)
+	d.cd_mult = max(1.0 / (1.0 + stats.radiance * float(h.cdr_per_radiance)), 1.0 - float(h.cdr_cap))
+	if abil:
+		var au = abil.passive("aura")
+		if au != null:
+			d.armor += float(abil.val(au, "armor"))
+			d.regen += float(abil.val(au, "regen"))
 	if old_max > 0.0 and hero_dead <= 0.0:
 		hero_hp = min(hero_hp + max(0.0, d.max_hp - old_max), d.max_hp)
 
@@ -275,8 +307,11 @@ func spawn_wave(n: int) -> void:
 
 func update_hero(delta: float) -> void:
 	attack_cd_left -= delta
-	flash_cd_left -= delta
 	recall_cd_left -= delta
+	abil.tick(delta)
+	hero_shield_t -= delta
+	if hero_shield_t <= 0.0:
+		hero_shield = 0.0
 	if hero_dead > 0.0:
 		hero_dead -= delta
 		if hero_dead <= 0.0:
@@ -296,8 +331,9 @@ func update_hero(delta: float) -> void:
 		hero_dir = mv.normalized()
 		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * delta, 16.0)
 
-	# Регенерация; в свете Маяка лечит сильнее
-	var regen: float = C_hero.regen
+	# Регенерация; в свете Маяка и у Колокола лечит сильнее
+	var zm: Array = abil.hero_zone_mods()
+	var regen: float = d.regen + d.max_hp * zm[1]
 	if hero_pos.distance_to(LH) < ISLAND_R:
 		regen += d.max_hp * float(C_hero.light_regen_pct)
 	hero_hp = min(hero_hp + regen * delta, d.max_hp)
@@ -306,16 +342,25 @@ func update_hero(delta: float) -> void:
 	if attack_cd_left <= 0.0:
 		var target = nearest_target(float(C_hero.attack_range))
 		if target != null:
-			attack_cd_left = d.attack_cd
+			attack_cd_left = d.attack_cd / (1.0 + zm[0])
 			var tp: Vector2 = target.pos if target is Unit else target["pos"]
 			fx.append({"type": "shot", "a": hero_pos, "b": tp, "t": 0.12, "max": 0.12, "col": Color(0.95, 0.95, 0.8)})
-			damage_target(target, d.damage)
+			var dmg: float = abil.on_attack(target, d.damage)
+			# Ближний бой: размашистый удар задевает соседей цели (cleave в hero/heroes.json)
+			var cl: Dictionary = C_hero.get("cleave", {})
+			if cl.size() > 0 and target is Unit:
+				for o in enemies.duplicate():
+					if o != target and not o.ally and o.pos.distance_to(tp) <= float(cl.radius) + o.size:
+						damage_target(o, dmg * float(cl.pct))
+			damage_target(target, dmg)
 
 
 func nearest_target(r: float):
 	var best = null
 	var best_d := INF
 	for u in enemies:
+		if u.ally:
+			continue
 		var dist: float = hero_pos.distance_to(u.pos) - u.size
 		if dist <= r and dist < best_d:
 			best_d = dist
@@ -326,8 +371,14 @@ func nearest_target(r: float):
 	return best
 
 
-func damage_target(target, amount: float) -> void:
+## Урон по твари или гнезду. Метка и «Крупная дичь» усиливают любой урон команды.
+func damage_target(target, amount: float, _tick := false) -> void:
+	amount *= abil.hunter_mult(target)
 	if target is Unit:
+		if target.ally or target.hp <= 0.0:
+			return
+		if target.mark_t > 0.0:
+			amount *= 1.0 + target.mark_amt
 		var dealt: float = amount * (1.0 - target.reduction)
 		target.hp -= dealt
 		target.hit_t = 0.12
@@ -345,7 +396,10 @@ func damage_target(target, amount: float) -> void:
 
 
 func kill(u: Unit) -> void:
+	if not enemies.has(u):
+		return
 	enemies.erase(u)
+	abil.on_kill(u)
 	kills += 1
 	gold += u.gold
 	add_text(u.pos, "+%d" % u.gold, Color(1, 0.85, 0.3))
@@ -373,27 +427,45 @@ func xp_needed() -> int:
 func hero_take_damage(amount: float) -> void:
 	if hero_dead > 0.0:
 		return
+	if abil.hero_zone_mods()[2]:
+		return  # Наковальня: урон не проходит
 	var dealt := amount * (1.0 - armor_reduction(d.armor))
+	if hero_shield > 0.0:
+		var ab: float = min(hero_shield, dealt)
+		hero_shield -= ab
+		dealt -= ab
 	hero_hp -= dealt
 	if hero_hp <= 0.0:
 		hero_hp = 0.0
+		deaths += 1
 		hero_dead = float(C_hero.respawn_base) + float(C_hero.respawn_per_level) * level
 		announce("Смотритель пал. Возрождение у Маяка через %d с" % int(ceil(hero_dead)))
 
 
 # --- Действия игрока (вызывает HUD) ---
 
-func cast_flash() -> void:
-	if state != "play" or hero_dead > 0.0 or flash_cd_left > 0.0:
-		return
-	flash_cd_left = d.flash_cd
-	var r: float = C_hero.flash.radius
-	fx.append({"type": "ring", "p": hero_pos, "r": r, "t": 0.35, "max": 0.35, "col": Color(1, 0.95, 0.6)})
-	for u in enemies.duplicate():
-		if u.pos.distance_to(hero_pos) <= r + u.size:
-			damage_target(u, d.flash_damage)
-	if storm and nest.hp > 0 and nest.pos.distance_to(hero_pos) <= r + nest.size:
-		damage_target(nest, d.flash_damage)
+## Умение по кнопке: 0, 1 — активные, 2 — ульта (см. abilities.gd).
+func cast(i: int) -> bool:
+	return abil.cast(i)
+
+
+## Поднять павшую тварь союзным мороком на dur секунд.
+func raise_thrall(src: Unit, dur: float) -> void:
+	var u := Unit.new()
+	u.kind = src.kind
+	u.tier = src.tier
+	u.max_hp = src.max_hp * 0.6
+	u.hp = u.max_hp
+	u.damage = src.damage
+	u.range = src.range
+	u.attack_cd = src.attack_cd
+	u.speed = src.speed
+	u.size = src.size
+	u.pos = src.pos
+	u.ally = true
+	u.ally_t = dur
+	enemies.append(u)
+	fx.append({"type": "ring", "p": u.pos, "r": 30, "t": 0.4, "max": 0.4, "col": Color(0.6, 0.75, 1.0)})
 
 
 func recall() -> void:
@@ -405,11 +477,14 @@ func recall() -> void:
 	fx.append({"type": "ring", "p": hero_pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(0.6, 0.8, 1)})
 
 
-## Сколько стата даст «Огранить» сейчас: [прирост, потрачено]
+## Сколько стата даст «Огранить» сейчас: [прирост, потрачено].
+## stat = "all": только тройные линзы (+N ко всем трём).
 func facet_preview(stat: String) -> Array:
 	var g := gold
 	var gain := 0
 	for l in C_lens.lenses:
+		if bool(l.get("all", false)) != (stat == "all"):
+			continue
 		var price: int = int(l.price_radiance) if stat == "radiance" else int(l.price)
 		var n := g / price
 		gain += n * int(l.amount)
@@ -422,11 +497,17 @@ func facet(stat: String) -> void:
 		return
 	var p := facet_preview(stat)
 	if p[0] <= 0:
-		var cheapest: Dictionary = C_lens.lenses[C_lens.lenses.size() - 1]
-		var price: int = int(cheapest.price_radiance) if stat == "radiance" else int(cheapest.price)
+		var price := 0
+		for l in C_lens.lenses:
+			if bool(l.get("all", false)) == (stat == "all"):
+				price = int(l.price_radiance) if stat == "radiance" else int(l.price)
 		announce("Нужно %d золота на малую линзу" % price)
 		return
-	stats[stat] += p[0]
+	if stat == "all":
+		for k in stats.keys():
+			stats[k] += p[0]
+	else:
+		stats[stat] += p[0]
 	gold -= p[1]
 	recalc()
 	add_text(hero_pos + Vector2(0, -34), "+%d %s" % [p[0], stat_name(stat)], Color(0.7, 1, 0.7))
@@ -434,45 +515,116 @@ func facet(stat: String) -> void:
 
 
 static func stat_name(s: String) -> String:
-	return {"power": "Мощь", "agility": "Сноровка", "radiance": "Сияние"}[s]
+	return {"power": "Мощь", "agility": "Сноровка", "radiance": "Сияние", "all": "ко всем"}[s]
 
 
 # ================= Твари =================
 
 func update_enemies(delta: float) -> void:
 	var hero_alive := hero_dead <= 0.0
-	for u in enemies:
+	var wall = null
+	for z in zones:
+		if z.type == "wall":
+			wall = z
+	for u in enemies.duplicate():
+		if u.hp <= 0.0:
+			continue
 		u.cd_left -= delta
 		u.hit_t -= delta
-		# Цель: герой, если рядом или ударил; иначе Маяк
-		var to_hero: bool = hero_alive and (u.pos.distance_to(hero_pos) < AGGRO_R or (u.aggro and u.pos.distance_to(hero_pos) < AGGRO_R * 1.8))
+		u.stun_t -= delta
+		u.slow_t -= delta
+		u.mark_t -= delta
+		u.taunt_t -= delta
+		u.raise_t -= delta
+		if u.burn_t > 0.0:
+			u.burn_t -= delta
+			damage_target(u, u.burn_dps * delta, true)
+			if u.hp <= 0.0:
+				continue
+		if u.ally:
+			update_ally(u, delta)
+			continue
+		if u.stun_t > 0.0:
+			continue
+		var spd: float = u.speed * (1.0 - u.slow_amt if u.slow_t > 0.0 else 1.0)
+		if u.slow_t <= 0.0:
+			u.slow_amt = 0.0
+		# Цель: герой, если рядом, ударил или провоцирует; иначе Маяк
+		var reach: float = AGGRO_R * (2.5 if u.taunt_t > 0.0 else 1.8)
+		var to_hero: bool = hero_alive and (u.pos.distance_to(hero_pos) < AGGRO_R or (u.aggro and u.pos.distance_to(hero_pos) < reach))
 		if not hero_alive:
 			u.aggro = false
 		var tpos: Vector2 = hero_pos if to_hero else LH
 		var trad: float = 16.0 if to_hero else LH_R
 		var dist: float = u.pos.distance_to(tpos) - trad - u.size
-		if dist > u.range:
+		# Кованая стенка: тварь по ту сторону упирается в неё, если цель за стенкой
+		var at_wall := false
+		if wall != null and u.pos.x > wall.x and tpos.x < wall.x:
+			at_wall = u.pos.x - u.size - wall.x <= max(u.range, 6.0)
+		if at_wall:
+			if u.cd_left <= 0.0:
+				u.cd_left = u.attack_cd
+				wall.hp -= u.damage
+				if u.kind == "ranged":
+					fx.append({"type": "shot", "a": u.pos, "b": Vector2(wall.x, u.pos.y), "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
+		elif dist > u.range:
 			var dir: Vector2 = (tpos - u.pos).normalized()
-			# лёгкое расталкивание, чтобы не стояли в одной точке
-			var sep := Vector2.ZERO
-			for o in enemies:
-				if o != u:
-					var off: Vector2 = u.pos - o.pos
-					var md: float = u.size + o.size
-					if off.length_squared() < md * md and off.length_squared() > 0.01:
-						sep += off.normalized() * (md - off.length()) / md
-			u.pos = clamp_walk(u.pos + (dir * u.speed + sep * 60.0) * delta, u.size)
+			var old_x: float = u.pos.x
+			u.pos = clamp_walk(u.pos + (dir * spd + separation(u) * 60.0) * delta, u.size)
+			if wall != null and tpos.x < wall.x and old_x >= wall.x and u.pos.x < wall.x + u.size:
+				u.pos.x = wall.x + u.size
 		elif u.cd_left <= 0.0:
 			u.cd_left = u.attack_cd
 			if u.kind == "ranged":
 				fx.append({"type": "shot", "a": u.pos, "b": tpos, "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
 			if to_hero:
+				hero_dmg_by_kind[u.kind] = hero_dmg_by_kind.get(u.kind, 0.0) + u.damage
 				hero_take_damage(u.damage)
 			else:
 				var ld: float = u.damage * float(C_lh.get("damage_taken_mult", 1.0))
 				light -= ld
 				light_dmg_by_kind[u.kind] = light_dmg_by_kind.get(u.kind, 0.0) + ld
 				fx.append({"type": "ring", "p": LH, "r": LH_R + 6, "t": 0.15, "max": 0.15, "col": Color(0.7, 0.3, 1)})
+
+
+## Лёгкое расталкивание, чтобы не стояли в одной точке.
+func separation(u: Unit) -> Vector2:
+	var sep := Vector2.ZERO
+	for o in enemies:
+		if o != u:
+			var off: Vector2 = u.pos - o.pos
+			var md: float = u.size + o.size
+			if off.length_squared() < md * md and off.length_squared() > 0.01:
+				sep += off.normalized() * (md - off.length()) / md
+	return sep
+
+
+## Союзный морок: идёт к ближайшей твари и бьёт её, через ally_t исчезает.
+func update_ally(u: Unit, delta: float) -> void:
+	u.ally_t -= delta
+	if u.ally_t <= 0.0:
+		enemies.erase(u)
+		fx.append({"type": "ring", "p": u.pos, "r": 24, "t": 0.3, "max": 0.3, "col": Color(0.6, 0.75, 1.0)})
+		return
+	var best = null
+	var bd := 260.0
+	for o in enemies:
+		if not o.ally:
+			var dd: float = o.pos.distance_to(u.pos) - o.size
+			if dd < bd:
+				bd = dd
+				best = o
+	if best == null:
+		var home := hero_pos + Vector2(40, 0)
+		if u.pos.distance_to(home) > 30:
+			u.pos = clamp_walk(u.pos + (home - u.pos).normalized() * u.speed * delta, u.size)
+		return
+	if bd - u.size > u.range:
+		u.pos = clamp_walk(u.pos + ((best.pos - u.pos).normalized() * u.speed + separation(u) * 60.0) * delta, u.size)
+	elif u.cd_left <= 0.0:
+		u.cd_left = u.attack_cd
+		fx.append({"type": "shot", "a": u.pos, "b": best.pos, "t": 0.15, "max": 0.15, "col": Color(0.6, 0.75, 1.0)})
+		damage_target(best, u.damage)
 
 
 func clamp_walk(p: Vector2, r: float) -> Vector2:

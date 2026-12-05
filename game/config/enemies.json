@@ -14,5 +14,6 @@
   "_comment_herald": "Вестник Мглы: STAT = тир × D × 50; hp = hp_base + STAT × hp_per_stat; урон = dmg_base + STAT × dmg_per_stat.",
   "herald": {"hp_base": 100, "hp_per_stat": 2.5, "dmg_base": 8, "dmg_per_stat": 0.1, "reduction": 0.1,
              "range": 40, "attack_cd": 1.0, "speed": 85, "size": 18, "gold_per_tier": 40, "xp_per_tier": 25},
-  "nest": {"hp": 5000, "reduction": 0.2, "size": 46}
+  "_comment_nest": "Гнездо = три гнезда моста из документа (3 × 5000), пока на мосту одно.",
+  "nest": {"hp": 15000, "reduction": 0.2, "size": 46}
 }

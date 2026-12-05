@@ -670,7 +670,7 @@ func set_loop(ap: AnimationPlayer, names: Array) -> void:
 func build_hero() -> void:
 	if hero_node:
 		hero_node.queue_free()
-	var h: Dictionary = HEROES[hero_key]
+	var h: Dictionary = HEROES.get(hero_key, HEROES.signal)
 	hero_node = make_character(h.scene, h.keep, h.scale)
 	hero_anim = anim_of(hero_node)
 	set_loop(hero_anim, ["Idle", "Run"])
@@ -743,7 +743,7 @@ func sync_hero(delta: float) -> void:
 	var moved := p.distance_to(hero_last_pos) > 0.5
 	var face: Vector2 = game.hero_dir
 	if game.attack_cd_left > hero_prev_cd + 0.01:
-		var hk: Dictionary = HEROES[hero_key]
+		var hk: Dictionary = HEROES.get(hero_key, HEROES.signal)
 		play(hero_anim, hk.attack, 0.05, 1.6)
 		hero_anim.queue("Run" if moved else "Idle")
 	elif moved:

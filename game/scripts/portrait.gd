@@ -11,7 +11,7 @@ func setup(key: String) -> void:
 	own_world_3d = true
 	transparent_bg = true
 	render_target_update_mode = SubViewport.UPDATE_ONCE
-	var m: Dictionary = MODELS[key]
+	var m: Dictionary = MODELS.get(key, MODELS.signal)  # пока у героя нет своей модели
 	var n: Node3D = load(m.scene).instantiate()
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		var nm: String = mi.name
