@@ -26,6 +26,9 @@ const SLOT_COLS := [Color(0.95, 0.8, 0.35), Color(0.45, 0.75, 1.0), Color(0.55, 
 
 
 func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--note="):   # превью плашки: -- --menu --note=текст
+			show_note(a.substr(7), 60.0)
 	font = ThemeDB.fallback_font
 	if ResourceLoader.exists("res://assets/ui/font.ttf"):
 		font = load("res://assets/ui/font.ttf")
@@ -34,15 +37,23 @@ func _ready() -> void:
 	session.changed.connect(queue_redraw)
 
 
-func show_note(s: String) -> void:
+func show_note(s: String, secs := 4.0) -> void:
 	note = s
-	note_t = 4.0
+	note_t = secs
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	size = get_viewport_rect().size
-	note_t -= delta
+	note_t -= _real_dt()   # в меню time_scale = 0, поэтому реальное время
 	queue_redraw()
+
+
+var _last_ms := 0
+func _real_dt() -> float:
+	var now := Time.get_ticks_msec()
+	var dt := 0.0 if _last_ms == 0 else (now - _last_ms) / 1000.0
+	_last_ms = now
+	return dt
 
 
 func _input(event: InputEvent) -> void:
@@ -137,7 +148,12 @@ func _draw() -> void:
 		"join": draw_join(S)
 		"lobby": draw_lobby(S)
 	if note_t > 0 and note != "":
-		text_c(Vector2(S.x / 2, S.y - 24), note, 16, Color(INK, clamp(note_t, 0, 1)))
+		# подсказка внизу: плашка, чтобы причину выхода было видно
+		var al: float = clamp(note_t, 0, 1)
+		var w: float = font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 60
+		var nr := Rect2(S.x / 2 - w / 2, S.y - 84, w, 46)
+		panel(nr, 23, Color(GOLD, al), Color(0.1, 0.06, 0.14, 0.9 * al))
+		text_c(Vector2(S.x / 2, nr.position.y + 30), note, 20, Color(INK, al))
 
 
 func draw_menu(S: Vector2) -> void:
