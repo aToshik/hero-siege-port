@@ -556,7 +556,7 @@ func _draw() -> void:
 	draw_attack(C, 68.0)
 	var ab_l = game.abil
 	var acts: Array = ab_l.active_list()
-	var spots := [[C + arc_pt(208, 184), 52.0], [C + arc_pt(208, 134), 52.0], [C + arc_pt(218, 86), 56.0]]
+	var spots := [[C + arc_pt(186, 184), 52.0], [C + arc_pt(186, 134), 52.0], [C + arc_pt(195, 86), 56.0]]
 	for i in min(acts.size(), 3):
 		var ab: Dictionary = acts[i]
 		var li: int = ab_l.list.find(ab)
@@ -572,9 +572,9 @@ func _draw() -> void:
 			continue
 		var prk: int = ab_l.rank(pa)
 		var pcan: bool = ab_l.can_learn(pa)
-		ability("passive", Vector2(spots[0][0].x - 128 - 108, B - 46), 32.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
+		ability("passive", Vector2(spots[0][0].x - 118 - 98, B - 46), 32.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
 	# ряд действий
-	ability("recall", Vector2(spots[0][0].x - 128, B - 46), 36, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
+	ability("recall", Vector2(spots[0][0].x - 118, B - 46), 36, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
 	for lb in learn_badges:
 		learn_badge(lb[0], lb[1], lb[2])
 	learn_badges.clear()
