@@ -301,10 +301,14 @@ func _draw() -> void:
 	draw_arc(qc, 13, 0, TAU, 32, GOLD_HI, 2, true)
 	text_c(qc + Vector2(0, 6), "?", 17, GOLD_HI)
 
-	# --- Центр: Свет Маяка ---
+	# --- «К Маяку» сразу справа от панели героя ---
+	var rc := Vector2(hp_r.end.x + 54, T + 44)
+	ability("recall", rc, 40, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
+
+	# --- Центр: Свет Маяка (на узком экране сдвигается вправо от «К Маяку») ---
 	var ratio: float = clamp(game.light / game.light_max, 0, 1)
 	var lw := 380.0
-	var lr := Rect2(S.x / 2 - lw / 2, T, lw, 70)
+	var lr := Rect2(max(S.x / 2 - lw / 2, rc.x + 56), T, lw, 70)
 	panel(lr, 14, MIST if game.storm else GOLD)
 	lighthouse_icon(Vector2(lr.position.x + 30, T + 34), ratio)
 	gem_bar(Rect2(lr.position.x + 56, T + 12, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
@@ -357,7 +361,6 @@ func _draw() -> void:
 		var rk: int = game.abil.rank(ab)
 		var locked: int = 0 if rk > 0 else int(game.abil.unlock.get(ab.slot, 1))
 		ability("ab%d" % i, spots[i][0], spots[i][1], ab.name, game.abil.cd_left.get(ab.id, 0.0), game.abil.cooldown(ab), String(ab.get("icon", ab.type)), locked, rk, 4 if ab.slot != "ult" else 2)
-	ability("recall", Vector2(R - 424, B - 50), 44, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
 
 	# --- Улучшить: стат, что он даёт, превью и кнопка ---
 	draw_facet(Rect2(R - 420, B - 518, 420, 202), main_stat)
