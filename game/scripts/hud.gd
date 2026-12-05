@@ -276,6 +276,8 @@ func press(id: String) -> void:
 			menu_open = false
 			apply_time()
 			open_sound()
+		"shake_toggle":
+			Settings.set_shake(not Settings.shake)
 		"menu_help":
 			menu_open = false
 			help_open = true
@@ -637,6 +639,7 @@ func draw_menu(r: Rect2) -> void:
 		items.append(["sound", "Звук"])
 	if fs_supported:
 		items.append(["fullscreen_m", "Во весь экран"])
+	items.append(["shake_toggle", "Тряска экрана: " + ("вкл" if Settings.shake else "выкл")])
 	items.append(["menu_help", "Как растёт герой"])
 	if not main.coop:
 		items.append(["restart", "Начать заново"])
