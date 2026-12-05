@@ -67,6 +67,7 @@ func _process(delta: float) -> void:
 	if ins_t <= 0.0:
 		ins_t = 1.0
 		update_insets()
+		hide_sound_button()
 	banner_t -= delta / max(Engine.time_scale, 0.001)
 	queue_redraw()
 
@@ -208,6 +209,14 @@ func apply_time() -> void:
 func has_sound() -> bool:
 	var au = main.get("audio")
 	return au != null and is_instance_valid(au) and "panel_open" in au
+
+
+## Кнопка-динамик из audio.gd не нужна: звук открывается из меню.
+func hide_sound_button() -> void:
+	var au = main.get("audio")
+	if au != null and is_instance_valid(au) and "show_button" in au and au.show_button:
+		au.show_button = false
+		au.queue_redraw()
 
 
 func open_sound() -> void:
