@@ -24,6 +24,8 @@ var shot_scale := 1.0
 var flat := false
 var bench := false
 var autocast := false
+var preview_gold := -1    # превью: --gold=N, --items=a,b,c (лавка)
+var preview_items: Array = []
 var preview_level := 0     # превью: --level=N поднимает героя до N (очки навыков не тратятся)
 var mobile := false     # телефон/планшет: 30 кадров, меньше пикселей в 3D, один слой Мглы
 var fps_arg := 0        # ?fps=60 в адресе или -- --fps=60: свой потолок кадров (0 = по умолчанию)   # превью: герой сам жмёт умения
@@ -72,6 +74,10 @@ func _ready() -> void:
 			autocast = true
 		elif a.begins_with("--level="):
 			preview_level = int(a.substr(8))
+		elif a.begins_with("--gold="):
+			preview_gold = int(a.substr(7))
+		elif a.begins_with("--items="):
+			preview_items = Array(a.substr(8).split(","))
 		elif a == "--bench":
 			bench = true
 			Prof.on = true
@@ -350,6 +356,13 @@ func _process(_delta: float) -> void:
 		while game.level < preview_level and game.level < int(game.C_hero.max_level):
 			game.gain_xp(game.xp_needed() - game.xp)
 		preview_level = 0
+	if preview_gold >= 0 and game and game.state == "play" and not picking:
+		game.gold = preview_gold
+		game.amber = preview_gold / 200
+		for id in preview_items:
+			game.items.append(id)
+		game.recalc_all()
+		preview_gold = -1
 	if autocast and game and game.state == "play" and not picking:
 		for i in 3:
 			game.cast(i)

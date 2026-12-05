@@ -49,6 +49,7 @@ var C_tl: Dictionary
 var C_en: Dictionary
 var C_wv: Dictionary
 var C_lens: Dictionary
+var C_items: Dictionary
 var C_lh: Dictionary
 var C_heroes: Dictionary
 
@@ -125,6 +126,12 @@ var deaths: int:
 var d: Dictionary:        # производные статы героя
 	get: return H.d
 	set(v): H.d = v
+var items: Array:
+	get: return H.items
+	set(v): H.items = v
+var amber: int:
+	get: return H.amber
+	set(v): H.amber = v
 var abil:                 # abilities.gd: умения героя
 	get: return H.abil
 	set(v): H.abil = v
@@ -147,6 +154,9 @@ class Hero:
 	var level := 1
 	var xp := 0
 	var gold := 0
+	var earned := 0         # всего золота за забег (статистика, баланс лавки)
+	var items: Array = []   # id предметов в слотах (до items.slots)
+	var amber := 0          # Янтарь: вторая валюта, только для реликвий
 	var attack_cd_left := 0.0
 	var recall_cd_left := 0.0
 	var shield := 0.0
@@ -202,6 +212,7 @@ func _ready() -> void:
 	C_wv = Cfg.load_json("waves")
 	C_heroes = Cfg.load_json("heroes")
 	C_lens = Cfg.load_json("lenses")
+	C_items = Cfg.load_json("items")
 	C_lh = Cfg.load_json("lighthouse")
 
 	light_max = float(C_lh.light)
@@ -271,9 +282,31 @@ func n_players() -> int:
 
 func recalc() -> void:
 	var old_max: float = d.get("max_hp", 0.0)
-	var nd := derived_for(stats)
+	var fx := item_fx(H)
+	var nd := derived_for(eff_stats())
 	for k in nd:
 		d[k] = nd[k]
+	# предметы поверх статов
+	d.damage += float(fx.get("damage", 0.0))
+	d.armor += float(fx.get("armor", 0.0))
+	d.max_hp += float(fx.get("hp", 0.0))
+	d.regen += float(fx.get("regen", 0.0))
+	d.attack_cd /= 1.0 + float(fx.get("attack_speed", 0.0))
+	d.spell_amp += float(fx.get("spell", 0.0))
+	d.cd_mult *= max(1.0 - float(fx.get("cdr", 0.0)), 0.3)
+	d.lifesteal = float(fx.get("lifesteal", 0.0))
+	d.crit_chance = float(fx.get("crit_chance", 0.0))
+	d.crit_mult = float(fx.get("crit_mult", 2.0))
+	d.light_regen = float(fx.get("light_regen", 0.0))
+	# ауры предметов: лучшая среди всех героев
+	var aa := 0.0
+	var ar := 0.0
+	for oh in heroes:
+		var ofx := item_fx(oh)
+		aa = max(aa, float(ofx.get("aura_armor", 0.0)))
+		ar = max(ar, float(ofx.get("aura_regen", 0.0)))
+	d.armor += aa
+	d.regen += ar
 	if abil:
 		var au = abil.passive("aura")
 		if au != null:
@@ -359,6 +392,9 @@ func step(delta: float) -> void:
 		if time >= float(C_tl.storm_deadline) and nests_alive() > 0:
 			finish("lose", "Шторм поглотил Маяк: гнездо не погашено вовремя")
 	light = min(light + float(C_lh.get("regen", 0)) * delta, light_max)
+	for h in heroes:
+		if h.dead <= 0.0 and h.d.get("light_regen", 0.0) > 0.0:
+			light = min(light + h.d.light_regen * delta, light_max)
 
 	read_local_input()
 	for h in heroes:
@@ -571,6 +607,11 @@ func update_hero(delta: float) -> void:
 			var tp: Vector2 = target.pos if target is Unit else target["pos"]
 			fx.append({"type": "shot", "a": hero_pos, "b": tp, "t": 0.12, "max": 0.12, "col": Color(0.95, 0.95, 0.8)})
 			var dmg: float = abil.on_attack(target, d.damage)
+			if d.get("crit_chance", 0.0) > 0.0 and randf() < d.crit_chance:
+				dmg *= d.crit_mult
+				add_text(tp + Vector2(0, -24), "%d!" % int(dmg), Color(1, 0.5, 0.3))
+			if d.get("lifesteal", 0.0) > 0.0:
+				hero_hp = min(hero_hp + dmg * d.lifesteal, d.max_hp)
 			# Ближний бой: размашистый удар задевает соседей цели (cleave в hero/heroes.json)
 			var cl: Dictionary = C_hero.get("cleave", {})
 			if cl.size() > 0 and target is Unit:
@@ -612,6 +653,8 @@ func act(slot: int, name: String, arg = null) -> void:
 		"recall": recall()
 		"facet": facet(String(arg))
 		"learn": learn(int(arg))
+		"buy": buy_item(String(arg))
+		"sell": sell_item(int(arg))
 		"attack": set_attack(bool(arg))
 		"auto_attack": set_auto_attack(bool(arg))
 	use_hero(local_hero())
@@ -690,6 +733,8 @@ func kill(u: Unit) -> void:
 	abil.on_kill(u)
 	kills += 1
 	gold += u.gold
+	H.earned += u.gold
+	gain_amber(u)
 	add_text(u.pos, "+%d" % u.gold, Color(1, 0.85, 0.3))
 	gain_xp(u.xp)
 	use_hero(prev)
@@ -725,6 +770,135 @@ func gain_xp(amount: int) -> void:
 				announce("Пробуждение: умения сильнее и быстрее перезаряжаются")
 		if auto_learn or not H.online:
 			abil.auto_learn()  # бот и отключившийся игрок учат умения сами
+
+
+# ================= Предметы и Янтарь =================
+
+## Статы героя с учётом предметов (для урона, здоровья, умений).
+func eff_stats() -> Dictionary:
+	var fx := item_fx(H)
+	var st: Dictionary = stats.duplicate()
+	for k in st.keys():
+		st[k] = int(st[k]) + int(fx.get(k, 0))
+	return st
+
+
+## Сумма эффектов всех предметов героя.
+func item_fx(h) -> Dictionary:
+	var r := {}
+	if h == null:
+		return r
+	for id in h.items:
+		var it: Dictionary = C_items.items.get(id, {})
+		for k in it.get("fx", {}).keys():
+			if k == "crit_mult":
+				r[k] = max(float(r.get(k, 0.0)), float(it.fx[k]))
+			elif k.begins_with("aura_"):
+				r[k] = max(float(r.get(k, 0.0)), float(it.fx[k]))
+			else:
+				r[k] = float(r.get(k, 0.0)) + float(it.fx[k])
+	return r
+
+
+## Полная цена вещи в золоте (с частями), для продажи и подсказок.
+func item_full_price(id: String) -> int:
+	var it: Dictionary = C_items.items[id]
+	var p := int(it.get("price", 0))
+	for part in it.get("parts", []):
+		p += item_full_price(part)
+	return p
+
+
+## План покупки: что нужно доплатить с учётом своих вещей.
+## Возвращает {gold, amber, use: [индексы слотов, которые уйдут в сборку], buy: [части, которые докупаются]}.
+func item_plan(id: String) -> Dictionary:
+	var pool: Array = []
+	for i in items.size():
+		pool.append(i)
+	var plan := {"gold": 0, "amber": 0, "use": [], "buy": []}
+	_plan_parts(id, pool, plan, true)
+	return plan
+
+
+func _plan_parts(id: String, pool: Array, plan: Dictionary, top: bool) -> void:
+	var it: Dictionary = C_items.items[id]
+	if not top:
+		for i in pool:
+			if items[i] == id:
+				pool.erase(i)
+				plan.use.append(i)
+				return
+		plan.buy.append(id)
+	plan.gold += int(it.get("price", 0))
+	plan.amber += int(it.get("amber", 0))
+	for part in it.get("parts", []):
+		_plan_parts(part, pool, plan, false)
+
+
+## Можно ли купить: "" — да, иначе причина.
+func item_block(id: String) -> String:
+	if not C_items.items.has(id):
+		return "?"
+	var pl := item_plan(id)
+	if items.size() - pl.use.size() + 1 > int(C_items.slots):
+		return "Нет свободного слота"
+	if amber < int(pl.amber):
+		return "Нужно %d янтаря" % (int(pl.amber) - amber)
+	if gold < int(pl.gold):
+		return "Не хватает %d золота" % (int(pl.gold) - gold)
+	return ""
+
+
+func buy_item(id: String) -> void:
+	if net_role == "guest":
+		remote_act.call("buy", id)
+		return
+	if state != "play" or item_block(id) != "":
+		return
+	var pl := item_plan(id)
+	var use: Array = pl.use.duplicate()
+	use.sort()
+	use.reverse()
+	for i in use:
+		items.remove_at(i)
+	items.append(id)
+	gold -= int(pl.gold)
+	amber -= int(pl.amber)
+	fx.append({"type": "ring", "p": hero_pos, "r": 36, "t": 0.35, "max": 0.35, "col": Color(1, 0.85, 0.4)})
+	recalc_all()
+
+
+func sell_item(slot_i: int) -> void:
+	if net_role == "guest":
+		remote_act.call("sell", slot_i)
+		return
+	if state != "play" or slot_i < 0 or slot_i >= items.size():
+		return
+	var id: String = items[slot_i]
+	items.remove_at(slot_i)
+	gold += int(item_full_price(id) * float(C_items.get("sell_share", 0.5)))
+	recalc_all()
+
+
+## Пересчитать всех героев (ауры предметов действуют на всех).
+func recalc_all() -> void:
+	var prev = H
+	for h in heroes:
+		use_hero(h)
+		recalc()
+	use_hero(prev)
+
+
+func gain_amber(u: Unit) -> void:
+	var a: Dictionary = C_items.get("amber", {})
+	var n := 0
+	if u.kind == "herald":
+		n = int(a.get("herald", 3))
+	elif u.kind == "wave" and randf() < float(a.get("wave_chance", 0.25)):
+		n = int(a.get("wave", 1))
+	if n > 0:
+		amber += n
+		add_text(u.pos + Vector2(0, -18), "+%d янтаря" % n, Color(1.0, 0.65, 0.2))
 
 
 func awakened() -> bool:
