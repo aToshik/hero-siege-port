@@ -204,7 +204,16 @@ func show_lobby(v: bool) -> void:
 		move_child(lobby_layer, -1)
 
 
-func _on_session_left(_reason: String) -> void:
+func _on_session_left(reason: String) -> void:
+	# Гость потерял комнату не по своей воле (хост вышел, связь оборвалась): сразу на главную с причиной
+	if not session.is_host and reason != "left":
+		coop = false
+		picked_once = false
+		start()
+		show_lobby(true)
+		lobby.screen = "menu"
+		lobby.show_note({"full": "Комната заполнена", "host_left": "Хост закрыл комнату"}.get(reason, "Хост закрыл комнату или пропала связь"), 6.0)
+		return
 	# Связь закончилась: показываем причину в лобби, забег не трогаем, если он одиночный
 	show_lobby(true)
 	if lobby.screen != "lobby":
