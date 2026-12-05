@@ -12,7 +12,10 @@ const STATES := ["play", "win", "lose"]
 
 var interval := 1.0 / 15.0     # как часто хост шлёт снимки (net.json → snapshot_hz)
 
+var _zid := 0          # хост: номер для каждой зоны, чтобы гость обновлял те же словари
+
 # --- гость ---
+var zones_by_id := {}  # _zid -> словарь в g.zones (world3d узнаёт зону по самому словарю)
 var units := {}        # id -> {u, from, to}
 var heroes_i := {}     # slot -> {from, to}
 var since := 0.0       # сколько прошло с последнего снимка
@@ -98,7 +101,10 @@ func encode(g) -> PackedByteArray:
 			ntx.append(_clean(tx))
 	var zs := []
 	for z in g.zones:
-		zs.append({"type": z.type, "pos": z.pos, "r": z.r, "t": z.t, "col": z.get("col", Color.WHITE),
+		if not z.has("_zid"):
+			_zid += 1
+			z["_zid"] = _zid
+		zs.append({"_zid": z._zid, "type": z.type, "pos": z.pos, "r": z.r, "t": z.t, "col": z.get("col", Color.WHITE),
 			"x": z.get("x", 0.0), "b": z.get("b", 0), "dir": z.get("dir", Vector2.RIGHT), "hp": z.get("hp", 0.0), "max_hp": z.get("max_hp", 0.0), "own": z.get("own", 0)})
 	var extra := [nfx, ntx, zs, g.end_reason]
 	b.put_data(var_to_bytes(extra))
@@ -236,7 +242,24 @@ func apply(g, data: PackedByteArray) -> void:
 				g.fx.append(fx)
 			for tx in extra[1]:
 				g.texts.append(tx)
-			g.zones = extra[2]
+			# зоны обновляем на месте: world3d держит визуал на тот же словарь
+			var keep := {}
+			var out := []
+			for zn in extra[2]:
+				var id = zn.get("_zid", 0)
+				var zd: Dictionary = zones_by_id.get(id, {})
+				if zd.is_empty():
+					zd = zn
+					zones_by_id[id] = zd
+				else:
+					for k in zn.keys():
+						zd[k] = zn[k]
+				keep[id] = true
+				out.append(zd)
+			for id in zones_by_id.keys():
+				if not keep.has(id):
+					zones_by_id.erase(id)
+			g.zones = out
 			g.end_reason = String(extra[3])
 	since = 0.0
 	got_first = true
