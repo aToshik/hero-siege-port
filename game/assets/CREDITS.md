@@ -12,3 +12,5 @@
 Источники: github.com/KayKit-Game-Assets. Тексты лицензий лежат рядом (`LICENSE.txt` в каждой папке).
 
 Маяк, мост, гнездо, Мгла, эффекты и интерфейс сделаны в коде и шейдерах (`scripts/world3d.gd`, `shaders/`).
+
+Иконки интерфейса — game-icons.net (CC BY 3.0, авторы Lorc, Delapouite, Skoll, Caro Asercion), список в `icons/CREDITS.md`.
