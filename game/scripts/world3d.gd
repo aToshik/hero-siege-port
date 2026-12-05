@@ -810,6 +810,100 @@ func set_loop(ap: AnimationPlayer, names: Array) -> void:
 			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
 
 
+## Анимации героя через AnimationTree (героев не больше 4, это дёшево):
+## loco — Idle/Run/Death; full — удар или каст всем телом, когда стоит;
+## upper — то же только верхом тела, когда бежит (ноги продолжают бег).
+const UPPER_BONES := ["spine", "chest", "head", "upperarm.l", "lowerarm.l", "wrist.l", "hand.l", "handslot.l",
+	"upperarm.r", "lowerarm.r", "wrist.r", "hand.r", "handslot.r", "elbowIK.l", "handIK.l", "elbowIK.r", "handIK.r"]
+
+func hero_tree(ap: AnimationPlayer) -> AnimationTree:
+	if ap == null:
+		return null
+	var bt := AnimationNodeBlendTree.new()
+	var loco := AnimationNodeTransition.new()
+	loco.xfade_time = 0.15
+	var li := 0
+	for st in [["idle", "Idle"], ["run", "Run"], ["dead", "Death"]]:
+		loco.add_input(st[0])
+		var an := AnimationNodeAnimation.new()
+		an.animation = st[1]
+		bt.add_node(st[0], an, Vector2(0, li * 120))
+		li += 1
+	bt.add_node("loco", loco, Vector2(200, 0))
+	for i in 3:
+		bt.connect_node("loco", i, ["idle", "run", "dead"][i])
+	var paths := {}
+	for nm in ["Chop", "Cast", "Shoot", "Idle"]:
+		if ap.has_animation(nm):
+			var a := ap.get_animation(nm)
+			for t in a.get_track_count():
+				var tp := a.track_get_path(t)
+				if tp.get_subname_count() > 0 and tp.get_concatenated_subnames() in UPPER_BONES:
+					paths[tp] = true
+	var prev := "loco"
+	for part in ["full", "upper"]:
+		var an := AnimationNodeAnimation.new()
+		an.animation = "Chop" if ap.has_animation("Chop") else "Idle"
+		bt.add_node(part + "_anim", an, Vector2(200, 300))
+		var ts := AnimationNodeTimeScale.new()
+		bt.add_node(part + "_ts", ts, Vector2(350, 300))
+		bt.connect_node(part + "_ts", 0, part + "_anim")
+		var os := AnimationNodeOneShot.new()
+		os.fadein_time = 0.06
+		os.fadeout_time = 0.18
+		if part == "upper":
+			os.filter_enabled = true
+			for tp in paths.keys():
+				os.set_filter_path(tp, true)
+		bt.add_node(part, os, Vector2(500, 0))
+		bt.connect_node(part, 0, prev)
+		bt.connect_node(part, 1, part + "_ts")
+		prev = part
+	bt.connect_node("output", 0, prev)
+	var tr := AnimationTree.new()
+	tr.name = "HeroTree"
+	ap.get_parent().add_child(tr)
+	tr.tree_root = bt
+	tr.anim_player = tr.get_path_to(ap)
+	tr.root_node = tr.get_path_to(ap.get_node(ap.root_node))
+	tr.active = true
+	return tr
+
+
+func hero_loco(v: Dictionary, st: String) -> void:
+	if v.tree == null or v.loco == st:
+		return
+	v.loco = st
+	v.tree.set("parameters/loco/transition_request", st)
+
+
+func hero_stop_act(v: Dictionary) -> void:
+	if v.tree == null:
+		return
+	for part in ["full", "upper"]:
+		v.tree.set("parameters/%s/request" % part, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+
+
+## Удар или каст: длится dur секунд (анимация ускоряется, но не медленнее min_speed).
+## Каст (prio) не перебивается следующим ударом, пока не доиграет.
+func hero_act(v: Dictionary, anim: String, dur: float, min_speed: float, prio := false) -> void:
+	var tr: AnimationTree = v.tree
+	var ap: AnimationPlayer = v.anim
+	if tr == null or not ap.has_animation(anim):
+		return
+	if not prio and v.get("cast_t", 0.0) > Time.get_ticks_msec() / 1000.0:
+		return
+	var part := "upper" if v.moving else "full"
+	var other := "full" if part == "upper" else "upper"
+	var speed := maxf(min_speed, ap.get_animation(anim).length / dur)
+	(tr.tree_root as AnimationNodeBlendTree).get_node(part + "_anim").animation = anim
+	tr.set("parameters/%s_ts/scale" % part, speed)
+	tr.set("parameters/%s/request" % other, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+	tr.set("parameters/%s/request" % part, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	if prio:
+		v.cast_t = Time.get_ticks_msec() / 1000.0 + ap.get_animation(anim).length / speed * 0.8
+
+
 func build_hero() -> void:
 	for v in hero_vis.values():
 		v.node.queue_free()
@@ -824,7 +918,7 @@ func build_hero() -> void:
 		add_child(n)
 		var ap := anim_of(n)
 		set_loop(ap, ["Idle", "Run"])
-		play(ap, "Idle")
+		var tr := hero_tree(ap)
 		# Кольцо под ногами: своё зелёное, у товарищей цвет их слота
 		var ring := MeshInstance3D.new()
 		var pm := PlaneMesh.new()
@@ -838,7 +932,8 @@ func build_hero() -> void:
 		ring.position.y = 0.04
 		n.add_child(ring)
 		n.position = to3(h.pos)
-		hero_vis[h.slot] = {"node": n, "anim": ap, "key": h.key, "prev_cd": 0.0, "last_pos": h.pos, "dead_shown": false}
+		hero_vis[h.slot] = {"node": n, "anim": ap, "tree": tr, "key": h.key, "cfg": hc, "prev_cd": 0.0, "last_pos": h.pos,
+			"dead_shown": false, "loco": "idle", "moving": false, "swing": -1, "cast_t": 0.0}
 		if mine:
 			hero_node = n
 			hero_anim = ap
@@ -886,15 +981,15 @@ func sync_hero(delta: float) -> void:
 		var v: Dictionary = hero_vis.get(h.slot, {})
 		if v.is_empty():
 			continue
-		var ap: AnimationPlayer = v.anim
 		var dead: bool = h.dead > 0.0
 		if dead != v.dead_shown:
 			v.dead_shown = dead
+			hero_stop_act(v)
 			if dead:
-				play(ap, "Death", 0.1)
+				hero_loco(v, "dead")
 				gore.death(to3(h.pos), gore.RED, false, false)
 			else:
-				play(ap, "Idle", 0.0)
+				hero_loco(v, "idle")
 				ring_fx(h.pos, 1.6, Color(0.6, 0.85, 1.0), 0.5)
 		if dead:
 			continue
@@ -911,15 +1006,13 @@ func sync_hero(delta: float) -> void:
 		v["prev_hp"] = hp
 		var moved: bool = p.distance_to(v.last_pos) > 0.5
 		var face: Vector2 = h.dir
+		v.moving = moved
+		hero_loco(v, "run" if moved else "idle")
+		# автоатака: кулдаун вырос (у гостей тоже — он приходит в снимке); замахи по очереди
 		if h.attack_cd_left > v.prev_cd + 0.01:
-			var hk: Dictionary = HeroModels.get_cfg(v.key)
-			play(ap, hk.attack, 0.05, 1.6)
-			ap.queue("Run" if moved else "Idle")
-		elif moved:
-			if ap.current_animation in ["Idle", "Run", ""] or not ap.is_playing():
-				play(ap, "Run", 0.12)
-		elif ap.current_animation == "Run" or not ap.is_playing():
-			play(ap, "Idle", 0.2)
+			var sw: Array = v.cfg.get("attacks", [v.cfg.get("attack", "Chop")])
+			v.swing = (int(v.swing) + 1) % sw.size()
+			hero_act(v, sw[v.swing], clampf(h.attack_cd_left * 0.85, 0.35, 0.8), 1.4)
 		v.prev_cd = h.attack_cd_left
 		v.last_pos = p
 		var target_yaw := atan2(face.x, face.y)
@@ -1084,6 +1177,14 @@ func consume_fx() -> void:
 				bolt(f.a, f.b, f.col, max(float(f.max), 0.2))  # снаряд умения
 			else:
 				bolt(f.a, f.b, Color(0.75, 0.35, 1.0), f.max)
+		elif f.type == "cast":
+			var hs = game.hero_by_slot.get(int(f.get("hero", -1)))
+			if hs == null:
+				hs = game.nearest_hero(f.p, 4.0)
+			var hv: Dictionary = hero_vis.get(hs.slot, {}) if hs != null else {}
+			if not hv.is_empty() and not hv.dead_shown:
+				var cs: Dictionary = hv.cfg.get("casts", {})
+				hero_act(hv, cs.get(f.get("id", ""), hv.cfg.get("cast", "Cast")), 0.9, 1.3, true)
 		elif f.type == "ring":
 			if f.p.distance_to(game.LH) < 2.0 and f.r < 60:
 				lamp_flicker()

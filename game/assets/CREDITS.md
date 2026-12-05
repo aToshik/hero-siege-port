@@ -4,7 +4,7 @@
 
 | Папка | Пак | Что взяли |
 |---|---|---|
-| `heroes/` | KayKit Character Pack: Adventurers 1.0 | Rogue_Hooded (Сигнальщик), Knight (Ковальщица, в шлеме). Анимации урезаны до 10 нужных скриптом `tools/strip_glb.py` |
+| `heroes/` | KayKit Character Pack: Adventurers 1.0 | Rogue_Hooded, Rogue, Knight, Mage, Barbarian (6 героев, см. `scripts/hero_models.gd`). Анимации урезаны до нужных (13–15 на модель: бег, удары, броски, касты) скриптом `tools/strip_glb.py`, общий набор `1H_Melee_Attack_Chop=Chop,1H_Ranged_Shoot=Shoot,2H_Melee_Attack_Chop=Chop2H,2H_Ranged_Shoot=Shoot2H,Cheer,Death_A=Death,Hit_A=Hit,Idle,Running_A=Run,Spellcast_Raise=Raise,Spellcast_Shoot=Cast,Throw` плюс Rogue/Knight: `1H_Melee_Attack_Slice_Diagonal=Slice,1H_Melee_Attack_Slice_Horizontal=SliceH` (Rogue ещё `Block_Attack=Bash`), Rogue_Hooded: `1H_Ranged_Shooting=ShootFast`, Mage: `Spellcast_Long=CastLong`, Barbarian: `2H_Melee_Attack_Slice=Slice2H,2H_Melee_Attack_Spin=Spin` |
 | `creatures/` | KayKit Character Pack: Skeletons 1.0 | 4 скелета как твари Мглы, их оружие |
 | `env/` | KayKit Medieval Hexagon Pack 1.0 | плиты островов, скалы, деревья, горы, ящики, флаги |
 | `halloween/` | KayKit Halloween Bits 1.0 | мёртвые деревья, колонны, арка, фонари на мосту |
