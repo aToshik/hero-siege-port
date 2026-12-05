@@ -23,7 +23,9 @@ var shot_at := 8.0
 var shot_scale := 1.0
 var flat := false
 var bench := false
-var autocast := false   # превью: герой сам жмёт умения
+var autocast := false
+var mobile := false     # телефон/планшет: 30 кадров, меньше пикселей в 3D, один слой Мглы
+var fps_arg := 0        # ?fps=60 в адресе или -- --fps=60: свой потолок кадров (0 = по умолчанию)   # превью: герой сам жмёт умения
 var perf := false   # счётчик FPS: ?perf в адресе страницы или клавиша F3
 var off: PackedStringArray = []
 var bench_t := 0.0
@@ -61,6 +63,10 @@ func _ready() -> void:
 			preview_pos = Vector2(float(xy[0]), float(xy[1]))
 		elif a.begins_with("--off="):
 			off = a.substr(6).split(",")
+		elif a == "--mobile":
+			mobile = true
+		elif a.begins_with("--fps="):
+			fps_arg = int(a.substr(6))
 		elif a == "--autocast":
 			autocast = true
 		elif a == "--bench":
@@ -83,6 +89,7 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		perf = bool(JavaScriptBridge.eval("location.search.indexOf('perf') >= 0", true))
 	perf = perf or bench
+	detect_mobile()
 	read_url_params()
 	session = SessionScript.new()
 	add_child(session)
@@ -113,6 +120,34 @@ func _ready() -> void:
 	if room_arg != "":
 		session.join(relay_url(), room_arg)
 		lobby.screen = "lobby"
+
+
+## Телефон греется не от сложной сцены, а от того, что считает и рисует её 60 раз в секунду.
+## На мобилке держим 30 кадров; на паузе, в меню и после конца забега — 20.
+func detect_mobile() -> void:
+	if OS.has_feature("web"):
+		mobile = mobile or bool(JavaScriptBridge.eval("/Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)", true))
+		var f := int(JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('fps') || 0", true))
+		if f > 0:
+			fps_arg = f
+	else:
+		mobile = mobile or OS.has_feature("mobile")
+
+
+func target_fps() -> int:
+	var idle: bool = picking or (lobby != null and lobby.visible) or game == null or game.state != "play" \
+		or (Engine.time_scale == 0.0 and not coop)
+	if idle:
+		return 20
+	if fps_arg > 0:
+		return fps_arg
+	return 30 if mobile else 60   # и на ноутбуках с экраном 120–144 Гц не больше 60
+
+
+func update_fps() -> void:
+	var f := target_fps()
+	if Engine.max_fps != f:
+		Engine.max_fps = f
 
 
 ## ?room=KMRX и ?relay=... из адреса страницы (веб).
@@ -242,6 +277,7 @@ func start(hk := "") -> void:
 		world.game = game
 		world.hero_key = hero_key
 		world.off = off
+		world.mobile = mobile
 		world.cam_dist = cam_dist
 		add_child(world)
 	var layer := CanvasLayer.new()
@@ -274,14 +310,17 @@ func update_quality(delta: float) -> void:
 	var px: Vector2 = vp.get_visible_rect().size
 	var real: Vector2 = Vector2(DisplayServer.window_get_size())
 	var pixels: float = max(real.x * real.y, 1.0)
-	q_cap = clamp(sqrt(1000000.0 / pixels), 0.6, 1.0)
+	var budget := 700000.0 if mobile else 1000000.0
+	var lo := 0.5 if mobile else 0.6
+	q_cap = clamp(sqrt(budget / pixels), lo, 1.0)
 	q_frames += 1
 	q_t += delta / max(Engine.time_scale, 0.01)
 	if q_t >= 2.0:
 		var fps := q_frames / q_t
-		if fps < 40.0 and q_scale > 0.6:
-			q_scale = max(q_scale - 0.1, 0.6)
-		elif fps > 57.0 and q_scale < 1.0:
+		var want: float = Engine.max_fps if Engine.max_fps > 0 else 60.0
+		if fps < want * 0.67 and q_scale > lo:
+			q_scale = max(q_scale - 0.1, lo)
+		elif fps > want * 0.95 and q_scale < 1.0:
 			q_scale = min(q_scale + 0.05, 1.0)
 		q_t = 0.0
 		q_frames = 0
@@ -292,6 +331,7 @@ func update_quality(delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
+	update_fps()
 	if coop and game and snap:
 		if session.is_host:
 			snap_t += _delta
