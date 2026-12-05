@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cpqq4xyhej6ra"
-path="res://.godot/imported/Barbarian.glb-0d90c031884e02f4b2d0100cad2ec681.scn"
+uid="uid://d3ileah2c05nb"
+path="res://.godot/imported/Knight.glb-61ba468e0975d582e2854c1c1359bde8.scn"
 
 [deps]
 
-source_file="res://assets/heroes/Barbarian.glb"
-dest_files=["res://.godot/imported/Barbarian.glb-0d90c031884e02f4b2d0100cad2ec681.scn"]
+source_file="res://assets/heroes/Knight.glb"
+dest_files=["res://.godot/imported/Knight.glb-61ba468e0975d582e2854c1c1359bde8.scn"]
 
 [params]
 

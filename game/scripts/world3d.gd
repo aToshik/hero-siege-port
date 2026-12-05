@@ -12,7 +12,7 @@ const ORIGIN := Vector2(640, 300)
 
 const HEROES := {
 	"signal": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["1H_Crossbow"], "attack": "Shoot", "scale": 1.2},
-	"smith": {"scene": "res://assets/heroes/Barbarian.glb", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "attack": "Chop", "scale": 1.25},
+	"smith": {"scene": "res://assets/heroes/Knight.glb", "keep": ["1H_Sword", "Round_Shield"], "attack": "Chop", "scale": 1.25},
 }
 const CREATURES := {
 	"melee": {"scene": "res://assets/creatures/Skeleton_Minion.glb", "weapon": "res://assets/creatures/Skeleton_Blade.gltf", "attack": "Chop", "scale": 0.88, "move": "Walk"},
@@ -703,7 +703,10 @@ func consume_fx() -> void:
 		f["seen"] = true
 		if f.type == "shot":
 			var hero_shot: bool = f.a.distance_to(game.hero_pos) < 4.0
-			bolt(f.a, f.b, Color(1.0, 0.7, 0.3) if hero_shot else Color(0.75, 0.35, 1.0), f.max)
+			if hero_shot and hero_key == "smith":
+				spark(to3(f.b, 1.0), Color(1.0, 0.85, 0.6))  # удар клинком: искры на цели
+			else:
+				bolt(f.a, f.b, Color(1.0, 0.7, 0.3) if hero_shot else Color(0.75, 0.35, 1.0), f.max)
 		elif f.type == "ring":
 			if f.p.distance_to(game.LH) < 2.0 and f.r < 60:
 				lamp_flicker()

@@ -4,7 +4,7 @@
 
 | Папка | Пак | Что взяли |
 |---|---|---|
-| `heroes/` | KayKit Character Pack: Adventurers 1.0 | Rogue_Hooded (Сигнальщик), Barbarian (Ковальщица). Анимации урезаны до 10 нужных скриптом `tools/strip_glb.py` |
+| `heroes/` | KayKit Character Pack: Adventurers 1.0 | Rogue_Hooded (Сигнальщик), Knight (Ковальщица, в шлеме). Анимации урезаны до 10 нужных скриптом `tools/strip_glb.py` |
 | `creatures/` | KayKit Character Pack: Skeletons 1.0 | 4 скелета как твари Мглы, их оружие |
 | `env/` | KayKit Medieval Hexagon Pack 1.0 | плиты островов, скалы, деревья, горы, ящики, флаги |
 | `halloween/` | KayKit Halloween Bits 1.0 | мёртвые деревья, колонны, арка, фонари на мосту |

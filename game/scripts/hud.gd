@@ -22,6 +22,18 @@ var font: Font
 var buttons := []   # [{id, rect|circle}]
 
 
+var portraits := {}   # ключ героя -> SubViewport с живым портретом
+
+func get_portrait(key: String) -> Texture2D:
+	if not portraits.has(key):
+		var vp := SubViewport.new()
+		vp.set_script(load("res://scripts/portrait.gd"))
+		add_child(vp)
+		vp.setup(key)
+		portraits[key] = vp
+	return portraits[key].get_texture()
+
+
 func _ready() -> void:
 	font = ThemeDB.fallback_font
 	if ResourceLoader.exists("res://assets/ui/font.ttf"):
@@ -273,7 +285,7 @@ func _draw() -> void:
 func draw_pick(S: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.6))
 	text_c(Vector2(S.x / 2, 190), "Кто встанет на мост?", 34, GOLD_HI)
-	var cards := [["signal", "Сигнальщик", "Стрелок · ракетница бьёт издалека,\nпомечает цели для всей команды"], ["smith", "Ковальщица", "Танк · держит тварей вблизи,\nмолот и щит, много здоровья"]]
+	var cards := [["signal", "Сигнальщик", "Стрелок · ракетница бьёт издалека,\nпомечает цели для всей команды"], ["smith", "Ковальщица", "Танк · держит тварей вблизи,\nщит и клинок, много здоровья"]]
 	for i in 2:
 		var r := Rect2(S.x / 2 - 330 + i * 350, 230, 310, 250)
 		buttons.append({"id": "pick_" + cards[i][0], "rect": r})
@@ -289,8 +301,21 @@ func draw_pick(S: Vector2) -> void:
 			text_c(r.position + Vector2(r.size.x / 2, 202 + k * 22), lines[k], 16, INK)
 
 
-## Простой рисованный портрет: силуэт головы и атрибут героя.
+## Портрет: живая модель героя в круге.
 func portrait(c: Vector2, key: String, k := 1.0) -> void:
+	var r := 34.0 * k
+	var pts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	for i in 40:
+		var a := TAU * i / 40.0
+		var d := Vector2(cos(a), sin(a))
+		pts.append(c + d * r)
+		uvs.append(Vector2(0.5, 0.5) + d * 0.5)
+	draw_colored_polygon(pts, Color.WHITE, uvs, get_portrait(key))
+
+
+## Запасной рисованный портрет (без 3D).
+func portrait_flat(c: Vector2, key: String, k := 1.0) -> void:
 	if key == "signal":
 		# капюшон и ракетница
 		draw_colored_polygon(PackedVector2Array([c + Vector2(-20, 22) * k, c + Vector2(-16, -8) * k, c + Vector2(0, -24) * k, c + Vector2(16, -8) * k, c + Vector2(20, 22) * k]), Color(0.18, 0.55, 0.5))
