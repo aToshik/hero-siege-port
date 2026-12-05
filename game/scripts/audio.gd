@@ -32,6 +32,7 @@ const SOUNDS := {
 	"hurt": ["hurt", 2, -3.0, 0.05], "hero_die": ["hero", 3, 0.0, 0.0], "respawn": ["hero", 2, -3.0, 0.0],
 	"recall": ["recall", 2, -4.0, 0.0], "coin": ["coin", 0, -10.0, 0.05],
 	"levelup": ["levelup", 2, -3.0, 0.0], "facet": ["facet", 2, -3.0, 0.03],
+	"buy": ["shop", 2, -4.0, 0.03], "sell": ["shop", 2, -5.0, 0.03], "craft": ["shop", 2, -3.0, 0.02], "amber": ["coin", 1, -8.0, 0.04],
 	"nocast": ["ui", 1, -8.0, 0.0], "ui": ["ui", 1, -8.0, 0.0],
 	"nest_hit": ["nest_hit", 1, -6.0, 0.06], "nest_die": ["event", 3, 0.0, 0.0],
 	"wave_horn": ["event", 3, -1.0, 0.0], "herald": ["event", 3, -1.0, 0.0], "tier_up": ["event", 3, -3.0, 0.0],
@@ -40,7 +41,7 @@ const SOUNDS := {
 # группа -> [сколько голосов одновременно, минимальный интервал, с]
 const GROUPS := {
 	"atk": [3, 0.07], "hit": [3, 0.05], "die": [3, 0.09], "die_big": [2, 0.25], "spit": [2, 0.12], "enemy_hit": [2, 0.15],
-	"lh_hit": [1, 0.35], "lh_warn": [1, 4.0], "hurt": [1, 0.3], "hero": [1, 1.0], "recall": [1, 0.5], "coin": [2, 0.08],
+	"lh_hit": [1, 0.35], "lh_warn": [1, 4.0], "hurt": [1, 0.3], "hero": [1, 1.0], "recall": [1, 0.5], "coin": [2, 0.08], "shop": [2, 0.1],
 	"levelup": [1, 1.0], "facet": [2, 0.12], "ui": [1, 0.1], "nest_hit": [1, 0.3], "event": [2, 0.5], "spell": [4, 0.05],
 }
 # как громко и насколько прижать музыку на ультах (slot == "ult")
@@ -500,6 +501,10 @@ func _on_fx(f: Dictionary) -> void:
 			play(id, f.p, 2.0 if ult else 0.0, mine)
 			if ult:
 				duck(ULT_DUCK, 0.9)
+		"snd":
+			var sid := String(f.get("id", ""))
+			var who = g.nearest_hero(f.p, 4.0)
+			play(sid, f.p, 0.0, who != null and who.slot == g.local_slot)
 		"shot":
 			var mx := float(f.max)
 			if absf(mx - 0.12) < 0.005:
@@ -532,7 +537,7 @@ func _on_fx(f: Dictionary) -> void:
 func _on_text(tx: Dictionary) -> void:
 	var s: String = String(tx.s)
 	var p: Vector2 = tx.p
-	if s.begins_with("+"):
+	if s.begins_with("+") and s.find("янтар") < 0:
 		var gold := int(s.substr(1))
 		if gold >= 60:
 			play("die_big", p)
@@ -542,6 +547,8 @@ func _on_text(tx: Dictionary) -> void:
 	elif s.begins_with("Пробуждение"):
 		play("tier_up", p, 0.0, p.distance_to(_listener()) < 80.0)
 		duck(0.3, 1.2)
+	elif s.find("янтар") >= 0 and s.begins_with("+"):
+		play("amber", p)
 	elif s.begins_with("Уровень"):
 		play("levelup", p, 0.0, p.distance_to(_listener()) < 80.0)
 	elif s == "нет цели":
@@ -573,6 +580,10 @@ func _update_music(delta: float) -> void:
 		_mix[i] = move_toward(_mix[i], want[i], delta * 0.35)
 		var p: AudioStreamPlayer = _music[i]
 		p.volume_db = STEM_DB[i] + linear_to_db(max(_mix[i], 0.0001)) if _mix[i] > 0.001 else -80.0
+		# тихий слой не декодируем: на телефоне каждый стрим Vorbis — нагрузка на главный поток
+		var silent: bool = _mix[i] <= 0.001 and want[i] <= 0.001
+		if p.stream_paused != silent:
+			p.stream_paused = silent
 	# дакинг музыки
 	if _duck_hold > 0.0:
 		_duck_hold -= delta
