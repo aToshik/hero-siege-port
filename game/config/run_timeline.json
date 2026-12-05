@@ -16,5 +16,8 @@
   "big_wave_first_at": 70,
   "storm_start": 600,
   "storm_deadline": 1080,
-  "storm_drain_per_sec": 1.5
+  "storm_drain_per_sec": 1.5,
+  "_comment_storm_waves": "В Шторм (штурм гнезда) поток идёт в storm_spawn_mult раз чаще, большие волны — каждые storm_wave_interval секунд.",
+  "storm_spawn_mult": 0.5,
+  "storm_wave_interval": 35
 }

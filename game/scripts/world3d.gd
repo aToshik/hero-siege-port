@@ -946,6 +946,8 @@ func sync_units(delta: float) -> void:
 			gore.hit(n.position + Vector3(0, 0.9 * v.cfg.scale, 0), bd, gore.VIOLET, clamp((v.prev_hp - u.hp) / max(u.max_hp, 1.0) * 3.0, 0.15, 1.0))
 		v.prev_hp = u.hp
 		var k: float = 1.0 + (0.12 * u.hit_t / 0.12 if u.hit_t > 0.0 else 0.0)
+		if u.kind == "wave" and u.size > 24.0:
+			k *= u.size / 20.0   # вожак волны крупнее
 		n.scale = Vector3.ONE * v.cfg.scale * k
 		# ручной шаг анимации
 		v.acc += delta
