@@ -264,8 +264,8 @@ func build_lighthouse_island() -> void:
 			if max(abs(q), abs(r), abs(-q - r)) != ring:
 				continue
 			var p := lh + Vector3(w * (q + r * 0.5), 0, w * 0.866 * r)
-			if abs(p.z - lh.z) < 4.6 or abs(p.x - lh.x) < 4.6:
-				continue  # к мостам (и закрытым тоже) обзор свободный
+			if at_bridge_entrance(p, 6.0) or abs(p.z - lh.z) < 4.6 or abs(p.x - lh.x) < 4.6:
+				continue  # у открытых мостов широкий проход (горы перед камерой тормозили), у закрытых — под обрубок моста
 			var hgt := rng.randf_range(-0.2, 0.6)
 			tint(put("res://assets/env/hex_grass.gltf", p + Vector3(0, hgt, 0), ts, 0), GRASS)
 			for k in 2 + rng.randi_range(0, 1):
@@ -280,7 +280,7 @@ func build_lighthouse_island() -> void:
 		var a := rng.randf() * TAU
 		var rr := rng.randf_range(5.6, 7.0) + grow
 		var p2 := lh + Vector3(cos(a) * rr, 0, sin(a) * rr)
-		if abs(p2.z - lh.z) < 3.8 or abs(p2.x - lh.x) < 3.8:
+		if at_bridge_entrance(p2, 3.8) or abs(p2.z - lh.z) < 3.8 or abs(p2.x - lh.x) < 3.8:
 			continue  # входы на мосты свободны
 		tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][rng.randi() % 5], p2, rng.randf_range(5, 9), rng.randf() * TAU), ROCK)
 	# Припасы Смотрителей у Маяка
@@ -612,6 +612,18 @@ func build_far_islands() -> void:
 		add_child(b)
 		var gate := put("res://assets/env/fence_stone_straight.gltf", lh + dir * (6.6 + grow), 3.0, 0.0 if dir.x != 0 else PI / 2)
 		gate.position.y = 0
+
+
+## Точка острова Маяка (метры) в проходе к открытому мосту? hw — полуширина прохода.
+func at_bridge_entrance(p: Vector3, hw: float) -> bool:
+	var lh := to3(game.LH)
+	var v := Vector2(p.x - lh.x, p.z - lh.z)
+	for b in 4:
+		if game.open_bridges[b]:
+			var dv: Vector2 = game.BRIDGE_DIRS[b]
+			if v.dot(dv) > 3.0 and absf(v.dot(Vector2(-dv.y, dv.x))) < hw:
+				return true
+	return false
 
 
 ## Точка (в метрах, x/z) рядом с открытым мостом 2–4? Чтобы скалы не торчали сквозь доски.
