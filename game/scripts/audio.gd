@@ -16,7 +16,7 @@ extends Control
 
 const DIR := "res://assets/audio/"
 const SAVE := "user://audio.cfg"
-const POOL := 18
+const POOL := 14
 
 const STEMS := ["m_pad", "m_bells", "m_drums", "m_drive"]
 const STEM_DB := [-7.0, -9.0, -8.0, -9.0]   # потолок каждого слоя: музыка остаётся под эффектами
