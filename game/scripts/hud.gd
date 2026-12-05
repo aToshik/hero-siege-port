@@ -11,7 +11,8 @@ var joy_base := Vector2.ZERO
 var joy_knob := Vector2.ZERO
 const JOY_R := 80.0
 
-var stat_sel := "power"
+var shop_open := false   # окно «Улучшить» (открывается от бара с золотом)
+var shop_rect := Rect2()
 var banner := ""
 var banner_t := 0.0
 var speed_steps := [1.0, 2.0, 4.0]
@@ -41,10 +42,12 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # мелкие иконки без «лесенки»
-	# превью: -- --help-card (открыть подсказку), --insets=л,п,в,н (вырезы экрана)
+	# превью: -- --help-card (открыть подсказку), --shop (окно улучшения), --insets=л,п,в,н (вырезы экрана)
 	for a in OS.get_cmdline_user_args():
 		if a == "--help-card":
 			help_open = true
+		elif a == "--shop":
+			shop_open = true
 		elif a.begins_with("--insets="):
 			var v := a.substr(9).split(",")
 			fake_ins = {"l": float(v[0]), "r": float(v[1]), "t": float(v[2]), "b": float(v[3])}
@@ -55,14 +58,8 @@ func show_banner(msg: String) -> void:
 	banner_t = 3.0
 
 
-var sel_hero := ""
-
 func _process(delta: float) -> void:
 	size = get_viewport_rect().size
-	# новый герой — по умолчанию выбран его основной стат
-	if game != null and sel_hero != main.hero_key:
-		sel_hero = main.hero_key
-		stat_sel = String(game.C_hero.get("main_stat", "power"))
 	ins_t -= delta
 	if ins_t <= 0.0:
 		ins_t = 1.0
@@ -81,6 +78,9 @@ func _input(event: InputEvent) -> void:
 				press(id)
 				get_viewport().set_input_as_handled()
 				return
+			# тап мимо окна улучшения закрывает его и дальше работает как обычно (стик)
+			if shop_open and not shop_rect.has_point(event.position):
+				shop_open = false
 			if joy_index == -1 and not help_open and event.position.x < size.x * 0.5 and event.position.y > ins.t + 120:
 				joy_index = event.index
 				joy_base = event.position
@@ -102,17 +102,19 @@ func _input(event: InputEvent) -> void:
 			KEY_Q: press("ab0")
 			KEY_E: press("ab1")
 			KEY_SPACE: press("ab2")
-			KEY_F: press("facet")
+			KEY_F: press("shop")
 			KEY_R: press("recall")
-			KEY_1: press("stat_power")
-			KEY_2: press("stat_agility")
-			KEY_3: press("stat_radiance")
+			KEY_1: press("buy_power")
+			KEY_2: press("buy_agility")
+			KEY_3: press("buy_radiance")
 			KEY_P: press("pause")
 			KEY_H: press("help")
 
 
 func hit(p: Vector2):
-	for b in buttons:
+	# с конца: что нарисовано позже, то сверху (окно улучшения над служебными кнопками)
+	for i in range(buttons.size() - 1, -1, -1):
+		var b: Dictionary = buttons[i]
 		if b.has("c"):
 			if p.distance_to(b.c) <= b.r + 8:
 				return b.id
@@ -157,10 +159,11 @@ func press(id: String) -> void:
 		"ab1": game.cast(1)
 		"ab2": game.cast(2)
 		"recall": game.recall()
-		"facet": game.facet(stat_sel)
-		"stat_power": stat_sel = "power"
-		"stat_agility": stat_sel = "agility"
-		"stat_radiance": stat_sel = "radiance"
+		"shop": shop_open = not shop_open
+		"shop_close": shop_open = false
+		"buy_power": game.facet("power")
+		"buy_agility": game.facet("agility")
+		"buy_radiance": game.facet("radiance")
 		"speed":
 			speed_i = (speed_i + 1) % speed_steps.size()
 			if not paused:
@@ -322,9 +325,7 @@ func _draw() -> void:
 	# --- Справа сверху: золото и служебные кнопки ---
 	var top_w := 300.0
 	var gr := Rect2(R - top_w, T, top_w, 46)
-	panel(gr, 12)
-	coin(Vector2(gr.position.x + 26, gr.position.y + 23))
-	text(Vector2(gr.position.x + 48, gr.position.y + 32), "%d" % game.gold, 24, GOLD_HI)
+	draw_gold_bar(gr)
 	var by0 := T + 54
 	var bx0 := R
 	bx0 -= 96
@@ -362,8 +363,11 @@ func _draw() -> void:
 		var locked: int = 0 if rk > 0 else int(game.abil.unlock.get(ab.slot, 1))
 		ability("ab%d" % i, spots[i][0], spots[i][1], ab.name, game.abil.cd_left.get(ab.id, 0.0), game.abil.cooldown(ab), String(ab.get("icon", ab.type)), locked, rk, 4 if ab.slot != "ult" else 2)
 
-	# --- Улучшить: стат, что он даёт, превью и кнопка ---
-	draw_facet(Rect2(R - 420, B - 518, 420, 202), main_stat)
+	# --- Окно «Улучшить» под баром с золотом ---
+	if shop_open and game.state == "play" and not main.picking:
+		draw_shop(Rect2(R - 540, T + 54, 540, 380), main_stat)
+	else:
+		shop_open = false
 
 	# --- Баннер ---
 	if banner_t > 0:
@@ -395,36 +399,7 @@ func _draw() -> void:
 		big_btn("restart", Rect2(S.x / 2 - 120, S.y / 2 + 50, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
 
 
-## Блок «Улучшить»: выбор стата (основной героя выбран сразу), что даёт очко, как изменятся числа, кнопка с ценой.
-func draw_facet(r: Rect2, main_stat: String) -> void:
-	panel(r, 14)
-	var x := r.position.x + 10
-	var y := r.position.y + 10
-	for c in [["power", "Сила"], ["agility", "Ловкость"], ["radiance", "Магия"]]:
-		chip("stat_" + c[0], Rect2(x, y, 128, 50), c[1], stat_sel == c[0], STAT_COL[c[0]], c[0], c[0] == main_stat)
-		x += 136
-	var pv: Array = game.facet_preview(stat_sel)
-	var lines := facet_lines(stat_sel, pv[0], main_stat)
-	text(Vector2(r.position.x + 16, y + 76), lines[0], 15, Color(INK, 0.8))
-	text(Vector2(r.position.x + 16, y + 100), lines[1], 16, Color(0.6, 1.0, 0.62) if pv[0] > 0 else Color(INK, 0.55))
-	var ok: bool = pv[0] > 0
-	var ftxt := "Улучшить  +%d %s" % [pv[0], stat_gen(stat_sel)] if ok else "Улучшить"
-	var cost: int = int(pv[1]) if ok else lens_price(stat_sel)
-	var br := Rect2(r.position.x + 10, r.end.y - 72, r.size.x - 20, 62)
-	buttons.append({"id": "facet", "rect": br})
-	panel(br, 14, GOLD_HI if ok else Color(GOLD, 0.5), Color(0.55, 0.38, 0.12, 0.95) if ok else PANEL, 3)
-	var tc := INK if ok else Color(INK, 0.6)
-	# цена справа: монета и сколько золота уйдёт; надпись ужимается, чтобы не наехать на цену
-	var ct := str(cost)
-	var cw := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-	var fs := 22
-	while fs > 15 and font.get_string_size(ftxt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > br.size.x - cw - 80:
-		fs -= 1
-	text(Vector2(br.position.x + 20, br.position.y + 31 + fs * 0.36), ftxt, fs, tc)
-	text(Vector2(br.end.x - 18 - cw, br.position.y + 39), ct, 22, GOLD_HI if ok else Color(1.0, 0.55, 0.45))
-	coin(Vector2(br.end.x - 36 - cw, br.position.y + 31))
-
-
+## Сколько золота стоит самая дешёвая линза стата.
 func lens_price(st: String) -> int:
 	var price := 0
 	for l in game.C_lens.lenses:
@@ -433,8 +408,108 @@ func lens_price(st: String) -> int:
 	return price
 
 
-static func stat_gen(s: String) -> String:
-	return {"power": "Силы", "agility": "Ловкости", "radiance": "Магии", "all": "ко всем"}[s]
+func can_upgrade() -> bool:
+	for st in ["power", "agility", "radiance"]:
+		if int(game.gold) >= lens_price(st):
+			return true
+	return false
+
+
+## Бар с золотом — кнопка окна улучшения. Хватает на линзу — справа светится «Улучшить».
+func draw_gold_bar(gr: Rect2) -> void:
+	buttons.append({"id": "shop", "rect": gr})
+	var ready := can_upgrade()
+	var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() / 250.0)
+	panel(gr, 12, GOLD_HI if (ready or shop_open) else GOLD, PANEL_HI if shop_open else PANEL, 3 if ready else 2)
+	coin(Vector2(gr.position.x + 26, gr.position.y + 23))
+	text(Vector2(gr.position.x + 48, gr.position.y + 32), "%d" % game.gold, 24, GOLD_HI)
+	var pr := Rect2(gr.end.x - 136, gr.position.y + 7, 128, 32)
+	if ready:
+		draw_style_box(sbox(Color(0.2, 0.42, 0.18, 0.95), Color(0.6, 1.0, 0.55, 0.6 + 0.4 * pulse), 2, 16), pr)
+		icon_tex("upgrade", pr.position + Vector2(18, 16), 22, Color(0.75, 1.0, 0.65))
+		text(pr.position + Vector2(34, 22), "Улучшить", 16, INK)
+		draw_circle(Vector2(pr.end.x - 2, pr.position.y + 2), 5 + 1.5 * pulse, Color(0.6, 1.0, 0.5))
+	else:
+		draw_style_box(sbox(Color(0, 0, 0, 0.25), Color(GOLD, 0.35), 1, 16), pr)
+		icon_tex("upgrade", pr.position + Vector2(18, 16), 22, Color(INK, 0.45))
+		text(pr.position + Vector2(34, 22), "Улучшить", 16, Color(INK, 0.45))
+
+
+## Окно улучшения: три стата строками, у каждого своя кнопка «+N за цену».
+func draw_shop(r: Rect2, main_stat: String) -> void:
+	shop_rect = r
+	buttons.append({"id": "shop_panel", "rect": r})   # тап внутри окна не уходит в стик
+	panel(r, 16, GOLD_HI, Color(0.11, 0.085, 0.15, 0.97), 3)
+	# хвостик к бару с золотом
+	var tx := r.end.x - 72
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 11, r.position.y + 1), Vector2(tx, r.position.y - 10), Vector2(tx + 11, r.position.y + 1)]), GOLD_HI)
+	icon_tex("upgrade", r.position + Vector2(32, 32), 26, GOLD_HI)
+	text(r.position + Vector2(54, 40), "Улучшить героя", 22, GOLD_HI)
+	var cb := Rect2(r.end.x - 52, r.position.y + 10, 42, 42)
+	buttons.append({"id": "shop_close", "rect": cb})
+	draw_circle(cb.get_center(), 17, Color(0, 0, 0, 0.35))
+	draw_line(cb.get_center() + Vector2(-7, -7), cb.get_center() + Vector2(7, 7), INK, 2.5, true)
+	draw_line(cb.get_center() + Vector2(7, -7), cb.get_center() + Vector2(-7, 7), INK, 2.5, true)
+	var y := r.position.y + 62
+	for st in ["power", "agility", "radiance"]:
+		shop_row(Rect2(r.position.x + 12, y, r.size.x - 24, 92), st, st == main_stat)
+		y += 100
+	text_c(Vector2(r.get_center().x, r.end.y - 14), "Тратится всё золото на линзы выбранного стата · Магия вдвое дешевле", 13, Color(INK, 0.55))
+
+
+const STAT_NAME := {"power": "Сила", "agility": "Ловкость", "radiance": "Магия"}
+
+func shop_row(r: Rect2, st: String, is_main: bool) -> void:
+	var col: Color = STAT_COL[st]
+	draw_style_box(sbox(Color(col.darkened(0.78), 0.95) if is_main else Color(1, 1, 1, 0.04), col if is_main else Color(GOLD, 0.25), 2, 12), r)
+	var ic := r.position + Vector2(40, r.size.y / 2)
+	draw_circle(ic, 27, Color(col.darkened(0.55), 0.95))
+	draw_arc(ic, 27, 0, TAU, 40, Color(col, 0.8), 2, true)
+	icon_tex("stat_" + st, ic, 34, col.lightened(0.3))
+	var x0 := r.position.x + 80
+	var name_s: String = STAT_NAME[st]
+	text(Vector2(x0, r.position.y + 28), name_s, 20, col.lightened(0.25))
+	var nw := font.get_string_size(name_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+	var vs := str(int(game.stats[st]))
+	text(Vector2(x0 + nw + 8, r.position.y + 28), vs, 16, Color(INK, 0.6))
+	if is_main:
+		var vw := font.get_string_size(vs, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var tag := Rect2(x0 + nw + vw + 18, r.position.y + 11, 98, 22)
+		draw_style_box(sbox(Color(0.45, 0.33, 0.12, 0.95), GOLD_HI, 1, 11), tag)
+		star(tag.position + Vector2(13, 11), 7, GOLD_HI)
+		text(tag.position + Vector2(25, 16), "основной", 13, GOLD_HI)
+	var pv: Array = game.facet_preview(st)
+	var lines := stat_lines(st, pv[0], is_main)
+	var tw := r.size.x - 80 - 152
+	fit_text(Vector2(x0, r.position.y + 54), lines[0], 14, Color(INK, 0.75), tw)
+	fit_text(Vector2(x0, r.position.y + 77), lines[1], 14, Color(0.62, 1.0, 0.62) if pv[0] > 0 else Color(INK, 0.45), tw)
+	# кнопка покупки
+	var ok: bool = pv[0] > 0
+	var br := Rect2(r.end.x - 142, r.position.y + 12, 130, r.size.y - 24)
+	buttons.append({"id": "buy_" + st, "rect": br})
+	panel(br, 12, GOLD_HI if ok else Color(GOLD, 0.3), Color(0.55, 0.38, 0.12, 0.97) if ok else Color(0, 0, 0, 0.3), 2)
+	var cost: int = int(pv[1]) if ok else lens_price(st)
+	if ok:
+		text_c(Vector2(br.get_center().x, br.position.y + 31), "+%d" % pv[0], 24, INK)
+	else:
+		text_c(Vector2(br.get_center().x, br.position.y + 28), "мало золота", 14, Color(INK, 0.5))
+	var ct := str(cost)
+	var cw := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var cx := br.get_center().x - (cw + 22) / 2
+	coin_small(Vector2(cx + 8, br.end.y - 16))
+	text(Vector2(cx + 22, br.end.y - 10), ct, 16, GOLD_HI if ok else Color(1.0, 0.6, 0.5, 0.8))
+
+
+func coin_small(c: Vector2) -> void:
+	draw_circle(c, 8, Color(0.55, 0.38, 0.1))
+	draw_circle(c, 6.5, Color(1.0, 0.8, 0.3))
+
+
+## Текст, ужатый по ширине.
+func fit_text(p: Vector2, s: String, fs: int, c: Color, w: float) -> void:
+	while fs > 11 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+		fs -= 1
+	text(p, s, fs, c)
 
 
 static func num(v: float, digits := 1) -> String:
@@ -444,40 +519,40 @@ static func num(v: float, digits := 1) -> String:
 	return t.replace(".", ",")
 
 
-## Что даёт очко стата (строка 1) и как изменятся числа после «Улучшить» (строка 2).
-func facet_lines(st: String, gain: int, main_stat: String) -> Array:
+## Строка 1: что даёт очко. Строка 2: как изменятся числа (или сколько не хватает).
+func stat_lines(st: String, gain: int, is_main: bool) -> Array:
 	var h: Dictionary = game.C_hero
 	var desc := ""
 	match st:
 		"power":
-			desc = "За очко: +%s здоровья" % num(float(h.hp_per_power))
+			desc = "+%s здоровья за очко" % num(float(h.hp_per_power))
 		"agility":
-			desc = "За очко: +%s%% темпа атаки, +%s брони" % [num(float(h.attack_speed_per_agility) * 100.0), num(float(h.armor_per_agility), 2)]
+			desc = "+%s%% скорости атаки, +%s брони за очко" % [num(float(h.attack_speed_per_agility) * 100.0), num(float(h.armor_per_agility), 2)]
 		"radiance":
-			desc = "За очко: +%s%% к умениям, быстрее КД" % num(float(h.spell_amp_per_radiance) * 100.0, 2)
-	if st == main_stat:
-		desc += " · основной"
+			desc = "+%s%% к умениям, быстрее перезарядка" % num(float(h.spell_amp_per_radiance) * 100.0, 2)
+	if is_main:
+		desc += ", +%s урона" % num(float(h.damage_per_main), 2)
 	if gain <= 0:
-		var price := lens_price(st)
-		var tail := " · Магия вдвое дешевле" if st == "radiance" else ""
-		return [desc, "Ещё %d золота до первой линзы%s" % [max(price - int(game.gold), 0), tail]]
+		return [desc, "Не хватает %d золота" % max(lens_price(st) - int(game.gold), 0)]
 	var now: Dictionary = game.derived_for(game.stats)
 	var st2: Dictionary = game.stats.duplicate()
 	st2[st] = int(st2[st]) + gain
 	var nx: Dictionary = game.derived_for(st2)
 	var parts := []
-	if st == main_stat:
-		parts.append("Урон %s→%s" % [num(now.damage, 0), num(nx.damage, 0)])
 	match st:
 		"power":
-			parts.append("Здоровье %d→%d" % [int(now.max_hp), int(nx.max_hp)])
+			parts.append("Здоровье %d → %d" % [int(now.max_hp), int(nx.max_hp)])
 		"agility":
-			parts.append("Атак/с %s→%s" % [num(1.0 / now.attack_cd, 2), num(1.0 / nx.attack_cd, 2)])
-			parts.append("Броня %s→%s" % [num(now.armor), num(nx.armor)])
+			parts.append("Атак в сек. %s → %s" % [num(1.0 / now.attack_cd, 2), num(1.0 / nx.attack_cd, 2)])
 		"radiance":
-			parts.append("Умения +%d→%d%%" % [roundi((now.spell_amp - 1.0) * 100.0), roundi((nx.spell_amp - 1.0) * 100.0)])
-			parts.append("КД −%d→%d%%" % [roundi((1.0 - now.cd_mult) * 100.0), roundi((1.0 - nx.cd_mult) * 100.0)])
-	return [desc, "   ".join(parts.slice(0, 3))]
+			parts.append("Умения +%d%% → +%d%%" % [roundi((now.spell_amp - 1.0) * 100.0), roundi((nx.spell_amp - 1.0) * 100.0)])
+	if is_main:
+		parts.append("урон %s → %s" % [num(now.damage, 0), num(nx.damage, 0)])
+	elif st == "agility":
+		parts.append("броня %s → %s" % [num(now.armor), num(nx.armor)])
+	elif st == "radiance":
+		parts.append("перезарядка −%d%% → −%d%%" % [roundi((1.0 - now.cd_mult) * 100.0), roundi((1.0 - nx.cd_mult) * 100.0)])
+	return [desc, ",  ".join(parts)]
 
 
 ## Карточка «Как растёт Смотритель»: что дают статы, какой основной, откуда берутся.
@@ -520,7 +595,7 @@ func draw_help(S: Vector2, main_stat: String) -> void:
 	var notes := [
 		"Основной стат героя (со звездой) ещё и усиливает автоатаку: +%s урона за каждое очко." % num(float(h.damage_per_main), 2),
 		"Статы растут сами с уровнем: +%d Силы, +%d Ловкости, +%d Магии." % [int(pl.power), int(pl.agility), int(pl.radiance)],
-		"«Улучшить» тратит всё золото на линзы выбранного стата. Очко Магии вдвое дешевле.",
+		"Тап по золоту открывает «Улучшить»: всё золото уходит в выбранный стат. Магия вдвое дешевле.",
 	]
 	for i in notes.size():
 		text(Vector2(r.position.x + 32, y + 22 + i * 26), notes[i], 16, Color(INK, 0.9))
@@ -631,19 +706,6 @@ func small_btn(id: String, r: Rect2, label: String, active: bool) -> void:
 	buttons.append({"id": id, "rect": r})
 	panel(r, 10, GOLD if not active else GOLD_HI, PANEL if not active else Color(0.45, 0.33, 0.12, 0.95), 2)
 	text_c(r.get_center() + Vector2(0, 7), label, 17, INK)
-
-
-func chip(id: String, r: Rect2, label: String, active: bool, col: Color, st := "", is_main := false) -> void:
-	buttons.append({"id": id, "rect": r})
-	panel(r, 10, col if active else Color(GOLD, 0.5), Color(col.darkened(0.55), 0.95) if active else PANEL, 3 if active else 2)
-	if st != "" and st != "all":
-		icon_tex("stat_" + st, Vector2(r.get_center().x, r.position.y + 17), 20, col.lightened(0.2) if active else Color(col, 0.7))
-		text_c(Vector2(r.get_center().x, r.end.y - 9), label, 14, INK if active else Color(INK, 0.7))
-	else:
-		text_c(r.get_center() + Vector2(0, 6), label, 16, INK if active else Color(INK, 0.7))
-	if is_main:
-		draw_circle(r.position + Vector2(r.size.x - 2, 2), 10, Color(0.12, 0.09, 0.15))
-		star(r.position + Vector2(r.size.x - 2, 2), 8, GOLD_HI)
 
 
 func big_btn(id: String, r: Rect2, label: String, active: bool) -> void:

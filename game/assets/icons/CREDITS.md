@@ -33,5 +33,6 @@
 | `stat_power.svg` | muscle-up | Lorc |
 | `stat_agility.svg` | sprint | Lorc |
 | `stat_radiance.svg` | crystal-shine | Lorc |
+| `upgrade.svg` | upgrade | Delapouite |
 | `fullscreen.svg` | expand | Delapouite |
 Иконка веб-приложения (`web/icon-*.png`) собрана из `lighthouse` (Delapouite, CC BY 3.0).
