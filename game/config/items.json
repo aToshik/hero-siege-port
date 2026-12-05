@@ -1,0 +1,42 @@
+{
+  "_comment": "Предметы Смотрителей. Структура как в оригинале (6 слотов, базовые вещи, сборки по рецептам, топ-вещи за вторую валюту), числа под наш доход: бот зарабатывает ~16 тыс. золота за забег (в карте цены 3 тыс.–800 тыс. при доходе в сотни тысяч). Стат в вещах дешевле линз (~17 золота за очко против 20), но слотов 6, поэтому к концу забега золото снова уходит в «Улучшить». price — своя цена вещи (у сборки это цена рецепта), parts — из чего собирается: при покупке недостающие части докупаются, имеющиеся тратятся. amber — Янтарь. Продажа: половина золота, янтарь не возвращается.",
+  "_comment_effects": "Эффекты: power/agility/radiance — статы; damage — урон атаки; armor; attack_speed — +доля темпа атаки (поверх потолка от Ловкости); hp; regen — здоровья в с; spell — +доля силы умений; cdr — доля сокращения перезарядки (умножается после Магии); lifesteal — доля урона атаки в здоровье; crit_chance/crit_mult — крит атак; light_regen — свет Маяку в с, пока герой жив; aura_armor/aura_regen — всем героям (берётся лучшая аура).",
+  "slots": 6,
+  "sell_share": 0.5,
+  "amber": {
+    "herald": 3,
+    "wave_chance": 0.25,
+    "wave": 1
+  },
+  "tiers": [
+    {"id": "base", "name": "Основа"},
+    {"id": "craft", "name": "Сборки"},
+    {"id": "master", "name": "Мастерские"},
+    {"id": "relic", "name": "Реликвии"}
+  ],
+  "items": {
+    "belt":    {"tier": "base", "name": "Плетёный пояс", "icon": "it_belt", "price": 200, "fx": {"power": 12}},
+    "boots":   {"tier": "base", "name": "Сапоги морехода", "icon": "it_boots", "price": 200, "fx": {"agility": 12}},
+    "lamp":    {"tier": "base", "name": "Медная лампадка", "icon": "it_lamp", "price": 200, "fx": {"radiance": 20}},
+    "cutlass": {"tier": "base", "name": "Абордажный тесак", "icon": "it_cutlass", "price": 300, "fx": {"damage": 12}},
+    "vest":    {"tier": "base", "name": "Кожаный жилет", "icon": "it_vest", "price": 300, "fx": {"armor": 3}},
+    "gloves":  {"tier": "base", "name": "Перчатки такелажника", "icon": "it_gloves", "price": 350, "fx": {"attack_speed": 0.12}},
+    "ring":    {"tier": "base", "name": "Кольцо прилива", "icon": "it_ring", "price": 250, "fx": {"regen": 3}},
+
+    "cuirass":       {"tier": "craft", "name": "Кираса смотрителя", "icon": "it_cuirass", "price": 400, "parts": ["vest", "belt"], "fx": {"power": 25, "armor": 6}},
+    "harpoon_blade": {"tier": "craft", "name": "Клинок-гарпун", "icon": "it_harpoon_blade", "price": 450, "parts": ["cutlass", "gloves"], "fx": {"damage": 30, "attack_speed": 0.25}},
+    "storm_staff":   {"tier": "craft", "name": "Посох шторма", "icon": "it_storm_staff", "price": 500, "parts": ["lamp", "lamp"], "fx": {"radiance": 60, "spell": 0.15}},
+    "sail_cloak":    {"tier": "craft", "name": "Парусиновый плащ", "icon": "it_sail_cloak", "price": 400, "parts": ["boots", "ring"], "fx": {"agility": 25, "regen": 5, "armor": 2}},
+    "charm":         {"tier": "craft", "name": "Тройной оберег", "icon": "it_charm", "price": 600, "parts": ["belt", "boots", "lamp"], "fx": {"power": 30, "agility": 30, "radiance": 30}},
+
+    "breakwater":  {"tier": "master", "name": "Молот волнореза", "icon": "it_breakwater", "price": 1200, "parts": ["harpoon_blade", "cutlass"], "fx": {"damage": 70, "attack_speed": 0.35}},
+    "lh_armor":    {"tier": "master", "name": "Латы Маяка", "icon": "it_lh_armor", "price": 1500, "parts": ["cuirass", "sail_cloak"], "fx": {"power": 50, "agility": 40, "armor": 10, "regen": 8}},
+    "dawn_censer": {"tier": "master", "name": "Кадило зари", "icon": "it_dawn_censer", "price": 1500, "parts": ["storm_staff", "charm"], "fx": {"radiance": 100, "power": 30, "agility": 30, "cdr": 0.15}},
+    "gaff":        {"tier": "master", "name": "Кровавый багор", "icon": "it_gaff", "price": 1000, "parts": ["harpoon_blade", "ring"], "fx": {"damage": 40, "lifesteal": 0.2}},
+
+    "lh_heart":    {"tier": "relic", "name": "Сердце Маяка", "icon": "it_lh_heart", "price": 3000, "amber": 15, "fx": {"light_regen": 3, "hp": 200}},
+    "mist_eye":    {"tier": "relic", "name": "Око Мглы", "icon": "it_mist_eye", "price": 3500, "amber": 20, "fx": {"spell": 0.3, "cdr": 0.2}},
+    "herald_fang": {"tier": "relic", "name": "Клык Вестника", "icon": "it_herald_fang", "price": 3500, "amber": 20, "fx": {"crit_chance": 0.25, "crit_mult": 2.5, "damage": 60}},
+    "gather_bell": {"tier": "relic", "name": "Колокол сбора", "icon": "it_gather_bell", "price": 3000, "amber": 15, "fx": {"aura_armor": 8, "aura_regen": 6}}
+  }
+}

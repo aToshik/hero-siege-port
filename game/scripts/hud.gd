@@ -11,8 +11,19 @@ var joy_base := Vector2.ZERO
 var joy_knob := Vector2.ZERO
 const JOY_R := 80.0
 
+var auto_attack := false   # режим авто-атаки своего героя (долгое нажатие на кнопку атаки)
+var attack_index := -1     # палец на кнопке атаки
+var attack_t := 0.0
+var attack_t0 := 0
+var attack_toggled := false
+var bound_game = null
+const HOLD_AUTO := 0.6     # столько секунд держать, чтобы переключить авто-атаку
+
 var shop_open := false   # окно «Улучшить» (открывается от бара с золотом)
 var shop_rect := Rect2()
+var shop_tab := "stats"  # stats / items
+var item_sel := ""       # выбранная вещь в лавке
+var slot_sel := -1       # выбранный слот героя (продажа)
 var banner := ""
 var banner_t := 0.0
 var speed_steps := [1.0, 2.0, 4.0]
@@ -51,6 +62,12 @@ func _ready() -> void:
 			shop_open = true
 		elif a == "--game-menu":
 			menu_open = true
+		elif a.begins_with("--shop="):
+			shop_open = true
+			shop_tab = "items"
+			item_sel = a.substr(7)
+		elif a == "--auto-attack":
+			auto_attack = true
 		elif a.begins_with("--insets="):
 			var v := a.substr(9).split(",")
 			fake_ins = {"l": float(v[0]), "r": float(v[1]), "t": float(v[2]), "b": float(v[3])}
@@ -63,6 +80,15 @@ func show_banner(msg: String) -> void:
 
 func _process(delta: float) -> void:
 	size = get_viewport_rect().size
+	if attack_index >= 0:
+		attack_t = (Time.get_ticks_msec() - attack_t0) / 1000.0   # реальное время, без учёта x2/x4
+		if not attack_toggled and attack_t >= HOLD_AUTO:
+			attack_toggled = true
+			toggle_auto_attack()
+	if game != null and bound_game != game:
+		# новый забег: режим атаки из прошлого выбора игрока
+		bound_game = game
+		game.set_auto_attack(auto_attack)
 	ins_t -= delta
 	if ins_t <= 0.0:
 		ins_t = 1.0
@@ -78,6 +104,15 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var id = hit(event.position)
+			if id == "attack" and attack_index == -1 and game != null and game.state == "play" and not main.picking and not help_open:
+				# атака: держим, пока палец на кнопке; долгое нажатие переключает авто-атаку
+				attack_index = event.index
+				attack_t = 0.0
+				attack_t0 = Time.get_ticks_msec()
+				attack_toggled = false
+				game.set_attack(true)
+				get_viewport().set_input_as_handled()
+				return
 			if id != null:
 				press(id)
 				get_viewport().set_input_as_handled()
@@ -94,6 +129,9 @@ func _input(event: InputEvent) -> void:
 				joy_base = event.position
 				joy_knob = event.position
 				joy_vector = Vector2.ZERO
+		elif event.index == attack_index:
+			release_attack()
+			get_viewport().set_input_as_handled()
 		elif event.index == joy_index:
 			joy_index = -1
 			joy_vector = Vector2.ZERO
@@ -116,6 +154,7 @@ func _input(event: InputEvent) -> void:
 			KEY_2: press("buy_agility")
 			KEY_3: press("buy_radiance")
 			KEY_P: press("menu")
+			KEY_T: toggle_auto_attack()
 			KEY_ESCAPE: press("menu")
 			KEY_H: press("help")
 
@@ -166,6 +205,16 @@ func press(id: String) -> void:
 		return
 	if help_open:
 		return
+	if id.begins_with("it_"):
+		item_sel = id.substr(3)
+		slot_sel = -1
+		return
+	if id.begins_with("slot_"):
+		slot_sel = int(id.substr(5))
+		item_sel = ""
+		shop_open = true
+		shop_tab = "items"
+		return
 	match id:
 		"ab0": tap_ability(0)
 		"ab1": tap_ability(1)
@@ -187,6 +236,20 @@ func press(id: String) -> void:
 			menu_open = false
 			apply_time()
 		"shop_close": shop_open = false
+		"tab_stats": shop_tab = "stats"
+		"tab_items": shop_tab = "items"
+		"inv":
+			shop_open = true
+			shop_tab = "items"
+			menu_open = false
+			apply_time()
+		"item_buy":
+			if item_sel != "":
+				game.buy_item(item_sel)
+		"item_sell":
+			if slot_sel >= 0:
+				game.sell_item(slot_sel)
+				slot_sel = -1
 		"buy_power": game.facet("power")
 		"buy_agility": game.facet("agility")
 		"buy_radiance": game.facet("radiance")
@@ -218,6 +281,19 @@ func press(id: String) -> void:
 				main.session.leave()
 			else:
 				main.start()
+
+
+func release_attack() -> void:
+	attack_index = -1
+	if game != null:
+		game.set_attack(false)
+
+
+func toggle_auto_attack() -> void:
+	auto_attack = not auto_attack
+	if game != null:
+		game.set_auto_attack(auto_attack)
+	show_banner("Авто-атака включена" if auto_attack else "Авто-атака выключена: держите кнопку атаки")
 
 
 ## Время в одиночной игре: стоит, пока открыто меню или подсказка. В коопе время общее и не трогается.
@@ -365,21 +441,27 @@ func _draw() -> void:
 	var main_stat := String(game.C_hero.get("main_stat", "power"))
 	var sx := x0
 	for st in ["power", "agility", "radiance"]:
-		sx += stat_pill(Vector2(sx, T + 74), st, int(game.stats[st]), st == main_stat) + 6
+		sx += stat_pill(Vector2(sx, T + 74), st, int(game.eff_stats()[st]), st == main_stat) + 6
 	# значок «?» — подсказка, что сюда можно нажать
 	var qc := Vector2(hp_r.end.x - 4, T + 4)
 	draw_circle(qc, 13, Color(0.12, 0.09, 0.15))
 	draw_arc(qc, 13, 0, TAU, 32, GOLD_HI, 2, true)
 	text_c(qc + Vector2(0, 6), "?", 17, GOLD_HI)
 
-	# --- «К Маяку» сразу справа от панели героя ---
-	var rc := Vector2(hp_r.end.x + 54, T + 44)
-	ability("recall", rc, 40, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
+	# --- Вещи героя под панелью (тап — лавка) ---
+	var nsl := int(game.C_items.slots)
+	for i in nsl:
+		var sr := Rect2(L + i * 44, T + 108, 40, 40)
+		buttons.append({"id": "inv", "rect": sr})
+		item_tile(sr, game.items[i] if i < game.items.size() else "", false)
+	if game.amber > 0:
+		icon_tex("amber", Vector2(L + nsl * 44 + 14, T + 128), 24, Color(1.0, 0.65, 0.2))
+		text(Vector2(L + nsl * 44 + 28, T + 135), str(game.amber), 18, Color(1.0, 0.75, 0.35))
 
-	# --- Центр: Свет Маяка (на узком экране сдвигается вправо от «К Маяку») ---
+	# --- Центр: Свет Маяка ---
 	var ratio: float = clamp(game.light / game.light_max, 0, 1)
 	var lw := 380.0
-	var lr := Rect2(max(S.x / 2 - lw / 2, rc.x + 56), T, lw, 70)
+	var lr := Rect2(max(S.x / 2 - lw / 2, hp_r.end.x + 16), T, lw, 70)
 	panel(lr, 14, MIST if game.storm else GOLD)
 	lighthouse_icon(Vector2(lr.position.x + 30, T + 34), ratio)
 	gem_bar(Rect2(lr.position.x + 56, T + 12, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
@@ -418,11 +500,14 @@ func _draw() -> void:
 		draw_arc(hb, JOY_R, 0, TAU, 48, Color(GOLD, 0.25), 2, true)
 		draw_circle(hb, 30, Color(GOLD, 0.12))
 
-	# --- Умения: ульта большая в углу, два активных вокруг неё, пассивка маленькая над ультой ---
+	# --- Раскладка как в мобильных MOBA: большая кнопка атаки в углу, умения дугой вокруг неё,
+	# маленькая пассивка снаружи дуги, ряд действий («К Маяку») внизу левее дуги.
 	# Очки навыков: на умении, которое можно изучить или поднять, горит «+» (тап по нему тратит очко).
+	var C := Vector2(R - 70, B - 76)
+	draw_attack(C, 68.0)
 	var ab_l = game.abil
 	var acts: Array = ab_l.active_list()
-	var spots := [[Vector2(R - 272, B - 64), 54.0], [Vector2(R - 216, B - 236), 54.0], [Vector2(R - 80, B - 92), 72.0]]
+	var spots := [[C + arc_pt(200, 182), 52.0], [C + arc_pt(200, 134), 52.0], [C + arc_pt(205, 88), 56.0]]
 	for i in min(acts.size(), 3):
 		var ab: Dictionary = acts[i]
 		var li: int = ab_l.list.find(ab)
@@ -436,12 +521,14 @@ func _draw() -> void:
 			continue
 		var prk: int = ab_l.rank(pa)
 		var pcan: bool = ab_l.can_learn(pa)
-		ability("passive", Vector2(R - 80, B - 236), 36.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
+		ability("passive", C + arc_pt(262, 160), 32.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
+	# ряд действий
+	ability("recall", Vector2(spots[0][0].x - 128, B - 46), 36, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
 	for lb in learn_badges:
 		learn_badge(lb[0], lb[1], lb[2])
 	learn_badges.clear()
 	if ab_l.points > 0 and ab_l.any_learnable():
-		text_c(Vector2(R - 190, B - 330), "Очки навыков: %d" % ab_l.points, 18, GOLD_HI)
+		text_c(C + Vector2(-150, -300), "Очки навыков: %d" % ab_l.points, 18, GOLD_HI)
 
 	# --- Меню под кнопкой ---
 	if menu_open and game.state == "play" and not main.picking:
@@ -451,7 +538,10 @@ func _draw() -> void:
 
 	# --- Окно «Улучшить» под баром с золотом ---
 	if shop_open and game.state == "play" and not main.picking:
-		draw_shop(Rect2(R - 540, T + 54, 540, 380), main_stat)
+		if shop_tab == "items":
+			draw_shop(Rect2(R - 660, T + 54, 660, min(612.0, B - T - 54)), main_stat)
+		else:
+			draw_shop(Rect2(R - 540, T + 54, 540, 380), main_stat)
 	else:
 		shop_open = false
 
@@ -575,18 +665,182 @@ func draw_shop(r: Rect2, main_stat: String) -> void:
 	# хвостик к бару с золотом
 	var tx := r.end.x - 72
 	draw_colored_polygon(PackedVector2Array([Vector2(tx - 11, r.position.y + 1), Vector2(tx, r.position.y - 10), Vector2(tx + 11, r.position.y + 1)]), GOLD_HI)
-	icon_tex("upgrade", r.position + Vector2(32, 32), 26, GOLD_HI)
-	text(r.position + Vector2(54, 40), "Улучшить героя", 22, GOLD_HI)
+	# вкладки: Статы (линзы) и Предметы (лавка)
+	var tabs := [["tab_stats", "stats", "Статы", "upgrade"], ["tab_items", "items", "Предметы", "it_cutlass"]]
+	for ti in tabs.size():
+		var tr := Rect2(r.position.x + 14 + ti * 168, r.position.y + 12, 160, 42)
+		var on: bool = shop_tab == tabs[ti][1]
+		buttons.append({"id": tabs[ti][0], "rect": tr})
+		draw_style_box(sbox(Color(0.5, 0.36, 0.13, 0.95) if on else Color(0, 0, 0, 0.3), GOLD_HI if on else Color(GOLD, 0.35), 2, 12), tr)
+		icon_tex(tabs[ti][3], tr.position + Vector2(24, 21), 24, GOLD_HI if on else Color(INK, 0.55))
+		text(tr.position + Vector2(44, 28), tabs[ti][2], 19, INK if on else Color(INK, 0.6))
 	var cb := Rect2(r.end.x - 52, r.position.y + 10, 42, 42)
 	buttons.append({"id": "shop_close", "rect": cb})
 	draw_circle(cb.get_center(), 17, Color(0, 0, 0, 0.35))
 	draw_line(cb.get_center() + Vector2(-7, -7), cb.get_center() + Vector2(7, 7), INK, 2.5, true)
 	draw_line(cb.get_center() + Vector2(7, -7), cb.get_center() + Vector2(-7, 7), INK, 2.5, true)
+	if shop_tab == "items":
+		draw_items(r)
+		return
 	var y := r.position.y + 62
 	for st in ["power", "agility", "radiance"]:
 		shop_row(Rect2(r.position.x + 12, y, r.size.x - 24, 92), st, st == main_stat)
 		y += 100
 	text_c(Vector2(r.get_center().x, r.end.y - 14), "Тратится всё золото на линзы выбранного стата · Магия вдвое дешевле", 13, Color(INK, 0.55))
+
+
+## Вкладка «Предметы»: свои 6 слотов и янтарь, витрина по ступеням, карточка выбранной вещи.
+func draw_items(r: Rect2) -> void:
+	var CI: Dictionary = game.C_items
+	var x0 := r.position.x + 16
+	var y := r.position.y + 66
+	# свои слоты
+	text(Vector2(x0, y + 18), "Ваши вещи", 15, Color(INK, 0.7))
+	var nslots := int(CI.slots)
+	for i in nslots:
+		var sr := Rect2(x0 + 96 + i * 58, y, 50, 50)
+		var has: bool = i < game.items.size()
+		if has:
+			buttons.append({"id": "slot_%d" % i, "rect": sr})
+		item_tile(sr, game.items[i] if has else "", slot_sel == i)
+	amber_badge(Vector2(r.end.x - 120, y + 25), game.amber)
+	y += 64
+	# витрина
+	for tier in CI.tiers:
+		text(Vector2(x0, y + 32), String(tier.name), 15, Color(INK, 0.7))
+		var xi := x0 + 96
+		for id in CI.items.keys():
+			var it: Dictionary = CI.items[id]
+			if it.tier != tier.id:
+				continue
+			var tr := Rect2(xi, y, 58, 58)
+			buttons.append({"id": "it_" + id, "rect": tr})
+			var okb: bool = game.item_block(id) == ""
+			item_tile(tr, id, item_sel == id, okb)
+			var tp: Dictionary = game.item_plan(id)
+			text_c(Vector2(tr.get_center().x, tr.end.y + 14), str(int(tp.gold)), 13, GOLD_HI if okb else Color(INK, 0.45))
+			xi += 66
+		y += 80
+	# карточка выбранного
+	var cr := Rect2(r.position.x + 12, y + 2, r.size.x - 24, r.end.y - y - 14)
+	draw_style_box(sbox(Color(1, 1, 1, 0.05), Color(GOLD, 0.3), 1, 12), cr)
+	if slot_sel >= 0 and slot_sel < game.items.size():
+		var sid: String = game.items[slot_sel]
+		item_card(cr, sid)
+		var refund := int(game.item_full_price(sid) * float(CI.get("sell_share", 0.5)))
+		var sb := Rect2(cr.end.x - 172, cr.position.y + 14, 160, cr.size.y - 28)
+		buttons.append({"id": "item_sell", "rect": sb})
+		panel(sb, 12, Color(1.0, 0.6, 0.5), Color(0.4, 0.15, 0.12, 0.95), 2)
+		text_c(Vector2(sb.get_center().x, sb.position.y + 30), "Продать", 20, INK)
+		price_line(Vector2(sb.get_center().x, sb.position.y + 62), refund, 0, true)
+		return
+	if item_sel == "" or not CI.items.has(item_sel):
+		text_c(cr.get_center() + Vector2(0, 6), "Тап по вещи: что даёт и из чего собирается", 16, Color(INK, 0.55))
+		return
+	item_card(cr, item_sel)
+	var pl: Dictionary = game.item_plan(item_sel)
+	var why: String = game.item_block(item_sel)
+	var ok := why == ""
+	var bb := Rect2(cr.end.x - 172, cr.position.y + 14, 160, cr.size.y - 28)
+	buttons.append({"id": "item_buy", "rect": bb})
+	panel(bb, 12, GOLD_HI if ok else Color(GOLD, 0.3), Color(0.55, 0.38, 0.12, 0.97) if ok else Color(0, 0, 0, 0.3), 2)
+	var label := "Купить"
+	if pl.use.size() > 0:
+		label = "Собрать"
+	text_c(Vector2(bb.get_center().x, bb.position.y + 30), label, 20, INK if ok else Color(INK, 0.5))
+	price_line(Vector2(bb.get_center().x, bb.position.y + 62), int(pl.gold), int(pl.amber), ok)
+	if not ok:
+		fit_text(Vector2(bb.position.x + 10, bb.end.y - 12), why, 13, Color(1.0, 0.6, 0.5, 0.9), bb.size.x - 20)
+
+
+## Плитка вещи: иконка в рамке, цена снизу (для витрины).
+func item_tile(tr: Rect2, id: String, sel: bool, affordable := true) -> void:
+	var col := Color(GOLD, 0.35)
+	if id != "":
+		var tier: String = game.C_items.items[id].tier
+		col = {"base": Color(0.75, 0.72, 0.65), "craft": Color(0.5, 0.85, 1.0), "master": Color(0.8, 0.55, 1.0), "relic": Color(1.0, 0.65, 0.2)}.get(tier, GOLD)
+	draw_style_box(sbox(Color(0.07, 0.05, 0.1, 0.95), GOLD_HI if sel else Color(col, 0.7), 3 if sel else 2, 10), tr)
+	if id == "":
+		return
+	icon_tex(String(game.C_items.items[id].icon), tr.get_center(), tr.size.x * 0.72, col.lightened(0.2) if affordable else Color(col, 0.45))
+
+
+func amber_badge(c: Vector2, n: int) -> void:
+	icon_tex("amber", c, 30, Color(1.0, 0.65, 0.2))
+	text(c + Vector2(20, 8), "%d" % n, 20, Color(1.0, 0.75, 0.35))
+	text(c + Vector2(20 + font.get_string_size("%d" % n, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 6, 7), "янтарь", 13, Color(INK, 0.55))
+
+
+## Цена: монета и число, при надобности янтарь (по центру от c).
+func price_line(c: Vector2, g: int, a: int, ok: bool) -> void:
+	var gt := str(g)
+	var gw := font.get_string_size(gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var at := str(a)
+	var aw := font.get_string_size(at, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 24 if a > 0 else 0.0
+	var x := c.x - (gw + 22 + aw) / 2
+	coin_small(Vector2(x + 8, c.y - 6))
+	text(Vector2(x + 22, c.y), gt, 16, GOLD_HI if ok else Color(1.0, 0.6, 0.5, 0.8))
+	if a > 0:
+		icon_tex("amber", Vector2(x + 22 + gw + 14, c.y - 6), 18, Color(1.0, 0.65, 0.2))
+		text(Vector2(x + 22 + gw + 24, c.y), at, 16, Color(1.0, 0.75, 0.35))
+
+
+## Карточка вещи: имя, эффекты, части (с галочкой, если уже есть).
+func item_card(cr: Rect2, id: String) -> void:
+	var it: Dictionary = game.C_items.items[id]
+	var ic := cr.position + Vector2(44, 46)
+	item_tile(Rect2(ic - Vector2(32, 32), Vector2(64, 64)), id, false)
+	var x := cr.position.x + 90
+	var tw := cr.size.x - 90 - 184
+	text(Vector2(x, cr.position.y + 30), String(it.name), 20, GOLD_HI)
+	fit_text(Vector2(x, cr.position.y + 56), fx_text(it.get("fx", {})), 15, Color(0.62, 1.0, 0.62), tw)
+	var parts: Array = it.get("parts", [])
+	if parts.size() > 0:
+		# части: зелёные — уже есть, серые — докупятся
+		var pool: Array = game.items.duplicate()
+		var px := x
+		var py := cr.position.y + 84
+		text(Vector2(px, py), "Из:", 14, Color(INK, 0.6))
+		px += 30
+		var names: Array = []
+		for p in parts:
+			var have: bool = pool.has(p)
+			if have:
+				pool.erase(p)
+			names.append([String(game.C_items.items[p].name), Color(0.62, 1.0, 0.62) if have else Color(INK, 0.75)])
+		names.append(["+ рецепт %d" % int(it.price), Color(GOLD_HI, 0.8)])
+		for nmc in names:
+			var nw := font.get_string_size(nmc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			if px + nw > x + tw and px > x + 30:
+				px = x + 30
+				py += 22
+			text(Vector2(px, py), nmc[0], 14, nmc[1])
+			px += nw + 14
+	elif int(it.get("amber", 0)) > 0:
+		fit_text(Vector2(x, cr.position.y + 82), "Реликвия: нужен янтарь (Вестники, большие волны)", 14, Color(1.0, 0.75, 0.35), tw)
+
+
+const FX_NAME := {
+	"power": "+%s Силы", "agility": "+%s Ловкости", "radiance": "+%s Магии", "damage": "+%s урона",
+	"armor": "+%s брони", "hp": "+%s здоровья", "regen": "+%s реген.", "light_regen": "Маяку +%s света/с",
+	"aura_armor": "аура: всем +%s брони", "aura_regen": "аура: всем +%s реген.",
+}
+
+func fx_text(fx: Dictionary) -> String:
+	var parts := []
+	for k in fx.keys():
+		var v: float = float(fx[k])
+		if FX_NAME.has(k):
+			parts.append(FX_NAME[k] % num(v))
+		else:
+			match k:
+				"attack_speed": parts.append("+%d%% темпа атаки" % roundi(v * 100))
+				"spell": parts.append("+%d%% к умениям" % roundi(v * 100))
+				"cdr": parts.append("перезарядка −%d%%" % roundi(v * 100))
+				"lifesteal": parts.append("вампиризм %d%%" % roundi(v * 100))
+				"crit_chance": parts.append("крит %d%%" % roundi(v * 100))
+				"crit_mult": parts.append("×%s" % num(v))
+	return ", ".join(parts)
 
 
 const STAT_NAME := {"power": "Сила", "agility": "Ловкость", "radiance": "Магия"}
@@ -602,7 +856,7 @@ func shop_row(r: Rect2, st: String, is_main: bool) -> void:
 	var name_s: String = STAT_NAME[st]
 	text(Vector2(x0, r.position.y + 28), name_s, 20, col.lightened(0.25))
 	var nw := font.get_string_size(name_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
-	var vs := str(int(game.stats[st]))
+	var vs := str(int(game.eff_stats()[st]))
 	text(Vector2(x0 + nw + 8, r.position.y + 28), vs, 16, Color(INK, 0.6))
 	if is_main:
 		var vw := font.get_string_size(vs, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
@@ -666,8 +920,8 @@ func stat_lines(st: String, gain: int, is_main: bool) -> Array:
 		desc += ", +%s урона" % num(float(h.damage_per_main), 2)
 	if gain <= 0:
 		return [desc, "Не хватает %d золота" % max(lens_price(st) - int(game.gold), 0)]
-	var now: Dictionary = game.derived_for(game.stats)
-	var st2: Dictionary = game.stats.duplicate()
+	var now: Dictionary = game.derived_for(game.eff_stats())
+	var st2: Dictionary = game.eff_stats()
 	st2[st] = int(st2[st]) + gain
 	var nx: Dictionary = game.derived_for(st2)
 	var parts := []
@@ -698,7 +952,7 @@ func draw_help(S: Vector2, main_stat: String) -> void:
 	var r := Rect2(S.x / 2 - w / 2, S.y / 2 - hh / 2, w, hh)
 	panel(r, 18, GOLD, PANEL_HI, 3)
 	text_c(Vector2(S.x / 2, r.position.y + 44), "Как растёт %s" % String(h.get("name", "Смотритель")), 28, GOLD_HI)
-	var dd: Dictionary = game.derived_for(game.stats)
+	var dd: Dictionary = game.derived_for(game.eff_stats())
 	var rows := [
 		["power", "Сила", "Живучесть: +%s здоровья за очко." % num(float(h.hp_per_power)), "Сейчас: %d здоровья" % int(dd.max_hp)],
 		["agility", "Ловкость", "Темп атаки +%s%% и броня +%s за очко." % [num(float(h.attack_speed_per_agility) * 100.0), num(float(h.armor_per_agility), 2)], "Сейчас: %s атак/с, броня %s" % [num(1.0 / dd.attack_cd, 2), num(dd.armor)]],
@@ -888,6 +1142,35 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 	if ready:
 		draw_arc(c, r + 6, 0, TAU, 64, Color(GOLD_HI, 0.25), 3, true)
 	text_c(c + Vector2(0, r + 19), label, 15, INK)
+
+
+## Точка на дуге вокруг кнопки атаки: угол в градусах от «влево» (0) по часовой вверх (90 — прямо вверх).
+static func arc_pt(rad: float, deg: float) -> Vector2:
+	var a := deg_to_rad(deg)
+	return Vector2(cos(a), -sin(a)) * rad
+
+
+## Кнопка атаки: тап/удержание — бить, держать 0,6 с — авто-атака вкл/выкл.
+func draw_attack(c: Vector2, r: float) -> void:
+	buttons.append({"id": "attack", "c": c, "r": r})
+	var held := attack_index >= 0
+	draw_circle(c + Vector2(0, 5), r + 6, Color(0, 0, 0, 0.4))
+	draw_circle(c, r + 6, Color(0.12, 0.09, 0.15))
+	draw_circle(c, r, Color(0.36, 0.2, 0.16) if held else Color(0.27, 0.17, 0.2))
+	icon_tex("attack", c, r * 1.1, Color(1.0, 0.92, 0.7) if held else Color(1.0, 0.86, 0.6))
+	draw_arc(c, r, 0, TAU, 64, GOLD_HI, 4, true)
+	if auto_attack:
+		# авто: вращающаяся дуга и подпись
+		var t := Time.get_ticks_msec() / 600.0
+		draw_arc(c, r + 9, t, t + PI * 0.7, 24, Color(0.6, 1.0, 0.55, 0.9), 4, true)
+		draw_arc(c, r + 9, t + PI, t + PI * 1.7, 24, Color(0.6, 1.0, 0.55, 0.9), 4, true)
+		var tag := Rect2(c + Vector2(-34, -r - 30), Vector2(68, 24))
+		draw_style_box(sbox(Color(0.2, 0.42, 0.18, 0.95), Color(0.6, 1.0, 0.55), 1, 12), tag)
+		text_c(tag.get_center() + Vector2(0, 6), "АВТО", 15, INK)
+	if held and not attack_toggled:
+		# прогресс удержания до переключения
+		var f: float = clamp(attack_t / HOLD_AUTO, 0.0, 1.0)
+		draw_arc(c, r + 9, -PI / 2, -PI / 2 + TAU * f, 48, Color(GOLD_HI, 0.9), 5, true)
 
 
 var learn_badges := []  # [id, центр, радиус] — «+» рисуем поверх всех кнопок умений

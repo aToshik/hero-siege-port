@@ -11,9 +11,17 @@ var last_log := -1
 var quiet := false
 var casts := [0, 0, 0]
 var first_wave_clear := {}
+var no_items := false
+## Сборки бота по основному стату: вещи по порядку (сборка докупает недостающие части).
+const BUILDS := {
+	"power": ["vest", "cuirass", "gloves", "harpoon_blade", "ring", "gaff", "sail_cloak", "lh_armor", "gather_bell", "lh_heart"],
+	"agility": ["gloves", "cutlass", "harpoon_blade", "boots", "sail_cloak", "breakwater", "herald_fang", "cuirass", "lh_heart"],
+	"radiance": ["lamp", "storm_staff", "belt", "charm", "dawn_censer", "vest", "cuirass", "mist_eye", "lh_heart"],
+}
 
 func _initialize():
 	quiet = "--quiet" in OS.get_cmdline_user_args()
+	no_items = "--no-items" in OS.get_cmdline_user_args()
 	# --tune=файл.ключ.ключ=число — правка конфига на один прогон (можно несколько)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--tune="):
@@ -44,6 +52,9 @@ func _process(delta):
 	if g == null or g.hud == null:
 		return false
 	g.auto_learn = true
+	g.hud.auto_attack = true   # бот не жмёт кнопку атаки: бьёт сам
+	for hh in g.heroes:
+		hh.auto_attack = true
 	for h in g.heroes:
 		g.use_hero(h)
 		h.abil.auto_learn()
@@ -56,19 +67,52 @@ func _process(delta):
 			g.use_hero(h)
 			var main_stat: String = g.C_hero.main_stat
 			var second := "power" if main_stat != "power" else "agility"
+			if not no_items and bot_shop(main_stat):
+				continue  # копит на следующую вещь
 			g.facet(main_stat if (m / 30) % 3 != 2 else second)
 		g.use_hero(g.local_hero())
 		if not quiet:
-			print("%s tier=%d wave=%d lvl=%d gold=%d stats=%s light=%d enemies=%d kills=%d deaths=%d hp=%d/%d dmg=%.1f amp=%.2f nest=%d" % [g.fmt_time(g.time), g.tier, g.wave_n, g.level, g.gold, g.stats, g.light, g.enemies.size(), g.kills, g.deaths, g.hero_hp, g.d.max_hp, g.d.damage, g.d.spell_amp, g.nest.hp])
+			print("%s tier=%d wave=%d lvl=%d earned=%d gold=%d stats=%s light=%d enemies=%d kills=%d deaths=%d hp=%d/%d dmg=%.1f amp=%.2f nest=%d" % [g.fmt_time(g.time), g.tier, g.wave_n, g.level, g.H.earned, g.gold, g.stats, g.light, g.enemies.size(), g.kills, g.deaths, g.hero_hp, g.d.max_hp, g.d.damage, g.d.spell_amp, g.nest.hp])
 	if g.state != "play" or frames > 30 * 1200:
 		if not quiet:
 			print("END: ", g.state, " ", g.end_reason, " at ", g.fmt_time(g.time), " light_dmg=", g.light_dmg_by_kind, " hero_dmg=", g.hero_dmg_by_kind)
 		if g.heroes.size() > 1:
 			for h in g.heroes:
 				print("HERO slot=%d %s lvl=%d gold=%d deaths=%d stats=%s" % [h.slot, h.key, h.level, h.gold, h.deaths, h.stats])
-		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d casts=%s stats=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, casts, g.stats])
+		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d earned=%d amber=%d items=%s casts=%s stats=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, g.H.earned, g.amber, g.items, casts, g.stats])
 		return true
 	return false
+
+
+## Лавка бота: покупает вещи по сборке. true — копит на следующую (линзы не берёт).
+func bot_shop(main_stat: String) -> bool:
+	for id in BUILDS[main_stat]:
+		if g.items.has(id) or _built_into(id):
+			continue
+		var why: String = g.item_block(id)
+		if why == "":
+			g.buy_item(id)
+			continue
+		if why.begins_with("Нужно") or why.begins_with("Нет"):
+			continue  # реликвия без янтаря или слоты кончились — дальше по списку
+		return true
+	return false
+
+
+## Вещь уже ушла в сборку, которая есть у героя.
+func _built_into(id: String) -> bool:
+	for have in g.items:
+		if id in _all_parts(have):
+			return true
+	return false
+
+
+func _all_parts(id: String) -> Array:
+	var r: Array = []
+	for p in g.C_items.items[id].get("parts", []):
+		r.append(p)
+		r.append_array(_all_parts(p))
+	return r
 
 
 func bot(h) -> void:

@@ -120,7 +120,7 @@ func val(a: Dictionary, key: String, def = 0.0):
 ## Урон умения: (база по рангу + коэф × стат) × сила умений.
 func power_of(a: Dictionary, key := "dmg") -> float:
 	var base: float = float(val(a, key, 0.0))
-	var stat: float = g.stats.get(a.get("scale", "radiance"), 0)
+	var stat: float = g.eff_stats().get(a.get("scale", "radiance"), 0)
 	var coef_key := "coef" if key in ["dmg", "dps", "hp"] else key + "_coef"
 	return (base + float(a.get(coef_key, 0.0)) * stat) * g.d.spell_amp
 
