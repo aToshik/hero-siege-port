@@ -1,0 +1,18 @@
+{
+  "_comment": "Прототипный Смотритель. 1 очко стата даёт в 10 раз меньше, чем в оригинале (1 Мощь = 2,5 здоровья).",
+  "name": "Смотритель",
+  "main_stat": "power",
+  "start": {"power": 40, "agility": 15, "radiance": 15},
+  "per_level": {"power": 13, "agility": 6, "radiance": 6},
+  "max_level": 15,
+  "xp_per_level": 60,
+  "base_hp": 100, "hp_per_power": 2.5,
+  "base_damage": 12, "damage_per_main": 0.5,
+  "attack_range": 170, "base_attack_cd": 1.0, "attack_speed_per_agility": 0.01, "attack_speed_cap": 4.0,
+  "armor_per_agility": 0.1,
+  "regen": 1.0, "light_regen_pct": 0.06,
+  "speed": 230,
+  "respawn_base": 4, "respawn_per_level": 0.5,
+  "flash": {"damage": 30, "damage_per_radiance": 0.5, "radius": 150, "cooldown": 7.0, "cdr_per_radiance": 0.01},
+  "recall_cooldown": 30
+}

@@ -1,0 +1,20 @@
+{
+  "_comment": "Таймлайн забега в секундах. Источник: Claude Doc, раздел «Наши кривые» → Таймлайн.",
+  "difficulty": 1,
+  "active_bridges": 1,
+  "threat_tier_times": [0, 150, 300, 450, 600],
+  "spawn_interval_base": 10,
+  "spawn_interval_step": 1,
+  "spawn_interval_min": 6,
+  "spawn_groups": [
+    {"kind": "melee", "count": 3},
+    {"kind": "ranged", "count": 3}
+  ],
+  "herald_interval": 30,
+  "herald_from_tier": 2,
+  "big_wave_interval": 70,
+  "big_wave_first_at": 70,
+  "storm_start": 600,
+  "storm_deadline": 1080,
+  "storm_drain_per_sec": 1.5
+}
