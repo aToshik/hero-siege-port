@@ -34,6 +34,7 @@
 | `stat_agility.svg` | sprint | Lorc |
 | `stat_radiance.svg` | crystal-shine | Lorc |
 | `upgrade.svg` | upgrade | Delapouite |
+| `attack.svg` | crossed-swords | Lorc |
 | `fullscreen.svg` | expand | Delapouite |
 | `amber.svg` | amber-mosquito | Delapouite |
 | `it_belt.svg` | belt | Lucas |

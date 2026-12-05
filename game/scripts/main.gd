@@ -8,6 +8,7 @@ const HudScript = preload("res://scripts/hud.gd")
 const WorldScript = preload("res://scripts/world3d.gd")
 const OverlayScript = preload("res://scripts/overlay.gd")
 const LobbyScript = preload("res://scripts/lobby.gd")
+const AudioScript = preload("res://scripts/audio.gd")
 const SessionScript = preload("res://scripts/net/session.gd")
 const SnapshotScript = preload("res://scripts/net/snapshot.gd")
 
@@ -39,6 +40,7 @@ var picked_once := false
 var session          # кооп-сессия (net/session.gd), живёт дольше одного забега
 var lobby            # меню и лобби (lobby.gd)
 var lobby_layer: CanvasLayer
+var audio            # звук и настройки громкости (audio.gd)
 var relay_arg := ""
 var room_arg := ""
 var coop := false         # идёт кооп-забег (хост или гость)
@@ -115,6 +117,13 @@ func _ready() -> void:
 	lobby.main = self
 	lobby.session = session
 	lobby_layer.add_child(lobby)
+	var audio_layer := CanvasLayer.new()
+	audio_layer.layer = 50
+	add_child(audio_layer)
+	audio = Control.new()
+	audio.set_script(AudioScript)
+	audio.main = self
+	audio_layer.add_child(audio)
 	start()
 	show_lobby((picking and shot_path == "") or "--menu" in OS.get_cmdline_user_args())
 	if room_arg != "":
@@ -263,6 +272,8 @@ func start(hk := "") -> void:
 		else:
 			game.remote_act = session.send_action
 	add_child(game)
+	if audio:
+		audio.bind(game)
 	game.visible = flat
 	if flat:
 		var cam := Camera2D.new()

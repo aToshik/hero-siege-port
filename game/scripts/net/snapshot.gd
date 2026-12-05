@@ -121,7 +121,7 @@ func encode(g) -> PackedByteArray:
 func _clean(dct: Dictionary) -> Dictionary:
 	var out := {}
 	for k in dct.keys():
-		if k != "seen" and k != "_net":
+		if k != "seen" and k != "_net" and k != "_snd":
 			out[k] = dct[k]
 	return out
 

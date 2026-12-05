@@ -52,6 +52,9 @@ func _process(delta):
 	if g == null or g.hud == null:
 		return false
 	g.auto_learn = true
+	g.hud.auto_attack = true   # бот не жмёт кнопку атаки: бьёт сам
+	for hh in g.heroes:
+		hh.auto_attack = true
 	for h in g.heroes:
 		g.use_hero(h)
 		h.abil.auto_learn()
