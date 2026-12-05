@@ -17,7 +17,8 @@ var banner := ""
 var banner_t := 0.0
 var speed_steps := [1.0, 2.0, 4.0]
 var speed_i := 0
-var paused := false
+var menu_open := false   # меню: скорость, звук, во весь экран, заново/выйти; в одиночной игре ставит паузу
+var menu_rect := Rect2()
 
 var font: Font
 var buttons := []   # [{id, rect|circle}]
@@ -48,6 +49,8 @@ func _ready() -> void:
 			help_open = true
 		elif a == "--shop":
 			shop_open = true
+		elif a == "--game-menu":
+			menu_open = true
 		elif a.begins_with("--insets="):
 			var v := a.substr(9).split(",")
 			fake_ins = {"l": float(v[0]), "r": float(v[1]), "t": float(v[2]), "b": float(v[3])}
@@ -64,6 +67,7 @@ func _process(delta: float) -> void:
 	if ins_t <= 0.0:
 		ins_t = 1.0
 		update_insets()
+		hide_sound_button()
 	banner_t -= delta / max(Engine.time_scale, 0.001)
 	queue_redraw()
 
@@ -81,6 +85,10 @@ func _input(event: InputEvent) -> void:
 			# тап мимо окна улучшения закрывает его и дальше работает как обычно (стик)
 			if shop_open and not shop_rect.has_point(event.position):
 				shop_open = false
+			if menu_open and not menu_rect.has_point(event.position):
+				press("menu")   # тап мимо меню закрывает его
+				get_viewport().set_input_as_handled()
+				return
 			if joy_index == -1 and not help_open and event.position.x < size.x * 0.5 and event.position.y > ins.t + 120:
 				joy_index = event.index
 				joy_base = event.position
@@ -107,7 +115,8 @@ func _input(event: InputEvent) -> void:
 			KEY_1: press("buy_power")
 			KEY_2: press("buy_agility")
 			KEY_3: press("buy_radiance")
-			KEY_P: press("pause")
+			KEY_P: press("menu")
+			KEY_ESCAPE: press("menu")
 			KEY_H: press("help")
 
 
@@ -141,41 +150,79 @@ func press(id: String) -> void:
 		return
 	if id == "help":
 		help_open = not help_open
-		# в одиночной игре подсказка ставит паузу, в коопе время общее
-		if not main.coop:
-			if help_open and not paused:
-				help_paused = true
-				Engine.time_scale = 0.0
-			elif not help_open and help_paused:
-				help_paused = false
-				Engine.time_scale = speed_steps[speed_i]
+		menu_open = false
+		apply_time()
 		return
 	if help_open:
 		return
-	if main.coop and id in ["speed", "pause"]:
-		return  # в коопе время общее
 	match id:
 		"ab0": game.cast(0)
 		"ab1": game.cast(1)
 		"ab2": game.cast(2)
 		"recall": game.recall()
-		"shop": shop_open = not shop_open
+		"shop":
+			shop_open = not shop_open
+			menu_open = false
+			apply_time()
 		"shop_close": shop_open = false
 		"buy_power": game.facet("power")
 		"buy_agility": game.facet("agility")
 		"buy_radiance": game.facet("radiance")
-		"speed":
-			speed_i = (speed_i + 1) % speed_steps.size()
-			if not paused:
-				Engine.time_scale = speed_steps[speed_i]
-		"pause":
-			paused = not paused
-			Engine.time_scale = 0.0 if paused else speed_steps[speed_i]
+		"menu":
+			menu_open = not menu_open
+			shop_open = false
+			apply_time()
+		"menu_panel": pass
+		"speed_1", "speed_2", "speed_4":
+			if not main.coop:
+				speed_i = {"speed_1": 0, "speed_2": 1, "speed_4": 2}[id]
+		"sound":
+			menu_open = false
+			apply_time()
+			open_sound()
+		"menu_help":
+			menu_open = false
+			help_open = true
+			apply_time()
+		"fullscreen_m":
+			menu_open = false
+			apply_time()
+			if OS.has_feature("web"):
+				JavaScriptBridge.eval("window.lmToggleFullscreen && window.lmToggleFullscreen()", true)
 		"restart":
+			menu_open = false
+			apply_time()
 			if main.coop:
 				main.session.leave()
 			else:
 				main.start()
+
+
+## Время в одиночной игре: стоит, пока открыто меню или подсказка. В коопе время общее и не трогается.
+func apply_time() -> void:
+	if main.coop or game == null:
+		return
+	Engine.time_scale = 0.0 if (menu_open or help_open) else speed_steps[speed_i]
+
+
+## Настройки звука живут в audio.gd (если он есть): открываем его окно.
+func has_sound() -> bool:
+	var au = main.get("audio")
+	return au != null and is_instance_valid(au) and "panel_open" in au
+
+
+## Кнопка-динамик из audio.gd не нужна: звук открывается из меню.
+func hide_sound_button() -> void:
+	var au = main.get("audio")
+	if au != null and is_instance_valid(au) and "show_button" in au and au.show_button:
+		au.show_button = false
+		au.queue_redraw()
+
+
+func open_sound() -> void:
+	if has_sound():
+		main.audio.panel_open = true
+		main.audio.queue_redraw()
 
 
 # ================= Отрисовка =================
@@ -228,7 +275,6 @@ var ins := {"l": 0.0, "r": 0.0, "t": 0.0, "b": 0.0}
 var ins_t := 0.0
 var fs_supported := false
 var help_open := false
-var help_paused := false
 
 const STAT_COL := {"power": Color(0.95, 0.45, 0.35), "agility": Color(0.45, 0.9, 0.5), "radiance": Color(0.55, 0.75, 1.0), "all": Color(1.0, 0.88, 0.55)}
 
@@ -324,24 +370,20 @@ func _draw() -> void:
 
 	# --- Справа сверху: золото и служебные кнопки ---
 	var top_w := 300.0
-	var gr := Rect2(R - top_w, T, top_w, 46)
+	var mb := Rect2(R - 50, T, 50, 46)
+	var gr := Rect2(mb.position.x - 8 - top_w, T, top_w, 46)
 	draw_gold_bar(gr)
-	var by0 := T + 54
-	var bx0 := R
-	bx0 -= 96
-	if main.coop:
-		small_btn("restart", Rect2(bx0, by0, 96, 46), "Выйти", false)
-	else:
-		small_btn("restart", Rect2(bx0, by0, 96, 46), "Заново", false)
-		bx0 -= 104
-		small_btn("pause", Rect2(bx0, by0, 96, 46), "Пауза" if not paused else "Дальше", paused)
-		bx0 -= 72
-		small_btn("speed", Rect2(bx0, by0, 64, 46), "x%d" % int(speed_steps[speed_i]), false)
-	if fs_supported:
-		bx0 -= 54
-		buttons.append({"id": "fullscreen", "rect": Rect2(bx0, by0, 46, 46)})
-		panel(Rect2(bx0, by0, 46, 46), 10)
-		icon_tex("fullscreen", Vector2(bx0 + 23, by0 + 23), 26, INK)
+	# одна кнопка меню вместо скорости, паузы и «Заново»
+	buttons.append({"id": "menu", "rect": mb})
+	panel(mb, 12, GOLD_HI if menu_open else GOLD, PANEL_HI if menu_open else PANEL, 2)
+	for k in 3:
+		var ly := mb.position.y + 15 + k * 8
+		draw_line(Vector2(mb.position.x + 14, ly), Vector2(mb.end.x - 14, ly), INK, 3, true)
+	if not main.coop and speed_i > 0:
+		# напоминание, что включена перемотка
+		var sr := Rect2(gr.position.x - 52, T + 8, 44, 30)
+		draw_style_box(sbox(Color(0.45, 0.33, 0.12, 0.95), GOLD_HI, 1, 15), sr)
+		text_c(sr.get_center() + Vector2(0, 6), "x%d" % int(speed_steps[speed_i]), 16, INK)
 
 	# --- Стик ---
 	if joy_index >= 0:
@@ -362,6 +404,12 @@ func _draw() -> void:
 		var rk: int = game.abil.rank(ab)
 		var locked: int = 0 if rk > 0 else int(game.abil.unlock.get(ab.slot, 1))
 		ability("ab%d" % i, spots[i][0], spots[i][1], ab.name, game.abil.cd_left.get(ab.id, 0.0), game.abil.cooldown(ab), String(ab.get("icon", ab.type)), locked, rk, 4 if ab.slot != "ult" else 2)
+
+	# --- Меню под кнопкой ---
+	if menu_open and game.state == "play" and not main.picking:
+		draw_menu(Rect2(R - 300, T + 54, 300, 0))
+	else:
+		menu_open = false
 
 	# --- Окно «Улучшить» под баром с золотом ---
 	if shop_open and game.state == "play" and not main.picking:
@@ -397,6 +445,52 @@ func _draw() -> void:
 		text_c(Vector2(S.x / 2, S.y / 2 - 22), game.end_reason, 22, INK)
 		text_c(Vector2(S.x / 2, S.y / 2 + 14), "Время %s   Убийств %d   Уровень %d" % [game.fmt_time(game.time), game.kills, game.level], 18, Color(0.8, 0.78, 0.88))
 		big_btn("restart", Rect2(S.x / 2 - 120, S.y / 2 + 50, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
+
+
+## Меню: в одиночной игре «Продолжить» и скорость, дальше звук, экран, подсказка, «Заново»/«Выйти».
+func draw_menu(r: Rect2) -> void:
+	var items := []
+	if not main.coop:
+		items.append(["resume", "Продолжить"])
+		items.append(["speed", ""])
+	if has_sound():
+		items.append(["sound", "Звук"])
+	if fs_supported:
+		items.append(["fullscreen_m", "Во весь экран"])
+	items.append(["menu_help", "Как растёт герой"])
+	items.append(["restart", "Выйти в лобби" if main.coop else "Начать заново"])
+	var h := 56.0 + items.size() * 62.0 + 6.0
+	r.size.y = h
+	menu_rect = r
+	buttons.append({"id": "menu_panel", "rect": r})
+	panel(r, 16, GOLD_HI, Color(0.11, 0.085, 0.15, 0.97), 3)
+	var tx := r.end.x - 25
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 11, r.position.y + 1), Vector2(tx, r.position.y - 10), Vector2(tx + 11, r.position.y + 1)]), GOLD_HI)
+	text(r.position + Vector2(20, 38), "Пауза" if not main.coop else "Меню", 22, GOLD_HI)
+	if main.coop:
+		fit_text(r.position + Vector2(110, 37), "игра идёт", 14, Color(INK, 0.5), 160)
+	var y := r.position.y + 56
+	for it in items:
+		var br := Rect2(r.position.x + 12, y, r.size.x - 24, 54)
+		match it[0]:
+			"resume":
+				buttons.append({"id": "menu", "rect": br})
+				panel(br, 12, GOLD_HI, Color(0.55, 0.38, 0.12, 0.97), 2)
+				text_c(br.get_center() + Vector2(0, 7), it[1], 20, INK)
+			"speed":
+				text(Vector2(br.position.x + 6, br.get_center().y + 6), "Скорость", 17, Color(INK, 0.8))
+				for k in 3:
+					var sb := Rect2(br.end.x - 3 * 56 + k * 56, br.position.y + 4, 50, 46)
+					var on: bool = speed_i == k
+					buttons.append({"id": "speed_%d" % int(speed_steps[k]), "rect": sb})
+					panel(sb, 10, GOLD_HI if on else Color(GOLD, 0.4), Color(0.45, 0.33, 0.12, 0.95) if on else PANEL, 2)
+					text_c(sb.get_center() + Vector2(0, 6), "x%d" % int(speed_steps[k]), 17, INK if on else Color(INK, 0.7))
+			_:
+				buttons.append({"id": it[0], "rect": br})
+				var danger: bool = it[0] == "restart"
+				panel(br, 12, Color(0.9, 0.45, 0.4, 0.7) if danger else Color(GOLD, 0.45), PANEL, 2)
+				text_c(br.get_center() + Vector2(0, 7), it[1], 18, Color(1.0, 0.75, 0.7) if danger else INK)
+		y += 62
 
 
 ## Сколько золота стоит самая дешёвая линза стата.
@@ -700,12 +794,6 @@ func stat_pill(p: Vector2, st: String, v: int, is_main: bool) -> float:
 	if is_main:
 		star(Vector2(r.end.x - 10, p.y + 11), 6, GOLD_HI)
 	return w
-
-
-func small_btn(id: String, r: Rect2, label: String, active: bool) -> void:
-	buttons.append({"id": id, "rect": r})
-	panel(r, 10, GOLD if not active else GOLD_HI, PANEL if not active else Color(0.45, 0.33, 0.12, 0.95), 2)
-	text_c(r.get_center() + Vector2(0, 7), label, 17, INK)
 
 
 func big_btn(id: String, r: Rect2, label: String, active: bool) -> void:
