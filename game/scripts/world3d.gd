@@ -12,6 +12,7 @@ const MOON := Color(0.62, 0.7, 1.0)          # сумеречный свет: х
 const SUN_E := 0.9
 const AMBIENT := Color(0.34, 0.38, 0.62)
 const ORIGIN := Vector2(640, 300)
+const ISLAND_RINGS := 4   # остров Маяка: колец шестигранников вокруг центра (было 2)
 const GoreScript = preload("res://scripts/gore.gd")
 
 const CREATURES := {
@@ -219,6 +220,8 @@ func hex_island(center: Vector3, rings: int, tile_scale: float, rng: RandomNumbe
 		var top := put("res://assets/env/hex_grass.gltf", p, tile_scale, 0)
 		tint(top, Color(0.42, 0.36, 0.5) if dark else GRASS)
 		var depth := 1 + rng.randi_range(0, 2) + (0 if edge else 1)
+		if not edge and rings >= 3:
+			depth = 0   # большой остров: нижние ярусы внутренних плит не видны под верхними, не рисуем их
 		for k in depth:
 			var b := put("res://assets/env/hex_grass_bottom.gltf", p, tile_scale * (1.0 - 0.12 * k), rng.randf() * TAU)
 			b.position.y = -tile_scale * (2.0 * k + 1.0) - tile_scale
@@ -251,40 +254,84 @@ func build_lighthouse_island() -> void:
 	rng.seed = 7
 	var lh := to3(game.LH)
 	var ts := 1.6
-	var tiles := hex_island(lh, 2, ts, rng)
-	# Внешнее кольцо только с тыла и боков: скалы, лес, обрыв
+	var grow: float = game.ISLAND_GROW / S   # на сколько метров остров шире прежнего
+	var tiles := hex_island(lh, ISLAND_RINGS, ts, rng)
+	# Внешнее кольцо: скалы, лес, обрыв. На всех четырёх сторонах света проход к мосту свободен
 	var w := 2.0 * ts
-	for q in range(-3, 4):
-		for r in range(max(-3, -q - 3), min(3, -q + 3) + 1):
-			if max(abs(q), abs(r), abs(-q - r)) != 3:
+	var ring := ISLAND_RINGS + 1
+	for q in range(-ring, ring + 1):
+		for r in range(max(-ring, -q - ring), min(ring, -q + ring) + 1):
+			if max(abs(q), abs(r), abs(-q - r)) != ring:
 				continue
 			var p := lh + Vector3(w * (q + r * 0.5), 0, w * 0.866 * r)
-			if at_bridge_entrance(p, 6.0):
-				continue  # у входа на каждый открытый мост обзор свободный: горы перед камерой и тормозили, и закрывали бой
+			if at_bridge_entrance(p, 6.0) or abs(p.z - lh.z) < 4.6 or abs(p.x - lh.x) < 4.6:
+				continue  # у открытых мостов широкий проход (горы перед камерой тормозили), у закрытых — под обрубок моста
 			var hgt := rng.randf_range(-0.2, 0.6)
 			tint(put("res://assets/env/hex_grass.gltf", p + Vector3(0, hgt, 0), ts, 0), GRASS)
 			for k in 2 + rng.randi_range(0, 1):
 				soil(put("res://assets/env/hex_grass_bottom.gltf", p + Vector3(0, hgt - ts * (2.0 * k + 1.0), 0), ts * (1.0 - 0.15 * k), rng.randf() * TAU))
 			var off := Vector3(rng.randf_range(-0.6, 0.6), hgt, rng.randf_range(-0.6, 0.6))
-			if p.x < lh.x - 4:
+			if (p.x - lh.x) * (p.z - lh.z) > 0.0:
 				tint(put(["res://assets/env/mountain_A_grass.gltf", "res://assets/env/mountain_B_grass_trees.gltf", "res://assets/env/mountain_C.gltf", "res://assets/env/trees_A_large.gltf"][rng.randi() % 4], p + off, ts * rng.randf_range(1.3, 1.7), rng.randf() * TAU), Color(0.62, 0.72, 0.58))
 			else:
 				put(["res://assets/env/trees_A_large.gltf", "res://assets/env/trees_B_large.gltf", "res://assets/env/hills_A_trees.gltf"][rng.randi() % 3], p + off, ts * rng.randf_range(1.2, 1.5), rng.randf() * TAU)
 	# Камни по краю острова
-	for i in 14:
+	for i in 26:
 		var a := rng.randf() * TAU
-		var rr := rng.randf_range(5.6, 7.0)
+		var rr := rng.randf_range(5.6, 7.0) + grow
 		var p2 := lh + Vector3(cos(a) * rr, 0, sin(a) * rr)
-		if at_bridge_entrance(p2, 3.5):
-			continue  # вход на мост свободен
+		if at_bridge_entrance(p2, 3.8) or abs(p2.z - lh.z) < 3.8 or abs(p2.x - lh.x) < 3.8:
+			continue  # входы на мосты свободны
 		tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][rng.randi() % 5], p2, rng.randf_range(5, 9), rng.randf() * TAU), ROCK)
 	# Припасы Смотрителей у Маяка
 	put("res://assets/env/barrel.gltf", lh + Vector3(-2.6, 0, 2.6), 2.2, 0.3)
 	put("res://assets/env/crate_A_big.gltf", lh + Vector3(-3.4, 0, 1.9), 2.0, 0.6)
 	put("res://assets/env/sack.gltf", lh + Vector3(-1.9, 0, 3.2), 2.2, 1.0)
-	put("res://assets/env/flag_yellow.gltf", lh + Vector3(3.4, 0, -3.6), 2.4, 0.0)
-	put("res://assets/env/flag_yellow.gltf", lh + Vector3(3.4, 0, 3.6), 2.4, 0.0)
+	# Флаги у каждого входа на мост
+	for dv in game.BRIDGE_DIRS:
+		var d3 := Vector3(dv.x, 0, dv.y)
+		var sd := Vector3(-dv.y, 0, dv.x)
+		var at: float = game.BRIDGE_START / S - 0.6
+		for k in [-1.0, 1.0]:
+			put("res://assets/env/flag_yellow.gltf", lh + d3 * at + sd * 3.7 * k, 2.4, 0.0)
+	build_plaza_spots(lh, rng)
 	build_lighthouse(lh)
+
+
+## Места под будущие лавки и порталы (game.SHOP_SPOTS / PORTAL_SPOTS): пока пустые площадки.
+## Лавки — квадратные каменные основания, порталы — тёмный круг с кольцом камней.
+## Всё уходит в merge_static, на кадр не влияет.
+func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
+	var paving := StandardMaterial3D.new()
+	paving.albedo_color = Color(0.5, 0.46, 0.44)
+	paving.roughness = 0.95
+	var edge := StandardMaterial3D.new()
+	edge.albedo_color = Color(0.36, 0.33, 0.33)
+	edge.roughness = 0.95
+	for sp in game.SHOP_SPOTS:
+		var p := lh + Vector3(sp.x / S, 0, sp.y / S)
+		var side: float = game.SPOT_R * 2.0 / S
+		var face := atan2(sp.x, sp.y)   # ровной стороной к Маяку
+		var rim := box(Vector3(side + 0.3, 0.16, side + 0.3), edge)
+		rim.position = p + Vector3(0, 0.06, 0)
+		rim.rotation.y = face
+		add_child(rim)
+		var top := box(Vector3(side, 0.2, side), paving)
+		top.position = p + Vector3(0, 0.08, 0)
+		top.rotation.y = face
+		add_child(top)
+	var rune := StandardMaterial3D.new()
+	rune.albedo_color = Color(0.24, 0.2, 0.3)
+	rune.roughness = 0.9
+	for sp in game.PORTAL_SPOTS:
+		var p := lh + Vector3(sp.x / S, 0, sp.y / S)
+		var pr: float = game.PORTAL_R / S
+		var disc := cyl(pr, pr + 0.15, 0.16, 16, rune)
+		disc.position = p + Vector3(0, 0.06, 0)
+		add_child(disc)
+		for i in 6:
+			var a := TAU * i / 6.0 + rng.randf_range(-0.15, 0.15)
+			tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][i % 5], p + Vector3(cos(a), 0, sin(a)) * (pr + 0.25), rng.randf_range(2.2, 3.0), rng.randf() * TAU), ROCK)
 
 
 func build_lighthouse(lh: Vector3) -> void:
@@ -559,10 +606,11 @@ func build_far_islands() -> void:
 		if bi >= 0 and game.open_bridges[bi]:
 			continue  # мост открыт: вместо обрубка стоит настоящий
 		var len := 14.0
+		var grow: float = game.ISLAND_GROW / S
 		var b := box(Vector3(5.6, 0.2, len) if dir.x == 0 else Vector3(len, 0.2, 5.6), wood)
-		b.position = lh + dir * (7.0 + len / 2) + Vector3(0, -0.12, 0)
+		b.position = lh + dir * (7.0 + grow + len / 2) + Vector3(0, -0.12, 0)
 		add_child(b)
-		var gate := put("res://assets/env/fence_stone_straight.gltf", lh + dir * 6.6, 3.0, 0.0 if dir.x != 0 else PI / 2)
+		var gate := put("res://assets/env/fence_stone_straight.gltf", lh + dir * (6.6 + grow), 3.0, 0.0 if dir.x != 0 else PI / 2)
 		gate.position.y = 0
 
 
@@ -1228,14 +1276,14 @@ func spark(p: Vector3, col: Color) -> void:
 func update_world(delta: float) -> void:
 	var ratio: float = clamp(game.light / game.light_max, 0.0, 1.0)
 	# Радиус света Маяка: тот же, что рисовала 2D-версия
-	var lr: float = (160.0 + 560.0 * ratio) / S
+	var lr: float = (game.ISLAND_R - 5.0 + 560.0 * ratio) / S
 	for m in mist_mats:
 		m.set_shader_parameter("light_r", lr)
 	abyss_mat.set_shader_parameter("light_r", lr)
 	flicker_t -= delta
 	var fl := 0.4 if flicker_t > 0 else 1.0
 	lamp.light_energy = (0.8 + 1.7 * ratio) * fl
-	lamp.omni_range = 8.0 + 9.0 * ratio
+	lamp.omni_range = 8.0 + game.ISLAND_GROW / S + 9.0 * ratio   # свет достаёт до края площади
 	if lh_glow:
 		var gr: float = lr * 0.55
 		lh_glow.scale = Vector3(gr, 1, gr)
@@ -1268,14 +1316,20 @@ func update_camera(delta: float) -> void:
 	var lh = game.local_hero()
 	var p: Vector2 = lh.pos if lh and lh.dead <= 0 else game.LH
 	var b: int = lh.slot if lh else 0
-	if p.distance_to(game.LH) > game.ISLAND_R:
+	var on_island: bool = p.distance_to(game.LH) <= game.ISLAND_R
+	if not on_island:
 		b = game.bridge_at(p)
 	var dv: Vector2 = game.BRIDGE_DIRS[b]
 	var side := Vector2(-dv.y, dv.x)
-	var a: float = clamp((p - game.LH).dot(dv) / S + 3.0, 4.7, 30.7)
-	var c: float = clamp((p - game.LH).dot(side) / S * 0.5, -2.0, 2.0)
 	var lh3 := to3(game.LH)
-	var t := lh3 + Vector3(dv.x, 0, dv.y) * a + Vector3(side.x, 0, side.y) * c
+	var t: Vector3
+	if on_island:
+		# площадь большая: камера идёт за героем, чуть сдвинута к его мосту
+		t = to3(p) + Vector3(dv.x, 0, dv.y) * 2.0
+	else:
+		var a: float = clamp((p - game.LH).dot(dv) / S + 3.0, 4.7, (game.NEST_DIST - 33.0) / S)
+		var c: float = clamp((p - game.LH).dot(side) / S * 0.5, -2.0, 2.0)
+		t = lh3 + Vector3(dv.x, 0, dv.y) * a + Vector3(side.x, 0, side.y) * c
 	cam_target = cam_target.lerp(t, clamp(delta * 3.0, 0.0, 1.0))
 	var pitch := deg_to_rad(54.0)
 	var dist := cam_dist
