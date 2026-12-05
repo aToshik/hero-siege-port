@@ -131,6 +131,13 @@ func bot(h) -> void:
 		target = best.pos - g.BRIDGE_DIRS[b] * (20 if melee else 60)
 	elif g.storm:
 		target = g.bridge_point(b, 910, 0)
+	# до Шторма не лезет под выстрелы гнезда (как живой игрок, которого гнездо отгоняет)
+	var tr: Dictionary = g.C_en.nest.get("turret", {})
+	if not g.storm and not tr.is_empty():
+		var ns: Dictionary = g.nest
+		var safe: float = float(tr.range) + float(ns.size) + 30.0
+		if target.distance_to(ns.pos) < safe:
+			target = ns.pos + (target - ns.pos).normalized() * safe
 	var off: Vector2 = target - g.hero_pos
 	var mv: Vector2 = off.normalized() if off.length() > 10 else Vector2.ZERO
 	if h.slot == g.local_slot:

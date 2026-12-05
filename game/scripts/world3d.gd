@@ -4,11 +4,15 @@ extends Node3D
 ## Мир: 1 метр = 32 пикселя симуляции, ось Y вверх.
 
 const S := 32.0
-const GRASS := Color(0.4, 0.58, 0.36)
+const GRASS := Color(0.32, 0.46, 0.34)
 const ROCK := Color(0.62, 0.56, 0.58)
 const SOIL := Color(0.62, 0.48, 0.42)
 const BONE := Color(0.5, 0.44, 0.6)
+const MOON := Color(0.62, 0.7, 1.0)          # сумеречный свет: холодный, низкий
+const SUN_E := 0.9
+const AMBIENT := Color(0.34, 0.38, 0.62)
 const ORIGIN := Vector2(640, 300)
+const GoreScript = preload("res://scripts/gore.gd")
 
 const CREATURES := {
 	"melee": {"scene": "res://assets/creatures/Skeleton_Minion.glb", "weapon": "res://assets/creatures/Skeleton_Blade.gltf", "attack": "Chop", "scale": 0.88, "move": "Walk"},
@@ -37,6 +41,8 @@ var abyss_mat: ShaderMaterial
 var mist_mats: Array = []
 var mobile := false
 var env: Environment
+var gore: Node3D          # кровь: брызги и лужи (gore.gd), выключается в меню
+var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
 
 var hero_node: Node3D   # свой герой (для совместимости)
 var hero_anim: AnimationPlayer
@@ -105,6 +111,11 @@ func _ready() -> void:
 	cam.far = 220 + cam_dist * 2.0
 	add_child(cam)
 	cam.make_current()
+	Settings.load_once()
+	gore = Node3D.new()
+	gore.set_script(GoreScript)
+	gore.cam = cam
+	add_child(gore)
 	update_camera(1.0)
 
 
@@ -128,28 +139,30 @@ func put(path: String, pos: Vector3, scl := 1.0, rot_y := 0.0, parent: Node = nu
 func build_environment() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.09, 0.05, 0.14)
+	# Сумерки: холодный лунный свет и синеватая тень, тёплый только Маяк.
+	# Цветокоррекция сделана светом, туманом и палитрой, без постобработки: на телефоне это бесплатно.
+	env.background_color = Color(0.03, 0.025, 0.06)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.5, 0.72)
-	env.ambient_light_energy = 0.5
+	env.ambient_light_color = AMBIENT
+	env.ambient_light_energy = 0.48
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 0.95
 	env.glow_enabled = false
 	env.glow_intensity = 0.45
 	env.glow_bloom = 0.08
 	env.glow_hdr_threshold = 1.1
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.22, 0.12, 0.32)
-	env.fog_density = 0.008
+	env.fog_light_color = Color(0.08, 0.07, 0.15)
+	env.fog_density = 0.016
 	env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, -35, 0)
-	sun.light_color = Color(1.0, 0.92, 0.82)
-	sun.light_energy = 1.15
+	sun.rotation_degrees = Vector3(-34, -35, 0)
+	sun.light_color = MOON
+	sun.light_energy = SUN_E
 	sun.shadow_enabled = false
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 60
@@ -334,12 +347,25 @@ func build_lighthouse(lh: Vector3) -> void:
 	root.add_child(door)
 
 	lamp = OmniLight3D.new()
-	lamp.light_color = Color(1.0, 0.78, 0.45)
+	lamp.light_color = Color(1.0, 0.66, 0.32)
 	lamp.light_energy = 3.0
 	lamp.omni_range = 16
 	lamp.omni_attenuation = 0.9
 	lamp.position.y = 9.0
 	root.add_child(lamp)
+
+	# Тёплое пятно света на земле вокруг Маяка: один аддитивный диск, дешевле, чем дальность лампы
+	lh_glow = MeshInstance3D.new()
+	var gpm := PlaneMesh.new()
+	gpm.size = Vector2(2, 2)
+	lh_glow.mesh = gpm
+	var gm := ShaderMaterial.new()
+	gm.shader = load("res://shaders/warm_glow.gdshader")
+	lh_glow.material_override = gm
+	lh_glow.position = lh + Vector3(0, 0.05, 0)
+	lh_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lh_glow.add_to_group("dyn")
+	add_child(lh_glow)
 
 	# Вращающийся луч
 	beam_pivot = Node3D.new()
@@ -556,7 +582,7 @@ func near_open_bridge(p: Vector2, r: float) -> bool:
 func build_mist_layers() -> void:
 	var lh := to3(game.LH)
 	var nest := to3(game.NEST_POS)
-	var layers := [[0.35, 0.55, 0.11, 0.05], [-3.0, 0.7, 0.09, 0.04]]
+	var layers := [[0.35, 0.72, 0.11, 0.05], [-3.0, 0.85, 0.09, 0.04]]
 	if mobile:
 		layers.resize(1)   # на телефоне один слой: каждый слой — проход шейдера по всему экрану
 	for layer in layers:
@@ -572,6 +598,8 @@ func build_mist_layers() -> void:
 		m.set_shader_parameter("density", layer[1])
 		m.set_shader_parameter("scale", layer[2])
 		m.set_shader_parameter("speed", layer[3])
+		if layer == layers[0]:
+			m.set_shader_parameter("vignette", 0.55)
 		mi.material_override = m
 		mi.position.y = layer[0]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -757,7 +785,7 @@ func spawn_unit_visual(u) -> Dictionary:
 	if ap:
 		ap.seek(randf() * 1.0, true)
 	n.position = to3(u.pos)
-	return {"node": n, "anim": ap, "prev": u.pos, "prev_cd": u.cd_left, "acc": 0.0, "cfg": c, "kind": u.kind}
+	return {"node": n, "anim": ap, "prev": u.pos, "prev_cd": u.cd_left, "prev_hp": 0.0, "blood_cd": 0.0, "acc": 0.0, "cfg": c, "kind": u.kind}
 
 
 func set_overlay(n: Node, m: Material) -> void:
@@ -790,6 +818,7 @@ func sync_hero(delta: float) -> void:
 			v.dead_shown = dead
 			if dead:
 				play(ap, "Death", 0.1)
+				gore.death(to3(h.pos), gore.RED)
 			else:
 				play(ap, "Idle", 0.0)
 				ring_fx(h.pos, 1.6, Color(0.6, 0.85, 1.0), 0.5)
@@ -797,6 +826,15 @@ func sync_hero(delta: float) -> void:
 			continue
 		var p: Vector2 = h.pos
 		v.node.position = to3(p)
+		# ранили: красные брызги, не чаще раза в 0,25 с
+		var hp: float = h.hp
+		v["blood_cd"] = float(v.get("blood_cd", 0.0)) - delta
+		if hp < float(v.get("prev_hp", hp)) - 0.5 and v.blood_cd <= 0.0:
+			v.blood_cd = 0.25
+			var hd := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
+			var mhp: float = float(h.d.get("max_hp", 200.0)) if h.d is Dictionary else 200.0
+			gore.hit(to3(p, 1.0), hd, gore.RED, clamp((float(v.get("prev_hp", hp)) - hp) / max(mhp, 1.0) * 6.0, 0.2, 1.0))
+		v["prev_hp"] = hp
 		var moved: bool = p.distance_to(v.last_pos) > 0.5
 		var face: Vector2 = h.dir
 		if h.attack_cd_left > v.prev_cd + 0.01:
@@ -817,6 +855,8 @@ func sync_hero(delta: float) -> void:
 var pools := {}          # kind -> [visual dict]
 var frame_i := 0
 const SPAWN_BUDGET := 3  # новых моделей тварей за кадр: волна не даёт рывка
+const CORPSE_T := 4.5    # сколько тело лежит (с кровью), последние 0,6 с уходит под землю
+const MAX_CORPSES := 14
 
 func take_visual(u) -> Dictionary:
 	var pool: Array = pools.get(u.kind, [])
@@ -829,6 +869,8 @@ func take_visual(u) -> Dictionary:
 		v = spawn_unit_visual(u)
 	v.prev = u.pos
 	v.prev_cd = u.cd_left
+	v.prev_hp = u.hp
+	v.blood_cd = 0.0
 	v.acc = 0.0
 	v.node.position = to3(u.pos)
 	play(v.anim, v.cfg.move, 0.0)
@@ -893,7 +935,19 @@ func sync_units(delta: float) -> void:
 				play(ap, v.cfg.move, 0.15)
 		v.prev = u.pos
 		v.prev_cd = u.cd_left
+		# получила урон: фиолетовые брызги от бьющего (не чаще раза в 0,15 с на тварь)
+		v.blood_cd -= delta
+		if u.hp < v.prev_hp - 0.01 and v.blood_cd <= 0.0 and Settings.gore:
+			v.blood_cd = 0.15
+			var th2 = game.nearest_hero(u.pos, 400.0)
+			var bd := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
+			if th2 != null and th2.pos.distance_to(u.pos) > 1.0:
+				bd = (to3(u.pos) - to3(th2.pos)).normalized()
+			gore.hit(n.position + Vector3(0, 0.9 * v.cfg.scale, 0), bd, gore.VIOLET, clamp((v.prev_hp - u.hp) / max(u.max_hp, 1.0) * 3.0, 0.15, 1.0))
+		v.prev_hp = u.hp
 		var k: float = 1.0 + (0.12 * u.hit_t / 0.12 if u.hit_t > 0.0 else 0.0)
+		if u.kind == "wave" and u.size > 24.0:
+			k *= u.size / 20.0   # вожак волны крупнее
 		n.scale = Vector3.ONE * v.cfg.scale * k
 		# ручной шаг анимации
 		v.acc += delta
@@ -907,13 +961,25 @@ func sync_units(delta: float) -> void:
 		if not alive.has(u):
 			var v: Dictionary = units[u]
 			play(v.anim, "Death", 0.05, 1.3)
-			corpses.append({"v": v, "t": 1.6})
-			puff(u.pos, Color(0.55, 0.3, 0.8))
+			# с кровью тела лежат дольше; без неё — как раньше, сразу уходят в Мглу
+			corpses.append({"v": v, "t": CORPSE_T if Settings.gore else 1.6, "anim_t": 1.2})
+			if Settings.gore:
+				gore.death(to3(u.pos), gore.VIOLET, u.kind in ["wave", "herald"])
+			else:
+				puff(u.pos, Color(0.55, 0.3, 0.8))
 			units.erase(u)
+	# тел слишком много (большая волна): старые уходят раньше, чтобы не держать лишние модели
+	var extra := corpses.size() - MAX_CORPSES
 	for c in corpses.duplicate():
+		if extra > 0 and c.t > 0.6:
+			c.t = 0.6
+			extra -= 1
 		c.t -= delta
 		var cv: Dictionary = c.v
-		cv.anim.advance(delta)
+		# анимацию смерти доигрываем и замираем: лежащее тело анимацию не считает
+		if c.anim_t > 0.0:
+			c.anim_t -= delta
+			cv.anim.advance(delta)
 		if c.t < 0.6:
 			cv.node.position.y -= delta * 1.5
 		if c.t <= 0:
@@ -1156,8 +1222,12 @@ func update_world(delta: float) -> void:
 	abyss_mat.set_shader_parameter("light_r", lr)
 	flicker_t -= delta
 	var fl := 0.4 if flicker_t > 0 else 1.0
-	lamp.light_energy = (0.6 + 1.4 * ratio) * fl
-	lamp.omni_range = 7.0 + 9.0 * ratio
+	lamp.light_energy = (0.8 + 1.7 * ratio) * fl
+	lamp.omni_range = 8.0 + 9.0 * ratio
+	if lh_glow:
+		var gr: float = lr * 0.55
+		lh_glow.scale = Vector3(gr, 1, gr)
+		lh_glow.material_override.set_shader_parameter("fade", (0.15 + 0.3 * ratio) * fl)
 	(lamp_core.material_override as StandardMaterial3D).emission_energy_multiplier = (0.6 + 2.2 * ratio) * fl
 	beam_pivot.rotation.y += delta * 0.6
 	beam_pivot.visible = ratio > 0.05
@@ -1165,8 +1235,9 @@ func update_world(delta: float) -> void:
 		(b as MeshInstance3D).material_override.set_shader_parameter("strength", 0.03 + 0.08 * ratio)
 	# Шторм: всё темнеет и краснеет
 	var storm: bool = game.storm
-	sun.light_energy = lerp(sun.light_energy, 0.55 if storm else 1.15, delta)
-	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.6, 0.35, 0.6) if storm else Color(0.55, 0.5, 0.72), delta)
+	sun.light_energy = lerp(sun.light_energy, 0.4 if storm else SUN_E, delta)
+	sun.light_color = sun.light_color.lerp(Color(0.85, 0.5, 0.7) if storm else MOON, delta)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.5, 0.22, 0.4) if storm else AMBIENT, delta)
 	# Гнездо
 	for nc in nest_cores:
 		var core: MeshInstance3D = nc.core

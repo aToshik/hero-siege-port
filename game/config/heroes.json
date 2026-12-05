@@ -46,7 +46,7 @@
       "start": {"power": 40, "agility": 20, "radiance": 20},
       "per_level": {"power": 14, "agility": 5, "radiance": 6},
       "attack_range": 75, "base_hp": 180, "base_damage": 16, "base_attack_cd": 1.15, "armor_per_agility": 0.15,
-      "base_armor": 6, "cleave": {"pct": 0.4, "radius": 70},
+      "base_armor": 6, "cleave": {"pct": 0.6, "radius": 80},
       "abilities": [
         {"id": "hammer", "slot": "q", "name": "Удар молотом", "icon": "hammer", "type": "nova",
          "desc": "Удар вокруг: урон, замедление и твари бьют только её",
@@ -110,12 +110,12 @@
       "main_stat": "radiance",
       "start": {"power": 22, "agility": 18, "radiance": 40},
       "per_level": {"power": 6, "agility": 6, "radiance": 13},
-      "base_hp": 110, "base_armor": 2, "attack_range": 150, "base_attack_cd": 1.1,
+      "base_hp": 140, "base_armor": 4, "attack_range": 150, "base_attack_cd": 1.1,
       "abilities": [
         {"id": "soundwave", "slot": "q", "name": "Звуковая волна", "icon": "wave", "type": "cone",
          "desc": "Волна вперёд: урон и отбрасывает тварей",
-         "cd": 7, "range": 200, "angle": 40,
-         "dmg": [30, 55, 85, 120], "scale": "radiance", "coef": 0.5, "knockback": 90,
+         "cd": 7, "range": 200, "angle": 55,
+         "dmg": [30, 55, 85, 120], "scale": "radiance", "coef": 0.8, "knockback": 90,
          "ref": "Ударная волна: КД 14→8"},
         {"id": "bell", "slot": "w", "name": "Колокол", "icon": "bell", "type": "zone",
          "desc": "10 с звонит вокруг Звонаря: темп атаки и лечение; у Маяка возвращает свет",
@@ -128,8 +128,8 @@
          "ref": "Аура жизненной силы / Аура защиты"},
         {"id": "alarm", "slot": "ult", "name": "Набат", "icon": "alarm", "type": "nova",
          "desc": "Удар колокола: оглушение вокруг и щит Смотрителю",
-         "cd": 65, "radius": [230, 230],
-         "dmg": [80, 160], "scale": "radiance", "coef": 0.8, "stun": [1.5, 2.5],
+         "cd": 45, "radius": [230, 230],
+         "dmg": [80, 160], "scale": "radiance", "coef": 1.2, "stun": [1.5, 2.5],
          "shield": [150, 300], "shield_coef": 2.0, "shield_dur": 6,
          "ref": "Громовая поступь/Божественный щит: КД 120"}
       ]
@@ -141,8 +141,8 @@
       "main_stat": "power",
       "start": {"power": 38, "agility": 22, "radiance": 20},
       "per_level": {"power": 13, "agility": 7, "radiance": 5},
-      "base_hp": 150, "base_damage": 14, "attack_range": 80, "base_attack_cd": 1.1, "armor_per_agility": 0.12,
-      "base_armor": 4, "cleave": {"pct": 0.4, "radius": 70},
+      "base_hp": 170, "base_damage": 14, "attack_range": 80, "base_attack_cd": 1.1, "armor_per_agility": 0.12,
+      "base_armor": 4, "cleave": {"pct": 0.8, "radius": 90},
       "abilities": [
         {"id": "harpoon", "slot": "q", "name": "Гарпун", "icon": "harpoon", "type": "hook",
          "desc": "Подтягивает самую крупную тварь и оглушает её",
