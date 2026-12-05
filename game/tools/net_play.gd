@@ -64,11 +64,16 @@ func _process(delta: float) -> bool:
 			main.hud.joy_vector = Vector2(cos(mv_t), sin(mv_t * 0.7))
 			if int(mv_t * 2) % 7 == 0:
 				g.cast(0)
+			if g.abil.points > 0:
+				g.learn(0)  # очко навыка: гость шлёт «изучить» хосту
 		if g.time >= secs and not printed:
 			printed = true
 			var hs := []
 			for h in g.heroes:
-				hs.append("%d:%s(%d,%d) lvl%d gold%d" % [h.slot, h.key, h.pos.x, h.pos.y, h.level, h.gold])
+				var rk := []
+				for a in h.abil.list:
+					rk.append(h.abil.rank(a))
+				hs.append("%d:%s(%d,%d) lvl%d gold%d ranks%s pts%d" % [h.slot, h.key, h.pos.x, h.pos.y, h.level, h.gold, rk, h.abil.points])
 			print("SUMMARY role=%s slot=%d time=%.1f enemies=%d light=%d kills=%d heroes=%s in=%.1fKB/s out=%.1fKB/s" % [role, main.coop_local, g.time, g.enemies.size(), g.light, g.kills, hs, s.net.bytes_in / 1024.0 / g.time, s.net.bytes_out / 1024.0 / g.time])
 			return role != "host"
 		if printed and role == "host" and t > secs + 8:
