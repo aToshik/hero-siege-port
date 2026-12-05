@@ -117,7 +117,7 @@ func _all_parts(id: String) -> Array:
 
 func bot(h) -> void:
 	var b: int = h.slot
-	var target: Vector2 = g.bridge_point(b, 250, 0)
+	var target: Vector2 = g.bridge_point(b, g.BRIDGE_START + 130, 0)
 	# как живой игрок: сначала гоняется за юнитами волны и вестниками
 	var best = null
 	for u in g.enemies:
@@ -130,7 +130,7 @@ func bot(h) -> void:
 	if best != null:
 		target = best.pos - g.BRIDGE_DIRS[b] * (20 if melee else 60)
 	elif g.storm:
-		target = g.bridge_point(b, 910, 0)
+		target = g.bridge_point(b, g.NEST_DIST - 105, 0)
 	# до Шторма не лезет под выстрелы гнезда (как живой игрок, которого гнездо отгоняет)
 	var tr: Dictionary = g.C_en.nest.get("turret", {})
 	if not g.storm and not tr.is_empty():
