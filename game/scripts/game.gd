@@ -265,18 +265,10 @@ func n_players() -> int:
 # ================= Производные статы =================
 
 func recalc() -> void:
-	var h := C_hero
-	var main_v: float = stats[h.main_stat]
 	var old_max: float = d.get("max_hp", 0.0)
-	d.max_hp = h.base_hp + stats.power * h.hp_per_power
-	d.damage = h.base_damage + main_v * h.damage_per_main
-	var as_mult: float = min(1.0 + stats.agility * h.attack_speed_per_agility, h.attack_speed_cap)
-	d.attack_cd = h.base_attack_cd / as_mult
-	d.armor = float(h.get("base_armor", 0.0)) + stats.agility * h.armor_per_agility
-	d.regen = float(h.regen)
-	# Сияние: сила умений и перезарядка (не быстрее, чем на cdr_cap)
-	d.spell_amp = 1.0 + stats.radiance * float(h.spell_amp_per_radiance)
-	d.cd_mult = max(1.0 / (1.0 + stats.radiance * float(h.cdr_per_radiance)), 1.0 - float(h.cdr_cap))
+	var nd := derived_for(stats)
+	for k in nd:
+		d[k] = nd[k]
 	if abil:
 		var au = abil.passive("aura")
 		if au != null:
@@ -284,6 +276,23 @@ func recalc() -> void:
 			d.regen += float(abil.val(au, "regen"))
 	if old_max > 0.0 and hero_dead <= 0.0:
 		hero_hp = min(hero_hp + max(0.0, d.max_hp - old_max), d.max_hp)
+
+
+## Статы → производные числа (без пассивок). Тот же расчёт показывает превью «Улучшить» в интерфейсе.
+func derived_for(st: Dictionary) -> Dictionary:
+	var h := C_hero
+	var main_v: float = st[h.main_stat]
+	var r := {}
+	r.max_hp = h.base_hp + st.power * h.hp_per_power
+	r.damage = h.base_damage + main_v * h.damage_per_main
+	var as_mult: float = min(1.0 + st.agility * h.attack_speed_per_agility, h.attack_speed_cap)
+	r.attack_cd = h.base_attack_cd / as_mult
+	r.armor = float(h.get("base_armor", 0.0)) + st.agility * h.armor_per_agility
+	r.regen = float(h.regen)
+	# Магия: сила умений и перезарядка (не быстрее, чем на cdr_cap)
+	r.spell_amp = 1.0 + st.radiance * float(h.spell_amp_per_radiance)
+	r.cd_mult = max(1.0 / (1.0 + st.radiance * float(h.cdr_per_radiance)), 1.0 - float(h.cdr_cap))
+	return r
 
 
 func armor_reduction(a: float) -> float:
@@ -753,7 +762,7 @@ func recall() -> void:
 	fx.append({"type": "ring", "p": hero_pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(0.6, 0.8, 1)})
 
 
-## Сколько стата даст «Огранить» сейчас: [прирост, потрачено].
+## Сколько стата даст «Улучшить» сейчас: [прирост, потрачено].
 ## stat = "all": только тройные линзы (+N ко всем трём).
 func facet_preview(stat: String) -> Array:
 	var g := gold
@@ -794,7 +803,7 @@ func facet(stat: String) -> void:
 
 
 static func stat_name(s: String) -> String:
-	return {"power": "Мощь", "agility": "Сноровка", "radiance": "Сияние", "all": "ко всем"}[s]
+	return {"power": "Сила", "agility": "Ловкость", "radiance": "Магия", "all": "ко всем"}[s]
 
 
 # ================= Твари =================

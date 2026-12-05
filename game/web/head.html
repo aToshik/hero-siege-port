@@ -1,0 +1,63 @@
+<!-- Источник для export_presets.cfg → html/head_include. Поменял здесь — вставь заново (экранировать кавычки). -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Маяк">
+<meta name="theme-color" content="#17151f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+html,body{touch-action:none;overscroll-behavior:none;background:#17151f}
+#lm-ios{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%);z-index:10;display:flex;align-items:center;gap:12px;padding:10px 14px 10px 18px;border:2px solid #dbb05c;border-radius:14px;background:rgba(26,20,33,.94);color:#f5ebd6;font:14px/1.3 -apple-system,system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.5);max-width:72vw}
+#lm-ios b{color:#ffe08c}
+#lm-ios button{flex:none;width:34px;height:34px;border:0;border-radius:17px;background:#3a2a4a;color:#f5ebd6;font-size:18px}
+</style>
+<script>
+(function(){
+  var d = document;
+  function fsEl(){ return d.fullscreenElement || d.webkitFullscreenElement; }
+  function canFs(){ var e = d.documentElement; return !!((e.requestFullscreen || e.webkitRequestFullscreen) && (d.fullscreenEnabled || d.webkitFullscreenEnabled)); }
+  function standalone(){ return matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+  function lockLandscape(){ try { screen.orientation.lock('landscape').catch(function(){}); } catch(e){} }
+  function goFs(){
+    if (fsEl() || !canFs()) return;
+    var e = d.documentElement, p;
+    try { p = e.requestFullscreen ? e.requestFullscreen({navigationUI: 'hide'}) : e.webkitRequestFullscreen(); } catch(err){ return; }
+    if (p && p.then) p.then(lockLandscape).catch(function(){}); else lockLandscape();
+  }
+  // Godot спрашивает: показывать ли кнопку «во весь экран»
+  window.lmFsSupported = function(){ return canFs() && !standalone(); };
+  window.lmToggleFullscreen = function(){
+    if (fsEl()) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); } else { goFs(); }
+  };
+  // Вырезы и закругления экрана (safe area) в CSS-пикселях: l,r,t,b,ширина окна,fs
+  window.lmInsets = function(){
+    var p = d.getElementById('lm-sa');
+    if (!p) {
+      p = d.createElement('div'); p.id = 'lm-sa';
+      p.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+      d.body.appendChild(p);
+    }
+    var s = getComputedStyle(p);
+    return [s.paddingLeft, s.paddingRight, s.paddingTop, s.paddingBottom].map(function(v){ return parseFloat(v) || 0; }).concat([innerWidth, window.lmFsSupported() ? 1 : 0]).join(',');
+  };
+  // Во весь экран по первому касанию (Android, iPad, компьютер)
+  var first = true;
+  function onFirst(){ if (!first) return; first = false; goFs(); }
+  d.addEventListener('pointerup', onFirst, true);
+  d.addEventListener('touchend', onFirst, true);
+  // iPhone: Fullscreen API нет, подсказываем «На экран Домой»
+  var ios = /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !canFs());
+  window.addEventListener('load', function(){
+    if (!ios || standalone() || canFs()) return;
+    try { if (localStorage.getItem('lm-ios-hint')) return; } catch(e){}
+    var t = d.createElement('div'); t.id = 'lm-ios';
+    t.innerHTML = '<span>Во весь экран: <b>Поделиться</b> → <b>На экран «Домой»</b>, потом запускайте игру с иконки Маяка</span><button aria-label="Закрыть">✕</button>';
+    function hide(){ t.remove(); try { localStorage.setItem('lm-ios-hint', '1'); } catch(e){} }
+    t.querySelector('button').addEventListener('click', hide);
+    d.body.appendChild(t);
+    setTimeout(function(){ if (t.parentNode) t.remove(); }, 15000);
+  });
+})();
+</script>
