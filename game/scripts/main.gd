@@ -22,6 +22,7 @@ var shot_at := 8.0
 var shot_scale := 1.0
 var flat := false
 var bench := false
+var autocast := false   # превью: герой сам жмёт умения
 var perf := false   # счётчик FPS: ?perf в адресе страницы или клавиша F3
 var off: PackedStringArray = []
 var bench_t := 0.0
@@ -58,6 +59,8 @@ func _ready() -> void:
 			preview_pos = Vector2(float(xy[0]), float(xy[1]))
 		elif a.begins_with("--off="):
 			off = a.substr(6).split(",")
+		elif a == "--autocast":
+			autocast = true
 		elif a == "--bench":
 			bench = true
 			Prof.on = true
@@ -195,7 +198,7 @@ func start(hk := "") -> void:
 	if hud:
 		hud.get_parent().queue_free()
 	Engine.time_scale = shot_scale if shot_path != "" else 1.0
-	picking = (shot_path == "" or force_pick) and not picked_once
+	picking = ((shot_path == "" and not bench) or force_pick) and not picked_once
 	if picking:
 		Engine.time_scale = 0.0
 	game = Node2D.new()
@@ -289,6 +292,9 @@ func _process(_delta: float) -> void:
 			var lh = game.local_hero()
 			if lh:
 				session.send_input(lh.mv, _delta)
+	if autocast and game and game.state == "play" and not picking:
+		for i in 3:
+			game.cast(i)
 	if not flat and Engine.time_scale > 0.0:
 		update_quality(_delta)
 	if bench and game:

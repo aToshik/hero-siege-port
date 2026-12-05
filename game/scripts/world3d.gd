@@ -10,10 +10,6 @@ const SOIL := Color(0.62, 0.48, 0.42)
 const BONE := Color(0.5, 0.44, 0.6)
 const ORIGIN := Vector2(640, 300)
 
-const HEROES := {
-	"signal": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["1H_Crossbow"], "attack": "Shoot", "scale": 1.2},
-	"smith": {"scene": "res://assets/heroes/Knight.glb", "keep": ["1H_Sword", "Round_Shield"], "attack": "Chop", "scale": 1.25},
-}
 const CREATURES := {
 	"melee": {"scene": "res://assets/creatures/Skeleton_Minion.glb", "weapon": "res://assets/creatures/Skeleton_Blade.gltf", "attack": "Chop", "scale": 0.88, "move": "Walk"},
 	"ranged": {"scene": "res://assets/creatures/Skeleton_Rogue.glb", "weapon": "res://assets/creatures/Skeleton_Crossbow.gltf", "attack": "Shoot", "scale": 0.85, "move": "Walk"},
@@ -714,8 +710,12 @@ func build_hero() -> void:
 	hero_vis.clear()
 	for h in game.heroes:
 		var mine: bool = h.slot == game.local_slot
-		var hc: Dictionary = HEROES.get(h.key, HEROES.signal)
-		var n := make_character(hc.scene, hc.keep, hc.scale)
+		var hc: Dictionary = HeroModels.get_cfg(h.key)
+		var n := scene(hc.scene)
+		n.scale = Vector3.ONE * hc.scale
+		HeroModels.dress(n, hc)
+		merge_skinned(n, "hero:" + h.key)
+		add_child(n)
 		var ap := anim_of(n)
 		set_loop(ap, ["Idle", "Run"])
 		play(ap, "Idle")
@@ -771,7 +771,7 @@ func _process(delta: float) -> void:
 	prewarm_step()
 	Prof.begin("w.hero"); sync_hero(rd); Prof.end("w.hero")
 	Prof.begin("w.units"); sync_units(rd); Prof.end("w.units")
-	Prof.begin("w.fx"); consume_fx(); update_effects(rd); Prof.end("w.fx")
+	Prof.begin("w.fx"); consume_fx(); update_effects(rd); sync_zones(rd); Prof.end("w.fx")
 	Prof.begin("w.world"); update_world(rd); update_camera(rd); Prof.end("w.world")
 
 
@@ -796,7 +796,7 @@ func sync_hero(delta: float) -> void:
 		var moved: bool = p.distance_to(v.last_pos) > 0.5
 		var face: Vector2 = h.dir
 		if h.attack_cd_left > v.prev_cd + 0.01:
-			var hk: Dictionary = HEROES.get(v.key, HEROES.signal)
+			var hk: Dictionary = HeroModels.get_cfg(v.key)
 			play(ap, hk.attack, 0.05, 1.6)
 			ap.queue("Run" if moved else "Idle")
 		elif moved:
@@ -930,10 +930,16 @@ func consume_fx() -> void:
 		if f.type == "shot":
 			var shooter = game.nearest_hero(f.a, 4.0)
 			var hero_shot: bool = shooter != null
-			if hero_shot and shooter.key == "smith":
+			var hc: Dictionary = HeroModels.get_cfg(shooter.key) if shooter != null else {}
+			var basic: bool = hero_shot and absf(float(f.max) - 0.12) < 0.005  # обычная атака героя
+			if basic and hc.get("melee", false):
 				spark(to3(f.b, 1.0), Color(1.0, 0.85, 0.6))  # удар клинком: искры на цели
+			elif basic:
+				bolt(f.a, f.b, hc.get("bolt", Color(1.0, 0.7, 0.3)), f.max)
+			elif hero_shot:
+				bolt(f.a, f.b, f.col, max(float(f.max), 0.2))  # снаряд умения
 			else:
-				bolt(f.a, f.b, Color(1.0, 0.7, 0.3) if hero_shot else Color(0.75, 0.35, 1.0), f.max)
+				bolt(f.a, f.b, Color(0.75, 0.35, 1.0), f.max)
 		elif f.type == "ring":
 			if f.p.distance_to(game.LH) < 2.0 and f.r < 60:
 				lamp_flicker()
@@ -1188,6 +1194,169 @@ func update_camera(delta: float) -> void:
 	var dist := cam_dist
 	cam.position = cam_target + Vector3(0, sin(pitch) * dist, cos(pitch) * dist)
 	cam.look_at(cam_target, Vector3.UP)
+
+
+# ======================= Зоны умений =======================
+# game.zones: {type, pos, r, t, col, ...}; стенка: type = "wall", x, hp, max_hp.
+
+var zone_vis: Array = []   # [{z (тот же словарь из game.zones), root, mat, kind, ...}]
+# словари сравниваются по содержимому, а hp/t меняются каждый кадр — ищем по is_same
+
+func zone_entry(z: Dictionary) -> Dictionary:
+	for v in zone_vis:
+		if is_same(v.z, z):
+			return v
+	var nv := make_zone(z)
+	nv["z"] = z
+	nv["last_hp"] = float(z.get("hp", 0.0))
+	zone_vis.append(nv)
+	return nv
+
+func sync_zones(delta: float) -> void:
+	var tsec := Time.get_ticks_msec() / 1000.0
+	for v in zone_vis:
+		v["seen"] = false
+	for z in game.zones:
+		var v := zone_entry(z)
+		v["seen"] = true
+		var root: Node3D = v.root
+		root.position = to3(z.pos)
+		match v.kind:
+			"wall":
+				var hr: float = clamp(z.hp / max(z.max_hp, 1.0), 0.0, 1.0)
+				root.scale.y = 0.4 + 0.6 * hr
+				if v.last_hp > z.hp:
+					root.position.x += randf_range(-0.08, 0.08)
+				v["last_hp"] = z.hp
+			"bell":
+				v.bell.rotation.z = sin(tsec * 3.0) * 0.35
+				v.mat.set_shader_parameter("fade", 0.3 + 0.12 * sin(tsec * 4.0))
+			"fire":
+				v.mat.set_shader_parameter("fade", 0.7 + 0.3 * sin(tsec * 13.0 + z.pos.x))
+			_:
+				v.mat.set_shader_parameter("fade", 0.6 + 0.15 * sin(tsec * 2.5))
+		if v.has("spin"):
+			v.spin.rotation.y += delta * 0.6
+		# в последние полсекунды зона гаснет
+		if z.t < 0.5 and v.has("mat") and v.kind != "wall":
+			v.mat.set_shader_parameter("fade", clamp(z.t * 2.0, 0.0, 1.0))
+	for i in range(zone_vis.size() - 1, -1, -1):
+		if not zone_vis[i].seen:
+			zone_vis[i].root.queue_free()
+			zone_vis.remove_at(i)
+
+func make_zone(z: Dictionary) -> Dictionary:
+	var root := Node3D.new()
+	add_child(root)
+	var r: float = float(z.get("r", 100.0)) / S
+	var col: Color = z.get("col", Color.WHITE)
+	if z.type == "wall":
+		# кованая стенка поперёк моста: щиты с шипами
+		var iron := StandardMaterial3D.new()
+		iron.albedo_color = Color(0.62, 0.62, 0.68)
+		iron.metallic = 0.15
+		iron.roughness = 0.6
+		var hot := StandardMaterial3D.new()
+		hot.albedo_color = Color(1.0, 0.5, 0.2)
+		hot.emission_enabled = true
+		hot.emission = Color(1.0, 0.45, 0.1)
+		hot.emission_energy_multiplier = 1.2
+		var width: float = game.BRIDGE.size.y / S
+		var n := 5
+		for i in n:
+			var zz: float = -width / 2 + width * (i + 0.5) / n
+			var plate := box(Vector3(0.7, 1.8, width / n - 0.08), iron)
+			plate.position = Vector3(0, 0.9, zz)
+			plate.rotation.z = 0.12 if i % 2 == 0 else -0.08
+			root.add_child(plate)
+			var spike := cyl(0.0, 0.2, 0.7, 6, iron)
+			spike.position = Vector3(0, 2.1, zz)
+			root.add_child(spike)
+		var seam := box(Vector3(0.75, 0.14, width), hot)
+		seam.position = Vector3(0, 1.1, 0)
+		root.add_child(seam)
+		ring_fx(z.pos, 1.8, Color(1.0, 0.6, 0.3), 0.4)
+		return {"root": root, "kind": "wall"}
+	var kind := "disc"
+	if z.type in ["puddle", "ash_rain"]:
+		kind = "fire"
+	elif z.type == "bell":
+		kind = "bell"
+	var disc := MeshInstance3D.new()
+	disc.mesh = ring_mesh_get()
+	var m := ShaderMaterial.new()
+	m.shader = ring_shader
+	m.set_shader_parameter("col", col)
+	disc.material_override = m
+	disc.scale = Vector3(r, 1, r)
+	disc.position.y = 0.08
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(disc)
+	var out := {"root": root, "mat": m, "kind": kind}
+	if z.type in ["veil", "thrall", "anvil"]:
+		# второе, медленно вращающееся кольцо: «живая» зона
+		var d2 := MeshInstance3D.new()
+		d2.mesh = ring_mesh_get()
+		var m2 := ShaderMaterial.new()
+		m2.shader = ring_shader
+		m2.set_shader_parameter("col", col * 0.7)
+		m2.set_shader_parameter("fade", 0.5)
+		d2.material_override = m2
+		d2.scale = Vector3(r * 0.7, 1, r * 0.7)
+		d2.position.y = 0.1
+		root.add_child(d2)
+		out.spin = d2
+	if kind == "bell":
+		var gold := StandardMaterial3D.new()
+		gold.albedo_color = Color(0.95, 0.75, 0.3)
+		gold.metallic = 0.7
+		gold.roughness = 0.35
+		gold.emission_enabled = true
+		gold.emission = Color(0.6, 0.45, 0.1)
+		var pivot := Node3D.new()
+		pivot.position.y = 2.6
+		root.add_child(pivot)
+		var bell := cyl(0.25, 0.7, 0.9, 10, gold)
+		bell.position.y = -0.5
+		pivot.add_child(bell)
+		var tongue := cyl(0.06, 0.06, 0.5, 6, gold)
+		tongue.position.y = -0.9
+		pivot.add_child(tongue)
+		out.bell = pivot
+	if kind == "fire" or z.type == "veil":
+		var pp := CPUParticles3D.new()
+		pp.amount = 16 if z.type == "ash_rain" else 10
+		pp.lifetime = 1.2
+		pp.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		pp.emission_sphere_radius = r * 0.8
+		pp.direction = Vector3.DOWN if z.type == "ash_rain" else Vector3.UP
+		pp.spread = 15
+		pp.gravity = Vector3(0, -6, 0) if z.type == "ash_rain" else Vector3(0, 0.6, 0)
+		pp.initial_velocity_min = 0.5
+		pp.initial_velocity_max = 1.5
+		pp.scale_amount_min = 0.3
+		pp.scale_amount_max = 0.7
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.5, 0.5)
+		var pm := StandardMaterial3D.new()
+		pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		pm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		pm.albedo_texture = soft_dot()
+		pm.albedo_color = col
+		qm.material = pm
+		pp.mesh = qm
+		pp.position.y = 5.0 if z.type == "ash_rain" else 0.3
+		root.add_child(pp)
+	return out
+
+
+func ring_mesh_get() -> PlaneMesh:
+	if ring_mesh == null:
+		ring_mesh = PlaneMesh.new()
+		ring_mesh.size = Vector2(2, 2)
+	return ring_mesh
 
 
 ## Точка мира → экран (для полосок здоровья в HUD).

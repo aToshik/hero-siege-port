@@ -304,7 +304,7 @@ func _draw() -> void:
 
 func draw_pick(S: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.6))
-	text_c(Vector2(S.x / 2, 190), "Кто встанет на мост?", 34, GOLD_HI)
+	text_c(Vector2(S.x / 2, max(170.0, S.y / 2 - 190)), "Кто встанет на мост?", 34, GOLD_HI)
 	# Карточки из heroes.json: только герои с playable = true (у остальных ещё нет 3D-модели)
 	var cards := []
 	for k in game.C_heroes.order:
@@ -312,19 +312,26 @@ func draw_pick(S: Vector2) -> void:
 		if hd.get("playable", false):
 			cards.append([k, hd.name, hd.get("blurb", hd.get("role", ""))])
 	var n := cards.size()
+	var cols: int = min(n, 3)
+	var rows: int = int(ceil(n / 3.0))
+	var cw := 395.0
+	var ch := 150.0
+	var x0 := S.x / 2 - (cols * (cw + 12) - 12) / 2
+	var y0: float = max(220.0, S.y / 2 - (rows * (ch + 16) - 16) / 2 + 20)
+	var tints := [Color(0.22, 0.32, 0.3), Color(0.35, 0.22, 0.16), Color(0.2, 0.25, 0.38), Color(0.38, 0.32, 0.16), Color(0.3, 0.22, 0.2), Color(0.38, 0.18, 0.12)]
 	for i in n:
-		var r := Rect2(S.x / 2 - 350 * n / 2.0 + 20 + i * 350, 230, 310, 250)
+		var r := Rect2(x0 + (i % 3) * (cw + 12), y0 + (i / 3) * (ch + 16), cw, ch)
 		buttons.append({"id": "pick_" + cards[i][0], "rect": r})
-		panel(r, 18, GOLD, PANEL_HI, 3)
-		var c := r.position + Vector2(r.size.x / 2, 82)
+		panel(r, 16, GOLD, PANEL_HI, 3)
+		var c := r.position + Vector2(72, ch / 2)
 		draw_circle(c, 52, Color(0.05, 0.04, 0.07))
-		draw_circle(c, 48, Color(0.22, 0.32, 0.3) if i == 0 else Color(0.35, 0.22, 0.16))
+		draw_circle(c, 48, tints[i % tints.size()])
 		portrait(c, cards[i][0], 1.4)
 		draw_arc(c, 52, 0, TAU, 48, GOLD, 3, true)
-		text_c(r.position + Vector2(r.size.x / 2, 172), cards[i][1], 26, GOLD_HI)
+		text(r.position + Vector2(140, 48), cards[i][1], 24, GOLD_HI)
 		var lines: PackedStringArray = cards[i][2].split("\n")
 		for k in lines.size():
-			text_c(r.position + Vector2(r.size.x / 2, 202 + k * 22), lines[k], 16, INK)
+			text(r.position + Vector2(140, 78 + k * 22), lines[k], 14, INK)
 
 
 ## Портрет: живая модель героя в круге.

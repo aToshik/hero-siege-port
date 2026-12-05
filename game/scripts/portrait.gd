@@ -1,23 +1,14 @@
 extends SubViewport
 ## Живой портрет Смотрителя: модель героя в своём маленьком 3D-мире, камера на лицо.
 
-const MODELS := {
-	"signal": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["1H_Crossbow"]},
-	"smith": {"scene": "res://assets/heroes/Knight.glb", "keep": ["1H_Sword", "Round_Shield"]},
-}
-
 func setup(key: String) -> void:
 	size = Vector2i(128, 128)
 	own_world_3d = true
 	transparent_bg = true
 	render_target_update_mode = SubViewport.UPDATE_ONCE
-	var m: Dictionary = MODELS.get(key, MODELS.signal)  # пока у героя нет своей модели
+	var m: Dictionary = HeroModels.get_cfg(key)
 	var n: Node3D = load(m.scene).instantiate()
-	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		var nm: String = mi.name
-		var gear := nm.begins_with("1H_") or nm.begins_with("2H_") or nm.contains("Shield") or nm in ["Mug", "Knife", "Knife_Offhand", "Throwable", "Barbarian_Hat"]
-		if gear and not (nm in m.keep):
-			mi.visible = false
+	HeroModels.dress(n, m)
 	n.rotation.y = 0.35
 	add_child(n)
 	var ap := n.find_child("AnimationPlayer", true, false) as AnimationPlayer
