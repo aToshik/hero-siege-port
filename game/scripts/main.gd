@@ -70,9 +70,9 @@ func _ready() -> void:
 			flat = true
 		elif a.begins_with("--cam-dist="):
 			cam_dist = float(a.substr(11))
-		elif a.begins_with("--players="):
+		elif a.begins_with("--players=") and bot_players.is_empty():
 			var ks := a.substr(10).split(",")
-			for i in ks.size():
+			for i in min(ks.size(), 4):
 				bot_players.append({"slot": i, "key": ks[i]})
 		elif a.begins_with("--relay="):
 			relay_arg = a.substr(8)

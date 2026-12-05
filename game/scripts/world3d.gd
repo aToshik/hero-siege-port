@@ -1226,7 +1226,7 @@ func sync_zones(delta: float) -> void:
 				var hr: float = clamp(z.hp / max(z.max_hp, 1.0), 0.0, 1.0)
 				root.scale.y = 0.4 + 0.6 * hr
 				if v.last_hp > z.hp:
-					root.position.x += randf_range(-0.08, 0.08)
+					root.position += Vector3(randf_range(-0.08, 0.08), 0, randf_range(-0.08, 0.08))
 				v["last_hp"] = z.hp
 			"bell":
 				v.bell.rotation.z = sin(tsec * 3.0) * 0.35
@@ -1276,6 +1276,9 @@ func make_zone(z: Dictionary) -> Dictionary:
 		seam.position = Vector3(0, 1.1, 0)
 		root.add_child(seam)
 		ring_fx(z.pos, 1.8, Color(1.0, 0.6, 0.3), 0.4)
+		# в коопе стенка бывает на западном, северном или южном мосту: поворачиваем поперёк него
+		var wd: Vector2 = z.get("dir", Vector2.RIGHT)
+		root.rotation.y = atan2(-wd.y, wd.x)
 		return {"root": root, "kind": "wall"}
 	var kind := "disc"
 	if z.type in ["puddle", "ash_rain"]:

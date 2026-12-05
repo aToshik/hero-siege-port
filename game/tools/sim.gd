@@ -31,7 +31,7 @@ func _initialize():
 					keys.append(order[i % order.size()])
 			else:
 				keys = Array(v.split(","))
-			for i in keys.size():
+			for i in min(keys.size(), 4):
 				main.bot_players.append({"slot": i, "key": keys[i]})
 	root.add_child(main)
 
