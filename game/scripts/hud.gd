@@ -83,7 +83,9 @@ func show_banner(msg: String) -> void:
 
 
 func _process(delta: float) -> void:
-	size = get_viewport_rect().size
+	# на 16:9 места меньше: масштаб такой, чтобы ширина HUD была не меньше 1150
+	uk = clamp(get_viewport_rect().size.x / 1150.0, 1.0, main.ui_scale) if main != null else 1.0
+	size = get_viewport_rect().size / uk
 	if attack_index >= 0:
 		attack_t = (Time.get_ticks_msec() - attack_t0) / 1000.0   # реальное время, без учёта x2/x4
 		if not attack_toggled and attack_t >= HOLD_AUTO:
@@ -105,6 +107,9 @@ func _process(delta: float) -> void:
 # ================= Ввод =================
 
 func _input(event: InputEvent) -> void:
+	if (event is InputEventScreenTouch or event is InputEventScreenDrag) and uk != 1.0:
+		event = event.duplicate()
+		event.position /= uk
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var id = hit(event.position)
@@ -128,7 +133,7 @@ func _input(event: InputEvent) -> void:
 				press("menu")   # тап мимо меню закрывает его
 				get_viewport().set_input_as_handled()
 				return
-			if joy_index == -1 and not help_open and event.position.x < size.x * 0.5 and event.position.y > ins.t + 120:
+			if joy_index == -1 and not help_open and event.position.x < size.x * 0.5 and event.position.y > ins.t / uk + 120:
 				joy_index = event.index
 				joy_base = event.position
 				joy_knob = event.position
@@ -392,6 +397,11 @@ const STAT_COL := {"power": Color(0.95, 0.45, 0.35), "agility": Color(0.45, 0.9,
 
 
 var fake_ins := {}
+var cd_prev := {}       # прошлый остаток кулдауна по кнопке: ловим момент готовности
+var ready_flash := {}   # кнопка -> мс, когда умение стало готово (вспышка)
+## Масштаб всего HUD: на телефоне кнопки крупнее (по плейтесту «всё очень мелкое»). HUD рисуется
+## в своих координатах S = экран / uk, ввод переводится в них же в _input.
+var uk := 1.0
 
 func update_insets() -> void:
 	if not fake_ins.is_empty():
@@ -418,7 +428,8 @@ func update_insets() -> void:
 
 
 func _draw() -> void:
-	var S := get_viewport_rect().size
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(uk, uk))
+	var S := get_viewport_rect().size / uk
 	buttons.clear()
 	if game == null:
 		return
@@ -426,10 +437,10 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, S), Color(0, 0, 0, 0.85))
 		text_c(S / 2, "Поверните телефон горизонтально", 34, Color.WHITE)
 		return
-	var L: float = ins.l + EDGE
-	var R: float = S.x - ins.r - EDGE
-	var T: float = ins.t + EDGE_T
-	var B: float = S.y - ins.b - EDGE_B
+	var L: float = ins.l / uk + EDGE
+	var R: float = S.x - ins.r / uk - EDGE
+	var T: float = ins.t / uk + EDGE_T
+	var B: float = S.y - ins.b / uk - EDGE_B
 
 	# --- Слева сверху: Смотритель (тап — подсказка по прокачке) ---
 	var hp_r := Rect2(L, T, 350, 100)
@@ -474,8 +485,10 @@ func _draw() -> void:
 
 	# --- Центр: Свет Маяка ---
 	var ratio: float = clamp(game.light / game.light_max, 0, 1)
-	var lw := 380.0
-	var lr := Rect2(max(S.x / 2 - lw / 2, hp_r.end.x + 16), T, lw, 70)
+	# между панелью героя и баром золота (на узких экранах бар сжимается)
+	var gold_x := R - 58 - 300.0
+	var lw: float = min(380.0, gold_x - 12 - (hp_r.end.x + 16))
+	var lr := Rect2(clamp(S.x / 2 - lw / 2, hp_r.end.x + 16, gold_x - 12 - lw), T, lw, 70)
 	panel(lr, 14, MIST if game.storm else GOLD)
 	lighthouse_icon(Vector2(lr.position.x + 30, T + 34), ratio)
 	gem_bar(Rect2(lr.position.x + 56, T + 12, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
@@ -515,19 +528,22 @@ func _draw() -> void:
 		draw_circle(hb, 30, Color(GOLD, 0.12))
 
 	# --- Раскладка как в мобильных MOBA: большая кнопка атаки в углу, умения дугой вокруг неё,
-	# маленькая пассивка снаружи дуги, ряд действий («К Маяку») внизу левее дуги.
+	# ряд действий внизу левее дуги: «К Маяку» и пассивка (над рядом свободно для «+»).
 	# Очки навыков: на умении, которое можно изучить или поднять, горит «+» (тап по нему тратит очко).
 	var C := Vector2(R - 70, B - 76)
+	atk_c = C
 	draw_attack(C, 68.0)
 	var ab_l = game.abil
 	var acts: Array = ab_l.active_list()
-	var spots := [[C + arc_pt(200, 182), 52.0], [C + arc_pt(200, 134), 52.0], [C + arc_pt(205, 88), 56.0]]
+	var spots := [[C + arc_pt(208, 184), 52.0], [C + arc_pt(208, 134), 52.0], [C + arc_pt(218, 86), 56.0]]
 	for i in min(acts.size(), 3):
 		var ab: Dictionary = acts[i]
 		var li: int = ab_l.list.find(ab)
 		var rk: int = ab_l.rank(ab)
 		var can: bool = ab_l.can_learn(ab)
 		var locked: int = 0 if rk > 0 or can else ab_l.req_level(ab, 1)
+		if i == 2:
+			ult_ring(spots[i][0], spots[i][1], rk > 0)
 		ability("ab%d" % i, spots[i][0], spots[i][1], ab.name, ab_l.cd_left.get(ab.id, 0.0), ab_l.cooldown(ab), String(ab.get("icon", ab.type)), locked, rk, ab_l.max_rank(ab), "learn%d" % li if can else "")
 	for li in ab_l.list.size():
 		var pa: Dictionary = ab_l.list[li]
@@ -535,7 +551,7 @@ func _draw() -> void:
 			continue
 		var prk: int = ab_l.rank(pa)
 		var pcan: bool = ab_l.can_learn(pa)
-		ability("passive", C + arc_pt(262, 160), 32.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
+		ability("passive", Vector2(spots[0][0].x - 128 - 108, B - 46), 32.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
 	# ряд действий
 	ability("recall", Vector2(spots[0][0].x - 128, B - 46), 36, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
 	for lb in learn_badges:
@@ -563,9 +579,9 @@ func _draw() -> void:
 	if banner_t > 0:
 		var a: float = clamp(banner_t, 0, 1)
 		var bw := font.get_string_size(banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 80
-		var br := Rect2(S.x / 2 - bw / 2, T + 86, bw, 44)
+		var br := Rect2(S.x / 2 - bw / 2, T + 160, bw, 44)
 		panel(br, 22, Color(GOLD, a), Color(0.1, 0.06, 0.14, 0.85 * a))
-		text_c(Vector2(S.x / 2, T + 115), banner, 22, Color(INK, a))
+		text_c(Vector2(S.x / 2, T + 189), banner, 22, Color(INK, a))
 
 	# --- Выбор героя ---
 	if main.picking:
@@ -1167,18 +1183,36 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 		draw_arc(c, r, 0, TAU, 48, Color(GOLD, 0.7), 3, true)
 		text_c(c + Vector2(0, r + 17), label, 13, Color(INK, 0.85))
 		return
+	# кулдаун как в мобильных MOBA: тёмный сектор убывает по часовой, по краю бежит светлая стрелка,
+	# секунды в центре (последнюю — с десятыми), в момент готовности вспышка и расходящееся кольцо
+	var now := Time.get_ticks_msec()
+	if float(cd_prev.get(id, 0.0)) > 0.0 and ready:
+		ready_flash[id] = now
+	cd_prev[id] = cd_left
 	if not ready:
 		var frac: float = clamp(cd_left / max(cd, 0.01), 0, 1)
+		draw_circle(c, r, Color(0, 0, 0, 0.25))
+		var a0 := -PI / 2 + TAU * (1.0 - frac)
 		var pts := PackedVector2Array([c])
 		for i in 33:
-			var a := -PI / 2 + TAU * frac * i / 32.0
+			var a := a0 + TAU * frac * i / 32.0
 			pts.append(c + Vector2(cos(a), sin(a)) * r)
-		if pts.size() > 2:
-			draw_colored_polygon(pts, Color(0, 0, 0, 0.6))
-		text_c(c + Vector2(0, 11), "%d" % int(ceil(cd_left)), 30, INK)
-	draw_arc(c, r, 0, TAU, 64, GOLD_HI if ready else Color(GOLD, 0.5), 4, true)
-	if ready:
+		draw_colored_polygon(pts, Color(0, 0, 0, 0.55))
+		var hand := Vector2.from_angle(a0)
+		draw_line(c, c + hand * r, Color(GOLD_HI, 0.85), 3, true)
+		draw_arc(c, r, -PI / 2, a0, 48, Color(GOLD_HI, 0.9), 4, true)   # пройденная часть обода
+		draw_arc(c, r, a0, -PI / 2 + TAU, 48, Color(GOLD, 0.35), 4, true)
+		var t := "%.1f" % cd_left if cd_left < 1.0 else "%d" % int(ceil(cd_left))
+		text_c(c + Vector2(1, 13), t, 30, Color(0, 0, 0, 0.7))
+		text_c(c + Vector2(0, 11), t, 30, INK)
+	else:
+		draw_arc(c, r, 0, TAU, 64, GOLD_HI, 4, true)
 		draw_arc(c, r + 6, 0, TAU, 64, Color(GOLD_HI, 0.25), 3, true)
+	var ft := (now - int(ready_flash.get(id, -100000))) / 1000.0
+	if ft < 0.5:
+		var k := 1.0 - ft / 0.5
+		draw_circle(c, r, Color(1.0, 0.95, 0.75, 0.55 * k * k))
+		draw_arc(c, r + 4 + ft * 50, 0, TAU, 64, Color(GOLD_HI, k), 5 * k + 1, true)
 	text_c(c + Vector2(0, r + 19), label, 15, INK)
 
 
@@ -1211,22 +1245,39 @@ func draw_attack(c: Vector2, r: float) -> void:
 		draw_arc(c, r + 9, -PI / 2, -PI / 2 + TAU * f, 48, Color(GOLD_HI, 0.9), 5, true)
 
 
+var atk_c := Vector2.ZERO   # центр кнопки атаки: от него «+» выносятся наружу
 var learn_badges := []  # [id, центр, радиус] — «+» рисуем поверх всех кнопок умений
 
 
-## «+» на умении: золотой кружок в правом верхнем углу кнопки, пульсирует. Попадание по нему важнее самой кнопки.
+## Ульта выделена: фиолетовое сияние и золотая «корона» лучей вокруг кнопки.
+func ult_ring(c: Vector2, r: float, learned: bool) -> void:
+	var a := 1.0 if learned else 0.55
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 400.0)
+	draw_circle(c, r + 14, Color(0.55, 0.3, 0.95, (0.16 + 0.1 * pulse) * a))
+	draw_arc(c, r + 9, 0, TAU, 64, Color(0.78, 0.55, 1.0, 0.9 * a), 3, true)
+	for k in 12:
+		var d := Vector2.from_angle(TAU * k / 12.0 - PI / 2)
+		var l := 7.0 if k % 3 == 0 else 4.0
+		draw_line(c + d * (r + 11), c + d * (r + 11 + l), Color(GOLD_HI, 0.95 * a), 3 if k % 3 == 0 else 2, true)
+
+
+## «+» как в Mobile Legends: отдельная круглая кнопка снаружи умения (от кнопки атаки вверх-наружу),
+## крупная и с большой зоной касания. Кладётся в конец buttons: hit() идёт с конца, значит «+» важнее умения под ним.
 func learn_badge(id: String, c: Vector2, r: float) -> void:
-	var br: float = clamp(r * 0.36, 15.0, 22.0)
-	var p := c + Vector2(r * 0.74, -r * 0.74)
-	buttons.push_front({"id": id, "c": p, "r": br + 6})
+	var br := 21.0
+	var dir := (c - atk_c).normalized() if c.distance_to(atk_c) > 1.0 else Vector2.UP
+	dir = (dir + Vector2(0, -0.9)).normalized()
+	var p := c + dir * (r + br + 6)
+	buttons.append({"id": id, "c": p, "r": br + 13})
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 180.0)
 	draw_arc(c, r + 5, 0, TAU, 64, Color(GOLD_HI, 0.35 + 0.4 * pulse), 4, true)
-	draw_circle(p + Vector2(0, 2), br + 2, Color(0, 0, 0, 0.45))
+	draw_circle(p + Vector2(0, 3), br + 3, Color(0, 0, 0, 0.45))
+	draw_circle(p, br + 4 * pulse, Color(GOLD_HI, 0.25))
 	draw_circle(p, br, Color(0.95, 0.74, 0.3))
-	draw_arc(p, br, 0, TAU, 32, Color(1, 0.95, 0.8), 2, true)
+	draw_arc(p, br, 0, TAU, 32, Color(1, 0.95, 0.8), 2.5, true)
 	var w := br * 0.55
-	draw_line(p - Vector2(w, 0), p + Vector2(w, 0), Color(0.2, 0.1, 0.05), 4, true)
-	draw_line(p - Vector2(0, w), p + Vector2(0, w), Color(0.2, 0.1, 0.05), 4, true)
+	draw_line(p - Vector2(w, 0), p + Vector2(w, 0), Color(0.2, 0.1, 0.05), 5, true)
+	draw_line(p - Vector2(0, w), p + Vector2(0, w), Color(0.2, 0.1, 0.05), 5, true)
 
 
 var icon_cache := {}
