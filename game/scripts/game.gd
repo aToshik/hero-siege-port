@@ -8,22 +8,40 @@ extends Node2D
 ## net_role: solo / host (считает бой) / guest (только рисует снимки, см. net/snapshot.gd).
 
 # --- Геометрия арены (мировые координаты 1280×720) ---
+# Площадь Маяка — большой остров, как центр с замком в X Hero Siege: вокруг Маяка место
+# под лавки и порталы (SHOP_SPOTS, PORTAL_SPOTS). Мосты и гнёзда отодвинуты на ISLAND_GROW,
+# поэтому сами мосты (длина, ширина, бой на них) не изменились.
 const LH := Vector2(170, 300)          # Маяк
 const LH_R := 46.0
-const ISLAND_R := 165.0
-const BRIDGE := Rect2(290, 205, 950, 190)  # мост: x 290..1240, y 205..395 (низ экрана под кнопки)
-const NEST_POS := Vector2(1185, 300)
-const SPAWN_X := 1130.0
+const ISLAND_GROW := 177.0              # на сколько остров шире прежнего (165 → 342)
+const ISLAND_R := 165.0 + ISLAND_GROW
+const BRIDGE := Rect2(290 + ISLAND_GROW, 205, 950, 190)  # мост слота 0 (на восток)
+const NEST_POS := Vector2(1185 + ISLAND_GROW, 300)
+const SPAWN_X := 1130.0 + ISLAND_GROW
 const AGGRO_R := 210.0
 
 # --- Мосты: Маяк в центре, мост на каждую сторону света. Мост i принадлежит слоту i. ---
 const BRIDGE_DIRS := [Vector2(1, 0), Vector2(-1, 0), Vector2(0, -1), Vector2(0, 1)]
-const BRIDGE_START := 120.0   # от центра Маяка до начала моста
-const BRIDGE_END := 1070.0    # до конца моста
+const BRIDGE_START := 120.0 + ISLAND_GROW   # от центра Маяка до начала моста
+const BRIDGE_END := 1070.0 + ISLAND_GROW    # до конца моста
 const BRIDGE_HW := 95.0       # половина ширины
-const NEST_DIST := 1015.0
-const SPAWN_DIST := 960.0
-const HOME_DIST := 90.0       # где герой появляется и возрождается
+const NEST_DIST := 1015.0 + ISLAND_GROW
+const SPAWN_DIST := 960.0 + ISLAND_GROW
+const HOME_DIST := 90.0 + ISLAND_GROW * 0.6   # где герой появляется и возрождается: ближе к своему мосту
+
+# --- Места под будущие постройки площади (смещение от Маяка, пиксели симуляции) ---
+# Мосты идут по осям, поэтому всё строится по диагоналям, между мостами.
+# Лавки: по две в каждой четверти, ближе к Маяку. Порталы: по одному в четверти, у края острова.
+const SHOP_R := 235.0
+const SHOP_SPOTS := [
+	Vector2(cos(PI * 0.25 - 0.33), sin(PI * 0.25 - 0.33)) * SHOP_R, Vector2(cos(PI * 0.25 + 0.33), sin(PI * 0.25 + 0.33)) * SHOP_R,
+	Vector2(cos(PI * 0.75 - 0.33), sin(PI * 0.75 - 0.33)) * SHOP_R, Vector2(cos(PI * 0.75 + 0.33), sin(PI * 0.75 + 0.33)) * SHOP_R,
+	Vector2(cos(PI * 1.25 - 0.33), sin(PI * 1.25 - 0.33)) * SHOP_R, Vector2(cos(PI * 1.25 + 0.33), sin(PI * 1.25 + 0.33)) * SHOP_R,
+	Vector2(cos(PI * 1.75 - 0.33), sin(PI * 1.75 - 0.33)) * SHOP_R, Vector2(cos(PI * 1.75 + 0.33), sin(PI * 1.75 + 0.33)) * SHOP_R,
+]
+const PORTAL_SPOTS := [Vector2(205, 205), Vector2(-205, 205), Vector2(-205, -205), Vector2(205, -205)]
+const SPOT_R := 34.0     # радиус площадки под лавку
+const PORTAL_R := 48.0   # радиус круга портала
 
 const AbilitiesScript = preload("res://scripts/abilities.gd")
 
@@ -914,6 +932,7 @@ func buy_item(id: String) -> void:
 	items.append(id)
 	gold -= int(pl.gold)
 	amber -= int(pl.amber)
+	fx.append({"type": "snd", "id": "craft" if use.size() > 0 else "buy", "p": hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})  # звук (audio.gd)
 	fx.append({"type": "ring", "p": hero_pos, "r": 36, "t": 0.35, "max": 0.35, "col": Color(1, 0.85, 0.4)})
 	recalc_all()
 
@@ -927,6 +946,7 @@ func sell_item(slot_i: int) -> void:
 	var id: String = items[slot_i]
 	items.remove_at(slot_i)
 	gold += int(item_full_price(id) * float(C_items.get("sell_share", 0.5)))
+	fx.append({"type": "snd", "id": "sell", "p": hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})
 	recalc_all()
 
 
