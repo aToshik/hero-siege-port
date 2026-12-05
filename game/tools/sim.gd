@@ -24,7 +24,10 @@ func _initialize():
 
 func _process(delta):
 	frames += 1
-	g = main.game
+	if frames > 30 * 1300:
+		print("RESULT ERROR: забег не запустился или завис")
+		return true
+	g = main.get("game")
 	if g == null or g.hud == null:
 		return false
 	var target := Vector2(420, 300)
