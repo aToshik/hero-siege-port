@@ -22,8 +22,22 @@ var font: Font
 var buttons := []   # [{id, rect|circle}]
 
 
+var portraits := {}   # ключ героя -> SubViewport с живым портретом
+
+func get_portrait(key: String) -> Texture2D:
+	if not portraits.has(key):
+		var vp := SubViewport.new()
+		vp.set_script(load("res://scripts/portrait.gd"))
+		add_child(vp)
+		vp.setup(key)
+		portraits[key] = vp
+	return portraits[key].get_texture()
+
+
 func _ready() -> void:
 	font = ThemeDB.fallback_font
+	if ResourceLoader.exists("res://assets/ui/font.ttf"):
+		font = load("res://assets/ui/font.ttf")
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -87,6 +101,10 @@ func hit(p: Vector2):
 
 
 func press(id: String) -> void:
+	if main.picking:
+		if id.begins_with("pick_"):
+			main.pick(id.substr(5))
+		return
 	if game.state != "play":
 		if id == "restart":
 			main.start()
@@ -110,6 +128,52 @@ func press(id: String) -> void:
 
 
 # ================= Отрисовка =================
+# Стиль: тёмные резные панели с золотой каймой, как в классических RTS, но свои формы и цвета.
+
+const GOLD := Color(0.86, 0.69, 0.36)
+const GOLD_HI := Color(1.0, 0.88, 0.55)
+const PANEL := Color(0.1, 0.08, 0.13, 0.9)
+const PANEL_HI := Color(0.2, 0.15, 0.24, 0.95)
+const INK := Color(0.96, 0.92, 0.84)
+const MIST := Color(0.72, 0.42, 1.0)
+
+func panel(r: Rect2, radius := 10, border := GOLD, bg := PANEL, bw := 2) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(bw)
+	sb.set_corner_radius_all(radius)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 6
+	sb.anti_aliasing = true
+	draw_style_box(sb, r)
+	# внутренний тонкий кант
+	var sb2 := StyleBoxFlat.new()
+	sb2.draw_center = false
+	sb2.border_color = Color(border, 0.25)
+	sb2.set_border_width_all(1)
+	sb2.set_corner_radius_all(max(radius - 3, 0))
+	draw_style_box(sb2, r.grow(-4))
+
+
+func gem_bar(r: Rect2, v: float, col: Color, back := Color(0.05, 0.04, 0.07)) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = back
+	sb.set_corner_radius_all(int(r.size.y / 2))
+	sb.border_color = Color(GOLD, 0.8)
+	sb.set_border_width_all(2)
+	draw_style_box(sb, r)
+	var w: float = (r.size.x - 6) * clamp(v, 0.0, 1.0)
+	if w > 2:
+		var f := StyleBoxFlat.new()
+		f.bg_color = col
+		f.set_corner_radius_all(int((r.size.y - 6) / 2))
+		draw_style_box(f, Rect2(r.position + Vector2(3, 3), Vector2(w, r.size.y - 6)))
+		var g := StyleBoxFlat.new()
+		g.bg_color = Color(1, 1, 1, 0.22)
+		g.set_corner_radius_all(int((r.size.y - 6) / 4))
+		draw_style_box(g, Rect2(r.position + Vector2(5, 4), Vector2(max(w - 4, 0), (r.size.y - 6) * 0.35)))
+
 
 func _draw() -> void:
 	var S := get_viewport_rect().size
@@ -121,94 +185,227 @@ func _draw() -> void:
 		text_c(S / 2, "Поверните телефон горизонтально", 34, Color.WHITE)
 		return
 
-	# --- Верхняя панель ---
-	draw_rect(Rect2(0, 0, S.x, 84), Color(0, 0, 0, 0.45))
-	var to_wave: float = game.next_wave_at - game.time
-	text(Vector2(16, 34), "%s   Угроза %d   Волна %d через %s" % [game.fmt_time(game.time), game.tier, game.wave_n + 1, game.fmt_time(ceil(to_wave))], 26, Color.WHITE)
-	var hp_txt := "мёртв, %d с" % int(ceil(game.hero_dead)) if game.hero_dead > 0 else "%d/%d" % [int(game.hero_hp), int(game.d.max_hp)]
-	text(Vector2(16, 70), "Ур. %d   HP %s   М %d  С %d  Си %d" % [game.level, hp_txt, game.stats.power, game.stats.agility, game.stats.radiance], 22, Color(0.8, 0.9, 1))
+	# --- Слева сверху: Смотритель ---
+	var hp_r := Rect2(12, 10, 330, 92)
+	panel(hp_r, 14)
+	var pc := Vector2(56, 56)
+	draw_circle(pc, 38, Color(0.05, 0.04, 0.07))
+	draw_circle(pc, 34, Color(0.22, 0.32, 0.3) if main.hero_key == "signal" else Color(0.35, 0.22, 0.16))
+	portrait(pc, main.hero_key)
+	draw_arc(pc, 38, 0, TAU, 48, GOLD, 3, true)
+	# уровень в медальоне
+	draw_circle(pc + Vector2(26, 26), 15, Color(0.12, 0.09, 0.15))
+	draw_arc(pc + Vector2(26, 26), 15, 0, TAU, 32, GOLD_HI, 2, true)
+	text_c(pc + Vector2(26, 33), str(game.level), 18, GOLD_HI)
+	text(Vector2(104, 34), String(game.C_hero.get("name", "Смотритель")), 20, GOLD_HI)
+	var hp_v: float = 0.0 if game.hero_dead > 0 else game.hero_hp / game.d.max_hp
+	gem_bar(Rect2(104, 42, 226, 20), hp_v, Color(0.3, 0.85, 0.35))
+	var hp_txt := "пал · %d с" % int(ceil(game.hero_dead)) if game.hero_dead > 0 else "%d / %d" % [int(game.hero_hp), int(game.d.max_hp)]
+	text_c(Vector2(217, 58), hp_txt, 14, INK)
+	var xp_v: float = float(game.xp) / max(game.xp_needed(), 1)
+	gem_bar(Rect2(104, 66, 226, 10), xp_v, Color(0.55, 0.75, 1.0))
+	stat_pill(Vector2(104, 80), "М", game.stats.power, Color(0.95, 0.45, 0.35))
+	stat_pill(Vector2(180, 80), "С", game.stats.agility, Color(0.45, 0.9, 0.5))
+	stat_pill(Vector2(256, 80), "Си", game.stats.radiance, Color(0.55, 0.75, 1.0))
 
-	# Свет Маяка
-	var lw := 300.0
-	var lx := S.x / 2 - 90
+	# --- Центр: Свет Маяка ---
 	var ratio: float = clamp(game.light / game.light_max, 0, 1)
-	draw_rect(Rect2(lx, 16, lw, 20), Color(0.15, 0.15, 0.2))
-	draw_rect(Rect2(lx, 16, lw * ratio, 20), Color(1, 0.85, 0.4) if not game.storm else Color(0.9, 0.5, 1))
-	var lt := "Свет Маяка %d" % int(game.light)
+	var lw := 380.0
+	var lr := Rect2(S.x / 2 - lw / 2, 10, lw, 70)
+	panel(lr, 14, MIST if game.storm else GOLD)
+	lighthouse_icon(Vector2(lr.position.x + 30, 44), ratio)
+	gem_bar(Rect2(lr.position.x + 56, 22, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
+	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, 39), "%d" % int(game.light), 15, Color(0.15, 0.08, 0.02) if ratio > 0.5 else INK)
+	var to_wave: float = game.next_wave_at - game.time
+	var sub := "%s · угроза %d · волна %d через %s" % [game.fmt_time(game.time), game.tier, game.wave_n + 1, game.fmt_time(ceil(to_wave))]
 	if game.storm:
-		lt = "ШТОРМ: погасите гнездо до %s" % game.fmt_time(game.C_tl.storm_deadline)
-	text_c(Vector2(lx + lw / 2, 62), lt, 20, Color(1, 0.95, 0.8))
+		sub = "ШТОРМ · погасите гнездо до %s" % game.fmt_time(game.C_tl.storm_deadline)
+	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, 68), sub, 16, MIST.lightened(0.4) if game.storm else INK)
 
-	# Золото
-	text(Vector2(S.x - 330, 34), "Золото %d" % game.gold, 28, Color(1, 0.85, 0.3))
-	# Скорость / пауза / заново
-	rect_btn("speed", Rect2(S.x - 330, 46, 80, 32), "x%d" % int(speed_steps[speed_i]), false, 18)
-	rect_btn("pause", Rect2(S.x - 240, 46, 100, 32), "Пауза" if not paused else "Дальше", paused, 18)
-	rect_btn("restart", Rect2(S.x - 130, 46, 114, 32), "Заново", false, 18)
+	# --- Справа сверху: золото и служебные кнопки ---
+	var gr := Rect2(S.x - 262, 10, 250, 44)
+	panel(gr, 12)
+	coin(Vector2(gr.position.x + 26, gr.position.y + 22))
+	text(Vector2(gr.position.x + 48, gr.position.y + 31), "%d" % game.gold, 24, GOLD_HI)
+	small_btn("speed", Rect2(S.x - 262, 60, 70, 34), "x%d" % int(speed_steps[speed_i]), false)
+	small_btn("pause", Rect2(S.x - 186, 60, 84, 34), "Пауза" if not paused else "Дальше", paused)
+	small_btn("restart", Rect2(S.x - 96, 60, 84, 34), "Заново", false)
 
 	# --- Стик ---
 	if joy_index >= 0:
-		draw_circle(joy_base, JOY_R, Color(1, 1, 1, 0.08))
-		draw_arc(joy_base, JOY_R, 0, TAU, 48, Color(1, 1, 1, 0.3), 2)
-		draw_circle(joy_knob, 34, Color(1, 1, 1, 0.35))
+		draw_circle(joy_base, JOY_R, Color(0.1, 0.08, 0.13, 0.35))
+		draw_arc(joy_base, JOY_R, 0, TAU, 48, Color(GOLD, 0.6), 3, true)
+		draw_circle(joy_knob, 34, Color(GOLD, 0.45))
+		draw_arc(joy_knob, 34, 0, TAU, 32, GOLD_HI, 2, true)
 	else:
 		var hb := Vector2(150, S.y - 150)
-		draw_arc(hb, JOY_R, 0, TAU, 48, Color(1, 1, 1, 0.15), 2)
-		text_c(hb + Vector2(0, 6), "стик", 16, Color(1, 1, 1, 0.3))
+		draw_arc(hb, JOY_R, 0, TAU, 48, Color(GOLD, 0.25), 2, true)
+		draw_circle(hb, 30, Color(GOLD, 0.12))
 
-	# --- Правый блок: стат, «Огранить», Вспышка, К Маяку ---
-	var bx := S.x - 300
-	var by := S.y - 300
-	var chips := [["power", "Мощь"], ["agility", "Снор."], ["radiance", "Сиян."]]
+	# --- Правый нижний блок ---
+	var bx := S.x - 312
+	var by := S.y - 286
+	panel(Rect2(bx - 10, by - 10, 300, 128), 14)
+	var chips := [["power", "Мощь", Color(0.95, 0.45, 0.35)], ["agility", "Сноровка", Color(0.45, 0.9, 0.5)], ["radiance", "Сияние", Color(0.55, 0.75, 1.0)]]
 	for i in 3:
-		rect_btn("stat_" + chips[i][0], Rect2(bx + i * 96, by, 88, 44), chips[i][1], stat_sel == chips[i][0], 18)
+		chip("stat_" + chips[i][0], Rect2(bx + i * 94, by, 88, 40), chips[i][1], stat_sel == chips[i][0], chips[i][2])
 	var pv: Array = game.facet_preview(stat_sel)
-	var ftxt := "Огранить: +%d" % pv[0] if pv[0] > 0 else "Огранить"
-	rect_btn("facet", Rect2(bx, by + 52, 280, 56), ftxt, pv[0] > 0, 24)
+	var ftxt := "Огранить линзу  +%d" % pv[0] if pv[0] > 0 else "Огранить линзу"
+	big_btn("facet", Rect2(bx, by + 48, 280, 58), ftxt, pv[0] > 0)
 
-	var fc := Vector2(S.x - 92, S.y - 92)
-	circ_btn("flash", fc, 64, "Вспышка", game.flash_cd_left, game.d.flash_cd)
-	circ_btn("recall", Vector2(S.x - 236, S.y - 64), 42, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown))
+	var fc := Vector2(S.x - 92, S.y - 90)
+	ability("flash", fc, 66, "Вспышка", game.flash_cd_left, game.d.flash_cd, "flash")
+	ability("recall", Vector2(S.x - 238, S.y - 62), 44, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
 
 	# --- Баннер ---
 	if banner_t > 0:
 		var a: float = clamp(banner_t, 0, 1)
-		draw_rect(Rect2(S.x / 2 - 330, 92, 660, 44), Color(0, 0, 0, 0.55 * a))
-		text_c(Vector2(S.x / 2, 122), banner, 22, Color(1, 1, 1, a))
+		var bw := font.get_string_size(banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 80
+		var br := Rect2(S.x / 2 - bw / 2, 96, bw, 44)
+		panel(br, 22, Color(GOLD, a), Color(0.1, 0.06, 0.14, 0.85 * a))
+		text_c(Vector2(S.x / 2, 125), banner, 22, Color(INK, a))
+
+	# --- Выбор героя ---
+	if main.picking:
+		draw_pick(S)
+		return
 
 	# --- Конец забега ---
 	if game.state != "play":
-		draw_rect(Rect2(Vector2.ZERO, S), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.72))
 		var win: bool = game.state == "win"
-		text_c(Vector2(S.x / 2, S.y / 2 - 70), "ПОБЕДА" if win else "ПОРАЖЕНИЕ", 56, Color(1, 0.9, 0.5) if win else Color(1, 0.5, 0.5))
-		text_c(Vector2(S.x / 2, S.y / 2 - 20), game.end_reason, 24, Color.WHITE)
-		text_c(Vector2(S.x / 2, S.y / 2 + 16), "Время %s   Убийств %d   Уровень %d" % [game.fmt_time(game.time), game.kills, game.level], 20, Color(0.8, 0.8, 0.9))
-		rect_btn("restart", Rect2(S.x / 2 - 110, S.y / 2 + 50, 220, 60), "Ещё раз", true, 26)
+		var er := Rect2(S.x / 2 - 300, S.y / 2 - 140, 600, 290)
+		panel(er, 18, GOLD if win else MIST)
+		text_c(Vector2(S.x / 2, S.y / 2 - 70), "ПОБЕДА" if win else "МАЯК ПОГАС", 52, GOLD_HI if win else MIST.lightened(0.3))
+		text_c(Vector2(S.x / 2, S.y / 2 - 22), game.end_reason, 22, INK)
+		text_c(Vector2(S.x / 2, S.y / 2 + 14), "Время %s   Убийств %d   Уровень %d" % [game.fmt_time(game.time), game.kills, game.level], 18, Color(0.8, 0.78, 0.88))
+		big_btn("restart", Rect2(S.x / 2 - 120, S.y / 2 + 50, 240, 60), "Ещё раз", true)
 
 
-func rect_btn(id: String, r: Rect2, label: String, active: bool, fs: int) -> void:
-	buttons.append({"id": id, "rect": r})
-	draw_rect(r, Color(0.95, 0.8, 0.35, 0.9) if active else Color(0.2, 0.2, 0.26, 0.85))
-	draw_rect(r, Color(1, 1, 1, 0.25), false, 2)
-	text_c(r.get_center() + Vector2(0, fs * 0.35), label, fs, Color(0.1, 0.1, 0.1) if active else Color.WHITE)
+func draw_pick(S: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.6))
+	text_c(Vector2(S.x / 2, 190), "Кто встанет на мост?", 34, GOLD_HI)
+	var cards := [["signal", "Сигнальщик", "Стрелок · ракетница бьёт издалека,\nпомечает цели для всей команды"], ["smith", "Ковальщица", "Танк · держит тварей вблизи,\nщит и клинок, много здоровья"]]
+	for i in 2:
+		var r := Rect2(S.x / 2 - 330 + i * 350, 230, 310, 250)
+		buttons.append({"id": "pick_" + cards[i][0], "rect": r})
+		panel(r, 18, GOLD, PANEL_HI, 3)
+		var c := r.position + Vector2(r.size.x / 2, 82)
+		draw_circle(c, 52, Color(0.05, 0.04, 0.07))
+		draw_circle(c, 48, Color(0.22, 0.32, 0.3) if i == 0 else Color(0.35, 0.22, 0.16))
+		portrait(c, cards[i][0], 1.4)
+		draw_arc(c, 52, 0, TAU, 48, GOLD, 3, true)
+		text_c(r.position + Vector2(r.size.x / 2, 172), cards[i][1], 26, GOLD_HI)
+		var lines: PackedStringArray = cards[i][2].split("\n")
+		for k in lines.size():
+			text_c(r.position + Vector2(r.size.x / 2, 202 + k * 22), lines[k], 16, INK)
 
 
-func circ_btn(id: String, c: Vector2, r: float, label: String, cd_left: float, cd: float) -> void:
-	buttons.append({"id": id, "c": c, "r": r})
-	draw_circle(c, r, Color(0.2, 0.2, 0.26, 0.85))
-	if cd_left > 0:
-		var frac: float = clamp(cd_left / max(cd, 0.01), 0, 1)
-		draw_arc(c, r - 6, -PI / 2, -PI / 2 + TAU * frac, 40, Color(0, 0, 0, 0.7), 12)
-		text_c(c + Vector2(0, 8), "%d" % int(ceil(cd_left)), 24, Color(1, 1, 1, 0.8))
+## Портрет: живая модель героя в круге.
+func portrait(c: Vector2, key: String, k := 1.0) -> void:
+	var r := 34.0 * k
+	var pts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	for i in 40:
+		var a := TAU * i / 40.0
+		var d := Vector2(cos(a), sin(a))
+		pts.append(c + d * r)
+		uvs.append(Vector2(0.5, 0.5) + d * 0.5)
+	draw_colored_polygon(pts, Color.WHITE, uvs, get_portrait(key))
+
+
+## Запасной рисованный портрет (без 3D).
+func portrait_flat(c: Vector2, key: String, k := 1.0) -> void:
+	if key == "signal":
+		# капюшон и ракетница
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-20, 22) * k, c + Vector2(-16, -8) * k, c + Vector2(0, -24) * k, c + Vector2(16, -8) * k, c + Vector2(20, 22) * k]), Color(0.18, 0.55, 0.5))
+		draw_circle(c + Vector2(0, 2) * k, 11 * k, Color(0.93, 0.76, 0.62))
+		draw_circle(c + Vector2(-4, 1) * k, 2 * k, Color(0.1, 0.1, 0.1))
+		draw_circle(c + Vector2(4, 1) * k, 2 * k, Color(0.1, 0.1, 0.1))
+		draw_circle(c + Vector2(18, -16) * k, 5 * k, Color(1.0, 0.6, 0.2))
+		draw_circle(c + Vector2(18, -16) * k, 9 * k, Color(1.0, 0.6, 0.2, 0.3))
 	else:
-		draw_arc(c, r, 0, TAU, 48, Color(1, 0.9, 0.5), 3)
-		text_c(c + Vector2(0, 7), label, 18 if r > 50 else 15, Color.WHITE)
+		draw_circle(c + Vector2(0, 2) * k, 13 * k, Color(0.9, 0.7, 0.55))
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-15, -4) * k, c + Vector2(0, -18) * k, c + Vector2(15, -4) * k]), Color(0.75, 0.35, 0.2))
+		draw_circle(c + Vector2(-5, 2) * k, 2 * k, Color(0.1, 0.1, 0.1))
+		draw_circle(c + Vector2(5, 2) * k, 2 * k, Color(0.1, 0.1, 0.1))
+		draw_rect(Rect2(c + Vector2(10, -20) * k, Vector2(16, 9) * k), Color(0.6, 0.6, 0.65))
+		draw_rect(Rect2(c + Vector2(16, -11) * k, Vector2(4, 22) * k), Color(0.45, 0.3, 0.18))
+
+
+func lighthouse_icon(c: Vector2, ratio: float) -> void:
+	draw_circle(c + Vector2(0, -12), 12, Color(1.0, 0.85, 0.4, 0.25 + 0.5 * ratio))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-8, 18), c + Vector2(-5, -8), c + Vector2(5, -8), c + Vector2(8, 18)]), Color(0.92, 0.88, 0.8))
+	draw_rect(Rect2(c + Vector2(-6, 0), Vector2(12, 4)), Color(0.75, 0.2, 0.15))
+	draw_rect(Rect2(c + Vector2(-7, 9), Vector2(14, 4)), Color(0.75, 0.2, 0.15))
+	draw_rect(Rect2(c + Vector2(-5, -15), Vector2(10, 7)), Color(1.0, 0.85, 0.45).lerp(Color(0.3, 0.3, 0.3), 1.0 - ratio))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-7, -15), c + Vector2(0, -22), c + Vector2(7, -15)]), Color(0.75, 0.2, 0.15))
+
+
+func coin(c: Vector2) -> void:
+	draw_circle(c, 13, Color(0.55, 0.38, 0.1))
+	draw_circle(c, 11, Color(1.0, 0.8, 0.3))
+	draw_circle(c + Vector2(-3, -3), 4, Color(1, 1, 0.8, 0.7))
+
+
+func stat_pill(p: Vector2, label: String, v: int, col: Color) -> void:
+	draw_circle(p + Vector2(6, 6), 5, col)
+	text(p + Vector2(15, 12), "%s %d" % [label, v], 14, INK)
+
+
+func small_btn(id: String, r: Rect2, label: String, active: bool) -> void:
+	buttons.append({"id": id, "rect": r})
+	panel(r, 10, GOLD if not active else GOLD_HI, PANEL if not active else Color(0.45, 0.33, 0.12, 0.95), 2)
+	text_c(r.get_center() + Vector2(0, 6), label, 16, INK)
+
+
+func chip(id: String, r: Rect2, label: String, active: bool, col: Color) -> void:
+	buttons.append({"id": id, "rect": r})
+	panel(r, 10, col if active else Color(GOLD, 0.5), Color(col.darkened(0.55), 0.95) if active else PANEL, 3 if active else 2)
+	text_c(r.get_center() + Vector2(0, 6), label, 16, INK if active else Color(INK, 0.7))
+
+
+func big_btn(id: String, r: Rect2, label: String, active: bool) -> void:
+	buttons.append({"id": id, "rect": r})
+	panel(r, 14, GOLD_HI if active else Color(GOLD, 0.5), Color(0.55, 0.38, 0.12, 0.95) if active else PANEL, 3)
+	text_c(r.get_center() + Vector2(0, 8), label, 22, INK if active else Color(INK, 0.6))
+
+
+func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd: float, icon: String) -> void:
+	buttons.append({"id": id, "c": c, "r": r})
+	draw_circle(c + Vector2(0, 4), r + 4, Color(0, 0, 0, 0.4))
+	draw_circle(c, r + 4, Color(0.12, 0.09, 0.15))
+	draw_circle(c, r, Color(0.25, 0.19, 0.3) if icon == "flash" else Color(0.18, 0.22, 0.32))
+	# иконка
+	if icon == "flash":
+		for i in 8:
+			var a := TAU * i / 8.0
+			var d := Vector2(cos(a), sin(a))
+			draw_line(c + d * r * 0.18, c + d * r * (0.62 if i % 2 == 0 else 0.45), Color(1.0, 0.88, 0.5), 4, true)
+		draw_circle(c, r * 0.2, Color(1.0, 0.95, 0.75))
+	else:
+		lighthouse_icon(c + Vector2(0, -2), 1.0)
+	var ready := cd_left <= 0
+	if not ready:
+		var frac: float = clamp(cd_left / max(cd, 0.01), 0, 1)
+		var pts := PackedVector2Array([c])
+		for i in 33:
+			var a := -PI / 2 + TAU * frac * i / 32.0
+			pts.append(c + Vector2(cos(a), sin(a)) * r)
+		if pts.size() > 2:
+			draw_colored_polygon(pts, Color(0, 0, 0, 0.6))
+		text_c(c + Vector2(0, 9), "%d" % int(ceil(cd_left)), 26, INK)
+	draw_arc(c, r, 0, TAU, 64, GOLD_HI if ready else Color(GOLD, 0.5), 4, true)
+	if ready:
+		draw_arc(c, r + 6, 0, TAU, 64, Color(GOLD_HI, 0.25), 3, true)
+	text_c(c + Vector2(0, r + 20), label, 14, INK)
 
 
 func text(p: Vector2, s: String, fs: int, c: Color) -> void:
+	draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.6 * c.a))
 	draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
 
 
 func text_c(p: Vector2, s: String, fs: int, c: Color) -> void:
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	draw_string(font, p - Vector2(w / 2, 0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
+	text(p - Vector2(w / 2, 0), s, fs, c)

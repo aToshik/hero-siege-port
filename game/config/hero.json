@@ -14,5 +14,11 @@
   "speed": 230,
   "respawn_base": 4, "respawn_per_level": 0.5,
   "flash": {"damage": 30, "damage_per_radiance": 0.5, "radius": 150, "cooldown": 7.0, "cdr_per_radiance": 0.01},
-  "recall_cooldown": 30
+  "recall_cooldown": 30,
+  "_comment_heroes": "Поправки к общим числам для каждого Смотрителя. Сигнальщик = числа прототипа без изменений.",
+  "heroes": {
+    "signal": {"name": "Сигнальщик", "role": "Стрелок: ракетница бьёт издалека"},
+    "smith": {"name": "Ковальщица", "role": "Танк: держит тварей у себя, бьёт вблизи",
+              "attack_range": 75, "base_hp": 180, "base_damage": 16, "base_attack_cd": 1.15, "armor_per_agility": 0.15}
+  }
 }

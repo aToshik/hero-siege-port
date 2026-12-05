@@ -1,0 +1,929 @@
+extends Node3D
+## 3D-представление забега. Симуляция остаётся в game.gd (плоские координаты 1280×720),
+## здесь только картинка: остров с Маяком, мост над морем Мглы, гнездо, герой, твари, эффекты.
+## Мир: 1 метр = 32 пикселя симуляции, ось Y вверх.
+
+const S := 32.0
+const GRASS := Color(0.4, 0.58, 0.36)
+const ROCK := Color(0.62, 0.56, 0.58)
+const SOIL := Color(0.62, 0.48, 0.42)
+const BONE := Color(0.5, 0.44, 0.6)
+const ORIGIN := Vector2(640, 300)
+
+const HEROES := {
+	"signal": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["1H_Crossbow"], "attack": "Shoot", "scale": 1.2},
+	"smith": {"scene": "res://assets/heroes/Knight.glb", "keep": ["1H_Sword", "Round_Shield"], "attack": "Chop", "scale": 1.25},
+}
+const CREATURES := {
+	"melee": {"scene": "res://assets/creatures/Skeleton_Minion.glb", "weapon": "res://assets/creatures/Skeleton_Blade.gltf", "attack": "Chop", "scale": 0.88, "move": "Walk"},
+	"ranged": {"scene": "res://assets/creatures/Skeleton_Rogue.glb", "weapon": "res://assets/creatures/Skeleton_Crossbow.gltf", "attack": "Shoot", "scale": 0.85, "move": "Walk"},
+	"wave": {"scene": "res://assets/creatures/Skeleton_Warrior.glb", "weapon": "res://assets/creatures/Skeleton_Axe.gltf", "shield": "res://assets/creatures/Skeleton_Shield_Small_A.gltf", "attack": "Chop", "scale": 1.15, "move": "Run"},
+	"herald": {"scene": "res://assets/creatures/Skeleton_Mage.glb", "weapon": "res://assets/creatures/Skeleton_Staff.gltf", "attack": "Cast", "scale": 1.45, "move": "Walk"},
+}
+
+var game
+var hero_key := "signal"
+
+var cam: Camera3D
+var cam_target := Vector3.ZERO
+var sun: DirectionalLight3D
+var lamp: OmniLight3D
+var lamp_core: MeshInstance3D
+var beam_pivot: Node3D
+var nest_root: Node3D
+var nest_core: MeshInstance3D
+var nest_light: OmniLight3D
+var abyss_mat: ShaderMaterial
+var mist_mats: Array = []
+var env: Environment
+
+var hero_node: Node3D
+var hero_anim: AnimationPlayer
+var hero_prev_cd := 0.0
+var hero_last_pos := Vector2.ZERO
+var hero_dead_shown := false
+
+var units := {}          # Unit -> {node, anim, prev_pos, prev_cd, hit}
+var corpses: Array = []  # {node, t}
+var effects: Array = []  # {node, t, max, kind, ...}
+var labels: Array = []   # {node, t}
+
+var rim_mat: ShaderMaterial
+var hit_mat: ShaderMaterial
+var herald_rim: ShaderMaterial
+var ring_shader: Shader
+var cache := {}
+var tint_cache := {}
+
+
+static func to3(p: Vector2, y := 0.0) -> Vector3:
+	return Vector3((p.x - ORIGIN.x) / S, y, (p.y - ORIGIN.y) / S)
+
+
+func _ready() -> void:
+	ring_shader = load("res://shaders/glow_ring.gdshader")
+	rim_mat = ShaderMaterial.new()
+	rim_mat.shader = load("res://shaders/mist_rim.gdshader")
+	hit_mat = rim_mat.duplicate()
+	hit_mat.set_shader_parameter("flash", 1.0)
+	herald_rim = rim_mat.duplicate()
+	herald_rim.set_shader_parameter("rim_col", Color(1.0, 0.25, 0.35))
+	build_environment()
+	build_abyss()
+	build_lighthouse_island()
+	build_bridge()
+	build_nest_island()
+	build_far_islands()
+	build_mist_layers()
+	build_hero()
+	cam = Camera3D.new()
+	cam.fov = 42
+	cam.far = 220
+	add_child(cam)
+	cam.make_current()
+	cam_target = to3(game.hero_pos)
+	update_camera(1.0)
+
+
+# ======================= Сборка мира =======================
+
+func scene(path: String) -> Node3D:
+	if not cache.has(path):
+		cache[path] = load(path)
+	return cache[path].instantiate()
+
+
+func put(path: String, pos: Vector3, scl := 1.0, rot_y := 0.0, parent: Node = null) -> Node3D:
+	var n := scene(path)
+	n.position = pos
+	n.scale = Vector3.ONE * scl
+	n.rotation.y = rot_y
+	(parent if parent else self).add_child(n)
+	return n
+
+
+func build_environment() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.09, 0.05, 0.14)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.5, 0.72)
+	env.ambient_light_energy = 0.5
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.05
+	env.glow_enabled = true
+	env.glow_intensity = 0.45
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.1
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.22, 0.12, 0.32)
+	env.fog_density = 0.008
+	env.fog_sky_affect = 0.0
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-52, -35, 0)
+	sun.light_color = Color(1.0, 0.92, 0.82)
+	sun.light_energy = 1.15
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 60
+	add_child(sun)
+
+
+func build_abyss() -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(400, 400)
+	mi.mesh = pm
+	abyss_mat = ShaderMaterial.new()
+	abyss_mat.shader = load("res://shaders/mist_abyss.gdshader")
+	abyss_mat.set_shader_parameter("lh_pos", Vector2(to3(game.LH).x, to3(game.LH).z))
+	mi.material_override = abyss_mat
+	mi.position = Vector3(0, -9, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+## Остров из шестиугольных плит KayKit: верх на y=0, под ним «корни» скалы уходят в Мглу.
+func hex_island(center: Vector3, rings: int, tile_scale: float, rng: RandomNumberGenerator, dark := false) -> Array:
+	var w := 2.0 * tile_scale           # ширина плиты по X (плоская сторона)
+	var cells := []
+	for q in range(-rings, rings + 1):
+		for r in range(max(-rings, -q - rings), min(rings, -q + rings) + 1):
+			cells.append(Vector2i(q, r))
+	var placed := []
+	for c in cells:
+		var x: float = w * (c.x + c.y * 0.5)
+		var z: float = w * 0.866 * c.y
+		var p := center + Vector3(x, 0, z)
+		var edge: bool = max(abs(c.x), abs(c.y), abs(-c.x - c.y)) == rings
+		var top := put("res://assets/env/hex_grass.gltf", p, tile_scale, 0)
+		tint(top, Color(0.42, 0.36, 0.5) if dark else GRASS)
+		var depth := 1 + rng.randi_range(0, 2) + (0 if edge else 1)
+		for k in depth:
+			var b := put("res://assets/env/hex_grass_bottom.gltf", p, tile_scale * (1.0 - 0.12 * k), rng.randf() * TAU)
+			b.position.y = -tile_scale * (2.0 * k + 1.0) - tile_scale
+			tint(b, Color(0.42, 0.34, 0.48) if dark else SOIL)
+		placed.append({"pos": p, "edge": edge})
+	return placed
+
+
+func soil(n: Node3D) -> Node3D:
+	tint(n, SOIL)
+	return n
+
+
+func tint(n: Node, c: Color) -> void:
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		for s in mi.mesh.get_surface_count():
+			var mat = mi.mesh.surface_get_material(s)
+			if mat is BaseMaterial3D:
+				var key := [mat.get_instance_id(), c]
+				if not tint_cache.has(key):
+					var mm: BaseMaterial3D = mat.duplicate()
+					mm.albedo_color = c
+					tint_cache[key] = mm
+				mi.set_surface_override_material(s, tint_cache[key])
+
+
+func build_lighthouse_island() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var lh := to3(game.LH)
+	var ts := 1.6
+	var tiles := hex_island(lh, 2, ts, rng)
+	# Внешнее кольцо только с тыла и боков: скалы, лес, обрыв
+	var w := 2.0 * ts
+	for q in range(-3, 4):
+		for r in range(max(-3, -q - 3), min(3, -q + 3) + 1):
+			if max(abs(q), abs(r), abs(-q - r)) != 3:
+				continue
+			var p := lh + Vector3(w * (q + r * 0.5), 0, w * 0.866 * r)
+			if p.x > lh.x + 3.0 and abs(p.z) < 6.0:
+				continue  # к мосту обзор свободный
+			var hgt := rng.randf_range(-0.2, 0.6)
+			tint(put("res://assets/env/hex_grass.gltf", p + Vector3(0, hgt, 0), ts, 0), GRASS)
+			for k in 2 + rng.randi_range(0, 1):
+				soil(put("res://assets/env/hex_grass_bottom.gltf", p + Vector3(0, hgt - ts * (2.0 * k + 1.0), 0), ts * (1.0 - 0.15 * k), rng.randf() * TAU))
+			var off := Vector3(rng.randf_range(-0.6, 0.6), hgt, rng.randf_range(-0.6, 0.6))
+			if p.x < lh.x - 4:
+				tint(put(["res://assets/env/mountain_A_grass.gltf", "res://assets/env/mountain_B_grass_trees.gltf", "res://assets/env/mountain_C.gltf", "res://assets/env/trees_A_large.gltf"][rng.randi() % 4], p + off, ts * rng.randf_range(1.3, 1.7), rng.randf() * TAU), Color(0.62, 0.72, 0.58))
+			else:
+				put(["res://assets/env/trees_A_large.gltf", "res://assets/env/trees_B_large.gltf", "res://assets/env/hills_A_trees.gltf"][rng.randi() % 3], p + off, ts * rng.randf_range(1.2, 1.5), rng.randf() * TAU)
+	# Камни по краю острова
+	for i in 14:
+		var a := rng.randf() * TAU
+		var rr := rng.randf_range(5.6, 7.0)
+		var p2 := lh + Vector3(cos(a) * rr, 0, sin(a) * rr)
+		if p2.x > lh.x + 4.5 and abs(p2.z) < 3.5:
+			continue  # вход на мост свободен
+		tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][rng.randi() % 5], p2, rng.randf_range(5, 9), rng.randf() * TAU), ROCK)
+	# Припасы Смотрителей у Маяка
+	put("res://assets/env/barrel.gltf", lh + Vector3(-2.6, 0, 2.6), 2.2, 0.3)
+	put("res://assets/env/crate_A_big.gltf", lh + Vector3(-3.4, 0, 1.9), 2.0, 0.6)
+	put("res://assets/env/sack.gltf", lh + Vector3(-1.9, 0, 3.2), 2.2, 1.0)
+	put("res://assets/env/flag_yellow.gltf", lh + Vector3(3.4, 0, -3.6), 2.4, 0.0)
+	put("res://assets/env/flag_yellow.gltf", lh + Vector3(3.4, 0, 3.6), 2.4, 0.0)
+	build_lighthouse(lh)
+
+
+func build_lighthouse(lh: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = lh
+	root.scale = Vector3.ONE * 0.78
+	add_child(root)
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.55, 0.52, 0.5)
+	stone.roughness = 0.95
+	# Цоколь
+	var base := cyl(2.0, 2.3, 1.0, 10, stone)
+	base.position.y = 0.5
+	root.add_child(base)
+	# Ствол в полоску
+	var tower_mat := ShaderMaterial.new()
+	tower_mat.shader = load("res://shaders/lighthouse_tower.gdshader")
+	var tower := cyl(1.05, 1.65, 7.0, 12, tower_mat)
+	tower.position.y = 1.0 + 3.5
+	root.add_child(tower)
+	# Галерея
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.18, 0.16, 0.2)
+	var gallery := cyl(1.55, 1.35, 0.3, 12, dark)
+	gallery.position.y = 8.15
+	root.add_child(gallery)
+	# Фонарная комната
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(1.0, 0.85, 0.5)
+	glass.emission_enabled = true
+	glass.emission = Color(1.0, 0.8, 0.45)
+	glass.emission_energy_multiplier = 2.2
+	lamp_core = cyl(0.85, 0.85, 1.3, 8, glass)
+	lamp_core.position.y = 8.95
+	root.add_child(lamp_core)
+	for i in 8:
+		var post := box(Vector3(0.12, 1.3, 0.12), dark)
+		var a := TAU * i / 8.0
+		post.position = Vector3(cos(a) * 0.9, 8.95, sin(a) * 0.9)
+		root.add_child(post)
+	var roof_mat := StandardMaterial3D.new()
+	roof_mat.albedo_color = Color(0.7, 0.16, 0.12)
+	var roof := cyl(0.05, 1.2, 1.2, 8, roof_mat)
+	roof.position.y = 10.2
+	root.add_child(roof)
+	var ball := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.18
+	sm.height = 0.36
+	ball.mesh = sm
+	ball.material_override = dark
+	ball.position.y = 10.9
+	root.add_child(ball)
+	# Дверь
+	var door_mat := StandardMaterial3D.new()
+	door_mat.albedo_color = Color(0.35, 0.22, 0.12)
+	var door := box(Vector3(0.12, 1.5, 0.8), door_mat)
+	door.position = Vector3(1.62, 1.75, 0)
+	root.add_child(door)
+
+	lamp = OmniLight3D.new()
+	lamp.light_color = Color(1.0, 0.78, 0.45)
+	lamp.light_energy = 3.0
+	lamp.omni_range = 16
+	lamp.omni_attenuation = 0.9
+	lamp.position.y = 9.0
+	root.add_child(lamp)
+
+	# Вращающийся луч
+	beam_pivot = Node3D.new()
+	beam_pivot.position.y = 8.95
+	root.add_child(beam_pivot)
+	var bm := ShaderMaterial.new()
+	bm.shader = load("res://shaders/beam.gdshader")
+	for side in [1.0, -1.0]:
+		var beam := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.25
+		cm.bottom_radius = 1.8
+		cm.height = 22
+		cm.radial_segments = 12
+		cm.cap_top = false
+		cm.cap_bottom = false
+		beam.mesh = cm
+		beam.material_override = bm
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beam.rotation = Vector3(0, 0, -PI / 2 * side)
+		beam.position = Vector3(11 * side, -1.2, 0)
+		beam.rotation.y = 0
+		beam_pivot.add_child(beam)
+	# Наклон луча вниз
+	beam_pivot.rotation.z = 0.0
+
+
+func cyl(top: float, bottom: float, h: float, seg: int, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = top
+	cm.bottom_radius = bottom
+	cm.height = h
+	cm.radial_segments = seg
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = mat
+	return mi
+
+
+func box(sz: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	return mi
+
+
+func build_bridge() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var r: Rect2 = game.BRIDGE
+	var x0 := to3(r.position).x - 1.5
+	var x1 := to3(r.end).x + 2.0
+	var z0 := to3(r.position).z
+	var z1 := to3(r.end).z
+	var woods := []
+	for c in [Color(0.46, 0.33, 0.22), Color(0.42, 0.3, 0.2), Color(0.5, 0.37, 0.25), Color(0.38, 0.27, 0.18)]:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.roughness = 0.9
+		woods.append(m)
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.albedo_color = Color(0.32, 0.2, 0.13)
+	# Доски поперёк моста
+	var x := x0
+	while x < x1:
+		var pw := rng.randf_range(0.42, 0.55)
+		var plank := box(Vector3(pw - 0.05, 0.18, (z1 - z0) + 0.5 + rng.randf_range(-0.15, 0.15)), woods[rng.randi() % woods.size()])
+		plank.position = Vector3(x + pw / 2, -0.09 + rng.randf_range(-0.03, 0.02), (z0 + z1) / 2 + rng.randf_range(-0.1, 0.1))
+		plank.rotation.y = rng.randf_range(-0.03, 0.03)
+		add_child(plank)
+		x += pw
+	# Продольные балки и перила
+	for z in [z0 - 0.1, z1 + 0.1]:
+		var bb := box(Vector3(x1 - x0, 0.35, 0.35), beam_mat)
+		bb.position = Vector3((x0 + x1) / 2, -0.3, z)
+		add_child(bb)
+		var rail := box(Vector3(x1 - x0, 0.14, 0.14), beam_mat)
+		rail.position = Vector3((x0 + x1) / 2, 1.0, z)
+		add_child(rail)
+	# Столбы перил и опоры, уходящие в Мглу
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.5, 0.48, 0.5)
+	var px := x0 + 0.5
+	var i := 0
+	while px < x1:
+		for z in [z0 - 0.1, z1 + 0.1]:
+			var post := box(Vector3(0.22, 1.3, 0.22), beam_mat)
+			post.position = Vector3(px, 0.45, z)
+			add_child(post)
+		if i % 3 == 1:
+			var pillar := cyl(0.9, 1.3, 9.0, 7, stone)
+			pillar.position = Vector3(px, -4.9, (z0 + z1) / 2)
+			add_child(pillar)
+			var cap := box(Vector3(0.6, 0.5, z1 - z0 + 1.0), beam_mat)
+			cap.position = Vector3(px, -0.55, (z0 + z1) / 2)
+			add_child(cap)
+		if i % 3 == 2:
+			# фонари вдоль моста: держат кусочек света
+			var side := 1.0 if (i / 3) % 2 == 0 else -1.0
+			var lz := (z1 + 0.35) if side > 0 else (z0 - 0.35)
+			var lp := put("res://assets/halloween/post_lantern.gltf", Vector3(px, 0, lz), 0.55, PI / 2 if side > 0 else -PI / 2)
+			lp.name = "bridge_lantern"
+		px += 2.6
+		i += 1
+
+
+func build_nest_island() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var np := to3(game.NEST_POS)
+	var c := np + Vector3(4.5, 0, 0)
+	hex_island(c, 1, 2.2, rng, true)
+	nest_root = Node3D.new()
+	nest_root.position = np
+	add_child(nest_root)
+	# Кольцо обломанных колонн вокруг разлома
+	for i in 9:
+		var a := TAU * i / 9.0
+		if cos(a) < -0.2:
+			continue  # со стороны моста проход открыт
+		var pil := put("res://assets/halloween/pillar.gltf", Vector3(cos(a) * 3.4 + 1.0, 0, sin(a) * 3.4), rng.randf_range(0.45, 0.7), rng.randf() * TAU, nest_root)
+		tint(pil, Color(0.4, 0.33, 0.5))
+	tint(put("res://assets/halloween/arch_gate.gltf", Vector3(5.2, 0, 0), 0.8, PI / 2, nest_root), Color(0.45, 0.38, 0.55))
+	for p in [Vector3(1.5, 0, -3.4), Vector3(2.8, 0, 3.3), Vector3(6.5, 0, -2.5), Vector3(6.0, 0, 3.2)]:
+		var tr := put(["res://assets/halloween/tree_dead_large.gltf", "res://assets/halloween/tree_dead_medium.gltf"][rng.randi() % 2], p, rng.randf_range(0.8, 1.1), rng.randf() * TAU, nest_root)
+		tint(tr, Color(0.55, 0.45, 0.65))
+	for p in [Vector3(0.8, 0, 2.6), Vector3(4.6, 0, -3.8), Vector3(0.5, 0, -2.6)]:
+		put(["res://assets/halloween/grave_A.gltf", "res://assets/halloween/gravestone.gltf", "res://assets/halloween/ribcage.gltf"][rng.randi() % 3], p, 0.8, rng.randf() * TAU, nest_root)
+	# Сердцевина гнезда: тёмный кристалл, парящий над порталом
+	var core_mat := StandardMaterial3D.new()
+	core_mat.albedo_color = Color(0.25, 0.08, 0.35)
+	core_mat.emission_enabled = true
+	core_mat.emission = Color(0.65, 0.2, 1.0)
+	core_mat.emission_energy_multiplier = 0.9
+	core_mat.metallic = 0.3
+	core_mat.roughness = 0.3
+	nest_core = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.9
+	sm.height = 2.4
+	sm.radial_segments = 6
+	sm.rings = 3
+	nest_core.mesh = sm
+	nest_core.material_override = core_mat
+	nest_core.position.y = 1.9
+	nest_root.add_child(nest_core)
+	var disc := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(4.0, 4.0)
+	disc.mesh = pm
+	var dm := ShaderMaterial.new()
+	dm.shader = ring_shader
+	dm.set_shader_parameter("col", Color(0.6, 0.2, 1.0))
+	disc.material_override = dm
+	disc.position.y = 0.06
+	nest_root.add_child(disc)
+	nest_light = OmniLight3D.new()
+	nest_light.light_color = Color(0.7, 0.3, 1.0)
+	nest_light.light_energy = 2.5
+	nest_light.omni_range = 9
+	nest_light.position.y = 2.0
+	nest_root.add_child(nest_light)
+
+
+func build_far_islands() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 33
+	# Соседние скалы архипелага, по краям кадра
+	var spots := [Vector3(-1, -4.0, -17), Vector3(8, -5.0, 15), Vector3(-30, -3.5, 12), Vector3(26, -4.5, -16), Vector3(-26, -3.0, -16), Vector3(3, -6.0, 24), Vector3(18, -4.0, 19), Vector3(-12, -5.0, 20), Vector3(34, -3.5, 6), Vector3(12, -5.5, -22)]
+	for p in spots:
+		var ts := rng.randf_range(1.4, 2.0)
+		tint(put("res://assets/env/hex_grass.gltf", p, ts, rng.randf() * TAU), GRASS)
+		for k in 3:
+			soil(put("res://assets/env/hex_grass_bottom.gltf", p + Vector3(0, -ts * (2.0 * k + 1.0), 0), ts * (0.95 - 0.2 * k), rng.randf() * TAU))
+		var deco := ["res://assets/env/trees_A_large.gltf", "res://assets/env/mountain_A_grass.gltf", "res://assets/env/trees_B_large.gltf", "res://assets/env/mountain_B_grass_trees.gltf", "res://assets/env/hills_A_trees.gltf"]
+		put(deco[rng.randi() % deco.size()], p, ts * 1.2, rng.randf() * TAU)
+	# Закрытые мосты к другим островам: обрываются в тумане
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.42, 0.28, 0.18)
+	var lh := to3(game.LH)
+	for dir in [Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(-1, 0, 0)]:
+		var len := 14.0
+		var b := box(Vector3(5.6, 0.2, len) if dir.x == 0 else Vector3(len, 0.2, 5.6), wood)
+		b.position = lh + dir * (7.0 + len / 2) + Vector3(0, -0.12, 0)
+		add_child(b)
+		var gate := put("res://assets/env/fence_stone_straight.gltf", lh + dir * 6.6, 3.0, 0.0 if dir.x != 0 else PI / 2)
+		gate.position.y = 0
+
+
+func build_mist_layers() -> void:
+	var lh := to3(game.LH)
+	var nest := to3(game.NEST_POS)
+	for layer in [[0.35, 0.5, 0.11, 0.05], [1.6, 0.18, 0.07, 0.03], [-3.0, 0.7, 0.09, 0.04]]:
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(220, 220)
+		mi.mesh = pm
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/mist_layer.gdshader")
+		m.set_shader_parameter("lh_pos", Vector2(lh.x, lh.z))
+		m.set_shader_parameter("nest_pos", Vector2(nest.x, nest.z))
+		m.set_shader_parameter("density", layer[1])
+		m.set_shader_parameter("scale", layer[2])
+		m.set_shader_parameter("speed", layer[3])
+		mi.material_override = m
+		mi.position.y = layer[0]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		mist_mats.append(m)
+
+
+# ======================= Герой и твари =======================
+
+func make_character(path: String, keep: Array, scl: float) -> Node3D:
+	var n := scene(path)
+	n.scale = Vector3.ONE * scl
+	var all_keep := keep
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var nm: String = mi.name
+		var is_gear := nm.begins_with("1H_") or nm.begins_with("2H_") or nm.contains("Shield") or nm in ["Mug", "Knife", "Knife_Offhand", "Throwable", "Spellbook", "Spellbook_open", "Barbarian_Hat"]
+		if is_gear and not (nm in all_keep):
+			mi.visible = false
+	add_child(n)
+	return n
+
+
+func anim_of(n: Node) -> AnimationPlayer:
+	return n.find_child("AnimationPlayer", true, false) as AnimationPlayer
+
+
+func attach(n: Node3D, path: String, bone: String) -> void:
+	var sk := n.find_child("Skeleton3D", true, false) as Skeleton3D
+	if sk == null:
+		return
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = bone
+	sk.add_child(ba)
+	var w := scene(path)
+	ba.add_child(w)
+
+
+func play(ap: AnimationPlayer, name: String, blend := 0.15, speed := 1.0) -> void:
+	if ap == null or not ap.has_animation(name):
+		return
+	if ap.current_animation == name and ap.is_playing():
+		return
+	ap.play(name, blend, speed)
+
+
+func set_loop(ap: AnimationPlayer, names: Array) -> void:
+	for nm in names:
+		if ap.has_animation(nm):
+			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
+
+
+func build_hero() -> void:
+	if hero_node:
+		hero_node.queue_free()
+	var h: Dictionary = HEROES[hero_key]
+	hero_node = make_character(h.scene, h.keep, h.scale)
+	hero_anim = anim_of(hero_node)
+	set_loop(hero_anim, ["Idle", "Run"])
+	play(hero_anim, "Idle")
+	# Мягкий свет вокруг Смотрителя
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.85, 0.6)
+	l.light_energy = 0.8
+	l.omni_range = 4.0
+	l.position.y = 2.0
+	hero_node.add_child(l)
+	# Кольцо выделения под ногами
+	var ring := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1.6, 1.6)
+	ring.mesh = pm
+	var rm := ShaderMaterial.new()
+	rm.shader = ring_shader
+	rm.set_shader_parameter("col", Color(0.4, 1.0, 0.5))
+	rm.set_shader_parameter("fade", 0.6)
+	ring.material_override = rm
+	ring.position.y = 0.04
+	hero_node.add_child(ring)
+
+
+func spawn_unit_visual(u) -> Dictionary:
+	var c: Dictionary = CREATURES.get(u.kind, CREATURES.melee)
+	var n := make_character(c.scene, [], c.scale)
+	attach(n, c.weapon, "handslot.r")
+	if c.has("shield"):
+		attach(n, c.shield, "handslot.l")
+	tint(n, BONE if u.kind != "herald" else Color(0.75, 0.5, 0.6))
+	var rim: ShaderMaterial = herald_rim if u.kind == "herald" else rim_mat
+	set_overlay(n, rim)
+	var ap := anim_of(n)
+	set_loop(ap, ["Walk", "Run", "Idle"])
+	play(ap, c.move, 0.0)
+	if ap:
+		ap.seek(randf() * 1.0, true)
+	n.position = to3(u.pos)
+	return {"node": n, "anim": ap, "prev": u.pos, "prev_cd": u.cd_left, "flash": false, "rim": rim, "cfg": c}
+
+
+func set_overlay(n: Node, m: Material) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_overlay = m
+
+
+# ======================= Кадр =======================
+
+func _process(delta: float) -> void:
+	if game == null:
+		return
+	var rd := delta  # реальное время кадра уже умножено на time_scale движком
+	sync_hero(rd)
+	sync_units(rd)
+	consume_fx()
+	update_effects(rd)
+	update_world(rd)
+	update_camera(rd)
+
+
+func sync_hero(delta: float) -> void:
+	var dead: bool = game.hero_dead > 0.0
+	if dead != hero_dead_shown:
+		hero_dead_shown = dead
+		if dead:
+			play(hero_anim, "Death", 0.1)
+		else:
+			play(hero_anim, "Idle", 0.0)
+			ring_fx(game.hero_pos, 1.6, Color(0.6, 0.85, 1.0), 0.5)
+	if dead:
+		return
+	var p: Vector2 = game.hero_pos
+	hero_node.position = to3(p)
+	var moved := p.distance_to(hero_last_pos) > 0.5
+	var face: Vector2 = game.hero_dir
+	if game.attack_cd_left > hero_prev_cd + 0.01:
+		var hk: Dictionary = HEROES[hero_key]
+		play(hero_anim, hk.attack, 0.05, 1.6)
+		hero_anim.queue("Run" if moved else "Idle")
+	elif moved:
+		if hero_anim.current_animation in ["Idle", "Run", ""] or not hero_anim.is_playing():
+			play(hero_anim, "Run", 0.12)
+	elif hero_anim.current_animation == "Run" or not hero_anim.is_playing():
+		play(hero_anim, "Idle", 0.2)
+	hero_prev_cd = game.attack_cd_left
+	hero_last_pos = p
+	var target_yaw := atan2(face.x, face.y)
+	hero_node.rotation.y = lerp_angle(hero_node.rotation.y, target_yaw, clamp(delta * 14.0, 0.0, 1.0))
+
+
+func sync_units(delta: float) -> void:
+	var alive := {}
+	for u in game.enemies:
+		alive[u] = true
+		if not units.has(u):
+			units[u] = spawn_unit_visual(u)
+		var v: Dictionary = units[u]
+		var n: Node3D = v.node
+		var dp: Vector2 = u.pos - v.prev
+		n.position = to3(u.pos)
+		var ap: AnimationPlayer = v.anim
+		if u.cd_left > v.prev_cd + 0.01:
+			# удар: смотрим на цель (герой рядом или Маяк)
+			var tgt: Vector2 = game.hero_pos if u.pos.distance_to(game.hero_pos) < game.AGGRO_R * 1.8 and game.hero_dead <= 0 else game.LH
+			var dir: Vector2 = tgt - u.pos
+			n.rotation.y = atan2(dir.x, dir.y)
+			play(ap, v.cfg.attack, 0.05, 1.4)
+			ap.queue(v.cfg.move)
+		elif dp.length() > 0.05:
+			n.rotation.y = lerp_angle(n.rotation.y, atan2(dp.x, dp.y), clamp(delta * 10.0, 0.0, 1.0))
+			if ap and (ap.current_animation == "Idle" or not ap.is_playing()):
+				play(ap, v.cfg.move, 0.15)
+		v.prev = u.pos
+		v.prev_cd = u.cd_left
+		var hit: bool = u.hit_t > 0.0
+		if hit != v.flash:
+			v.flash = hit
+			set_overlay(n, hit_mat if hit else v.rim)
+	for u in units.keys():
+		if not alive.has(u):
+			var v: Dictionary = units[u]
+			set_overlay(v.node, null)
+			play(v.anim, "Death", 0.05, 1.3)
+			corpses.append({"node": v.node, "t": 1.6})
+			puff(u.pos, Color(0.55, 0.3, 0.8))
+			units.erase(u)
+	for c in corpses.duplicate():
+		c.t -= delta
+		if c.t < 0.6:
+			c.node.position.y -= delta * 1.5
+		if c.t <= 0:
+			c.node.queue_free()
+			corpses.erase(c)
+
+
+## Эффекты симуляции (выстрелы, кольца) превращаем в 3D и подписи.
+func consume_fx() -> void:
+	for f in game.fx:
+		if f.get("seen", false):
+			continue
+		f["seen"] = true
+		if f.type == "shot":
+			var hero_shot: bool = f.a.distance_to(game.hero_pos) < 4.0
+			if hero_shot and hero_key == "smith":
+				spark(to3(f.b, 1.0), Color(1.0, 0.85, 0.6))  # удар клинком: искры на цели
+			else:
+				bolt(f.a, f.b, Color(1.0, 0.7, 0.3) if hero_shot else Color(0.75, 0.35, 1.0), f.max)
+		elif f.type == "ring":
+			if f.p.distance_to(game.LH) < 2.0 and f.r < 60:
+				lamp_flicker()
+			else:
+				ring_fx(f.p, f.r / S * 1.15, f.col, f.max + 0.15)
+				if f.r > 100:
+					flash_light(f.p)
+	for tx in game.texts:
+		if tx.get("seen", false):
+			continue
+		tx["seen"] = true
+		var l := Label3D.new()
+		l.text = tx.s
+		l.modulate = tx.c
+		l.font_size = 96
+		l.outline_size = 18
+		l.outline_modulate = Color(0.1, 0.05, 0.1)
+		l.pixel_size = 0.008
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.no_depth_test = true
+		l.position = to3(tx.p, 2.4)
+		add_child(l)
+		labels.append({"node": l, "t": 0.9})
+
+
+func bolt(a: Vector2, b: Vector2, col: Color, life: float) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.16
+	sm.height = 0.32
+	sm.radial_segments = 8
+	sm.rings = 4
+	mi.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = col * 2.5
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	effects.append({"node": mi, "t": life, "max": life, "kind": "bolt", "a": to3(a, 1.3), "b": to3(b, 1.0), "col": col})
+
+
+func ring_fx(p: Vector2, radius: float, col: Color, life: float) -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(2, 2)
+	mi.mesh = pm
+	var m := ShaderMaterial.new()
+	m.shader = ring_shader
+	m.set_shader_parameter("col", col)
+	mi.material_override = m
+	mi.position = to3(p, 0.15)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	effects.append({"node": mi, "t": life, "max": life, "kind": "ring", "r": radius, "mat": m})
+
+
+func flash_light(p: Vector2) -> void:
+	var ol := OmniLight3D.new()
+	ol.light_color = Color(1.0, 0.9, 0.6)
+	ol.light_energy = 6.0
+	ol.omni_range = 7.0
+	ol.position = to3(p, 1.5)
+	add_child(ol)
+	effects.append({"node": ol, "t": 0.45, "max": 0.45, "kind": "light", "e": 6.0})
+
+
+func puff(p: Vector2, col: Color) -> void:
+	var pp := CPUParticles3D.new()
+	pp.one_shot = true
+	pp.emitting = true
+	pp.amount = 14
+	pp.lifetime = 0.8
+	pp.explosiveness = 0.9
+	pp.direction = Vector3.UP
+	pp.spread = 60
+	pp.initial_velocity_min = 1.0
+	pp.initial_velocity_max = 2.5
+	pp.gravity = Vector3(0, 0.5, 0)
+	pp.scale_amount_min = 0.4
+	pp.scale_amount_max = 0.9
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.6, 0.6)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = soft_dot()
+	qm.material = m
+	pp.mesh = qm
+	var g := Gradient.new()
+	g.set_color(0, Color(col, 0.8))
+	g.set_color(1, Color(col, 0.0))
+	pp.color_ramp = g
+	pp.position = to3(p, 0.8)
+	add_child(pp)
+	effects.append({"node": pp, "t": 1.0, "max": 1.0, "kind": "free"})
+
+
+var _dot: Texture2D
+func soft_dot() -> Texture2D:
+	if _dot:
+		return _dot
+	var gt := GradientTexture2D.new()
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	gt.gradient = g
+	gt.width = 32
+	gt.height = 32
+	_dot = gt
+	return _dot
+
+
+var flicker_t := 0.0
+func lamp_flicker() -> void:
+	flicker_t = 0.15
+
+
+func update_effects(delta: float) -> void:
+	for e in effects.duplicate():
+		e.t -= delta
+		var k: float = clamp(1.0 - e.t / e.max, 0.0, 1.0)
+		match e.kind:
+			"bolt":
+				e.node.position = e.a.lerp(e.b, k)
+			"ring":
+				var r: float = e.r * (0.35 + 0.65 * sqrt(k))
+				e.node.scale = Vector3(r, 1, r)
+				e.mat.set_shader_parameter("fade", 1.0 - k)
+			"light":
+				e.node.light_energy = e.e * (1.0 - k)
+		if e.t <= 0:
+			if e.kind == "bolt":
+				spark(e.b, e.col)
+			e.node.queue_free()
+			effects.erase(e)
+	for l in labels.duplicate():
+		l.t -= delta
+		l.node.position.y += delta * 1.2
+		l.node.modulate.a = clamp(l.t * 2.0, 0.0, 1.0)
+		l.node.outline_modulate.a = l.node.modulate.a
+		if l.t <= 0:
+			l.node.queue_free()
+			labels.erase(l)
+
+
+func spark(p: Vector3, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.2, 1.2)
+	mi.mesh = qm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.albedo_texture = soft_dot()
+	m.albedo_color = col * 1.5
+	mi.material_override = m
+	mi.position = p
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	effects.append({"node": mi, "t": 0.18, "max": 0.18, "kind": "free"})
+
+
+func update_world(delta: float) -> void:
+	var ratio: float = clamp(game.light / game.light_max, 0.0, 1.0)
+	# Радиус света Маяка: тот же, что рисовала 2D-версия
+	var lr: float = (160.0 + 560.0 * ratio) / S
+	for m in mist_mats:
+		m.set_shader_parameter("light_r", lr)
+	abyss_mat.set_shader_parameter("light_r", lr)
+	flicker_t -= delta
+	var fl := 0.4 if flicker_t > 0 else 1.0
+	lamp.light_energy = (0.6 + 1.4 * ratio) * fl
+	lamp.omni_range = 7.0 + 9.0 * ratio
+	(lamp_core.material_override as StandardMaterial3D).emission_energy_multiplier = (0.6 + 2.2 * ratio) * fl
+	beam_pivot.rotation.y += delta * 0.6
+	beam_pivot.visible = ratio > 0.05
+	for b in beam_pivot.get_children():
+		(b as MeshInstance3D).material_override.set_shader_parameter("strength", 0.03 + 0.08 * ratio)
+	# Шторм: всё темнеет и краснеет
+	var storm: bool = game.storm
+	sun.light_energy = lerp(sun.light_energy, 0.55 if storm else 1.15, delta)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.6, 0.35, 0.6) if storm else Color(0.55, 0.5, 0.72), delta)
+	# Гнездо
+	if nest_root:
+		var alive: bool = game.nest.hp > 0
+		nest_core.visible = alive
+		nest_core.rotation.y += delta * 0.8
+		nest_core.position.y = 1.9 + sin(Time.get_ticks_msec() * 0.002) * 0.2
+		var pulse := 0.9 + (1.0 if storm else 0.0) + (1.5 if game.nest.hit_t > 0 else 0.0)
+		(nest_core.material_override as StandardMaterial3D).emission_energy_multiplier = pulse
+		nest_light.light_energy = 2.5 if alive else 0.0
+
+
+func update_camera(delta: float) -> void:
+	var t: Vector3 = to3(game.hero_pos) if game.hero_dead <= 0 else to3(game.LH)
+	# держим кадр чуть впереди героя по ходу моста
+	t.x = clamp(t.x + 3.0, -10.0, 16.0)
+	t.z = clamp(t.z * 0.5, -2.0, 2.0)
+	cam_target = cam_target.lerp(t, clamp(delta * 3.0, 0.0, 1.0))
+	var pitch := deg_to_rad(54.0)
+	var dist := 19.0
+	cam.position = cam_target + Vector3(0, sin(pitch) * dist, cos(pitch) * dist)
+	cam.look_at(cam_target, Vector3.UP)
+
+
+## Точка мира → экран (для полосок здоровья в HUD).
+func screen_pos(p: Vector2, h: float) -> Vector2:
+	return cam.unproject_position(to3(p, h))
+
+
+func is_visible_at(p: Vector2, h: float) -> bool:
+	return not cam.is_position_behind(to3(p, h))
