@@ -455,6 +455,13 @@ def music():
         # края петли: стем зациклен кольцевой сверткой, шов не нужен
         # моно 24 кГц: четыре стрима Vorbis в браузере декодируются на главном потоке, телефон их не тянул в стерео 32 кГц
         save(name, stereo(x).reshape(-1), stereo=True, q=2, ar=24000, mono=True)
+    # Для телефона: два готовых микса вместо четырёх слоёв, чтобы декодировать один стрим, а не четыре
+    st = {k: norm(v, 0.8) for k, v in stems.items()}
+    calm = st["m_pad"] * 0.9 + st["m_bells"] * 0.8
+    battle = st["m_pad"] * 0.7 + st["m_bells"] * 0.4 + st["m_drums"] * 0.9 + st["m_drive"] * 0.9
+    for name, x in (("m_calm", calm), ("m_battle", battle)):
+        x = norm(x, 0.8)
+        save(name, stereo(x).reshape(-1), stereo=True, q=1, ar=22050, mono=True)
 
 
 if __name__ == "__main__":

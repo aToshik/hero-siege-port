@@ -17,9 +17,13 @@ extends Control
 const DIR := "res://assets/audio/"
 const SAVE := "user://audio.cfg"
 const POOL := 14
+const POOL_LITE := 6
 
 const STEMS := ["m_pad", "m_bells", "m_drums", "m_drive"]
-const STEM_DB := [-7.0, -9.0, -8.0, -9.0]   # потолок каждого слоя: музыка остаётся под эффектами
+const STEM_DB := [-7.0, -9.0, -8.0, -9.0]
+# телефон: два готовых микса (спокойный и боевой) вместо четырёх слоёв
+const LITE_STEMS := ["m_calm", "m_battle"]
+const LITE_DB := [-7.0, -8.0]   # потолок каждого слоя: музыка остаётся под эффектами
 
 # имя -> [группа, приоритет 0..3, громкость дБ, разброс высоты]
 const SOUNDS := {
@@ -50,6 +54,7 @@ const ULT_DUCK := 0.35
 var game
 var main
 var unlocked := false
+var lite := false   # телефон: меньше голосов, один трек вместо четырёх слоёв
 var vol_music := 0.6
 var vol_sfx := 0.85
 
@@ -98,22 +103,24 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_load_settings()
+	lite = main != null and bool(main.mobile)
 	for b in ["Music", "SFX"]:
 		if AudioServer.get_bus_index(b) < 0:
 			AudioServer.add_bus()
 			var i := AudioServer.bus_count - 1
 			AudioServer.set_bus_name(i, b)
 			AudioServer.set_bus_send(i, "Master")
-	for n in STEMS + SOUNDS.keys() + _spell_ids():
+	for n in (LITE_STEMS if lite else STEMS) + SOUNDS.keys() + _spell_ids():
 		_streams[n] = _load(n)
-	for i in STEMS.size():
+	var names: Array = LITE_STEMS if lite else STEMS
+	for i in names.size():
 		var p := AudioStreamPlayer.new()
 		p.bus = "Music"
-		p.stream = _streams[STEMS[i]]
+		p.stream = _streams[names[i]]
 		p.volume_db = -80.0
 		add_child(p)
 		_music.append(p)
-	for i in POOL:
+	for i in (POOL_LITE if lite else POOL):
 		var p := AudioStreamPlayer.new()
 		p.bus = "SFX"
 		add_child(p)
@@ -300,6 +307,10 @@ func play(n: String, pos = null, db := 0.0, mine := false) -> void:
 	var group: String = def[0]
 	var prio: int = def[1]
 	var gdef: Array = GROUPS.get(group, [3, 0.05])
+	if lite:
+		if prio == 0:
+			return   # на телефоне мелкие звуки (удары, плевки) не играем
+		gdef = [max(1, int(gdef[0]) / 2), float(gdef[1]) * 1.5]
 	var now := _now()
 	if now - float(_last.get(group, -9.0)) < float(gdef[1]):
 		return
@@ -570,20 +581,34 @@ func _update_music(delta: float) -> void:
 		target = 0.0
 	_battle = move_toward(_battle, target, delta * (0.5 if target > _battle else 0.14))
 	var tension: float = clamp((float(g.tier) - 1.0) / 3.0, 0.0, 1.0)
-	var want := [
-		0.95 if not _ended else 0.5,
-		(0.95 - 0.5 * _battle) if not _ended else 0.25,
-		0.0 if _ended else max(tension * 0.6, _battle),
-		0.0 if _ended else _battle * (0.7 + 0.3 * tension),
-	]
-	for i in 4:
+	var want: Array
+	var db: Array = STEM_DB
+	if lite:
+		# два готовых микса: спокойный всегда звучит, боевой вплывает на волне и держится на высоком тире
+		db = LITE_DB
+		want = [
+			(0.95 - 0.7 * _battle) if not _ended else 0.5,
+			0.0 if _ended else max(_battle, tension * 0.35),
+		]
+	else:
+		want = [
+			0.95 if not _ended else 0.5,
+			(0.95 - 0.5 * _battle) if not _ended else 0.25,
+			0.0 if _ended else max(tension * 0.6, _battle),
+			0.0 if _ended else _battle * (0.7 + 0.3 * tension),
+		]
+	var lead: float = _music[0].get_playback_position()
+	for i in _music.size():
 		_mix[i] = move_toward(_mix[i], want[i], delta * 0.35)
 		var p: AudioStreamPlayer = _music[i]
-		p.volume_db = STEM_DB[i] + linear_to_db(max(_mix[i], 0.0001)) if _mix[i] > 0.001 else -80.0
-		# тихий слой не декодируем: на телефоне каждый стрим Vorbis — нагрузка на главный поток
+		p.volume_db = db[i] + linear_to_db(max(_mix[i], 0.0001)) if _mix[i] > 0.001 else -80.0
+		# тихий слой не декодируем: на телефоне каждый стрим Vorbis — нагрузка на главный поток.
+		# Просыпаясь, слой встаёт на позицию ведущего, иначе ритм разъедется.
 		var silent: bool = _mix[i] <= 0.001 and want[i] <= 0.001
 		if p.stream_paused != silent:
 			p.stream_paused = silent
+			if not silent and i > 0:
+				p.seek(lead)
 	# дакинг музыки
 	if _duck_hold > 0.0:
 		_duck_hold -= delta
