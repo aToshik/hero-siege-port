@@ -22,6 +22,7 @@ const CREATURES := {
 }
 
 var game
+var off: PackedStringArray = []   # отладка: что выключить (fog, units, fx, labels, world)
 var hero_key := "signal"
 
 var cam: Camera3D
@@ -75,7 +76,8 @@ func _ready() -> void:
 	build_nest_island()
 	build_far_islands()
 	merge_static()
-	build_mist_layers()
+	if not "fog" in off:
+		build_mist_layers()
 	build_hero()
 	cam = Camera3D.new()
 	cam.fov = 42
@@ -697,12 +699,13 @@ func spawn_unit_visual(u) -> Dictionary:
 	tint(n, BONE if u.kind != "herald" else Color(0.75, 0.5, 0.6))
 	var rim = null
 	var ap := anim_of(n)
+	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	set_loop(ap, ["Walk", "Run", "Idle"])
 	play(ap, c.move, 0.0)
 	if ap:
 		ap.seek(randf() * 1.0, true)
 	n.position = to3(u.pos)
-	return {"node": n, "anim": ap, "prev": u.pos, "prev_cd": u.cd_left, "flash": false, "rim": rim, "cfg": c}
+	return {"node": n, "anim": ap, "prev": u.pos, "prev_cd": u.cd_left, "acc": 0.0, "cfg": c, "kind": u.kind}
 
 
 func set_overlay(n: Node, m: Material) -> void:
@@ -716,12 +719,12 @@ func _process(delta: float) -> void:
 	if game == null:
 		return
 	var rd := delta  # реальное время кадра уже умножено на time_scale движком
-	sync_hero(rd)
-	sync_units(rd)
-	consume_fx()
-	update_effects(rd)
-	update_world(rd)
-	update_camera(rd)
+	prewarm_step()
+	prewarm_step()
+	Prof.begin("w.hero"); sync_hero(rd); Prof.end("w.hero")
+	Prof.begin("w.units"); sync_units(rd); Prof.end("w.units")
+	Prof.begin("w.fx"); consume_fx(); update_effects(rd); Prof.end("w.fx")
+	Prof.begin("w.world"); update_world(rd); update_camera(rd); Prof.end("w.world")
 
 
 func sync_hero(delta: float) -> void:
@@ -754,18 +757,72 @@ func sync_hero(delta: float) -> void:
 	hero_node.rotation.y = lerp_angle(hero_node.rotation.y, target_yaw, clamp(delta * 14.0, 0.0, 1.0))
 
 
+var pools := {}          # kind -> [visual dict]
+var frame_i := 0
+const SPAWN_BUDGET := 3  # новых моделей тварей за кадр: волна не даёт рывка
+
+func take_visual(u) -> Dictionary:
+	var pool: Array = pools.get(u.kind, [])
+	var v: Dictionary
+	if pool.size() > 0:
+		v = pool.pop_back()
+		v.node.visible = true
+		v.node.position.y = 0
+	else:
+		v = spawn_unit_visual(u)
+	v.prev = u.pos
+	v.prev_cd = u.cd_left
+	v.acc = 0.0
+	v.node.position = to3(u.pos)
+	play(v.anim, v.cfg.move, 0.0)
+	return v
+
+
+func release_visual(kind: String, v: Dictionary) -> void:
+	v.node.visible = false
+	if not pools.has(kind):
+		pools[kind] = []
+	pools[kind].append(v)
+
+
+## Заранее создаём модели тварей, по несколько за кадр, пока игрок выбирает героя.
+var prewarm := {"melee": 14, "ranged": 14, "wave": 8, "herald": 2}
+func prewarm_step() -> void:
+	for kind in prewarm.keys():
+		if prewarm[kind] > 0:
+			prewarm[kind] -= 1
+			var fake := {"kind": kind, "pos": game.NEST_POS, "cd_left": 0.0}
+			var v := spawn_unit_visual(fake)
+			v.kind = kind
+			release_visual(kind, v)
+			return
+
+
 func sync_units(delta: float) -> void:
+	frame_i += 1
 	var alive := {}
+	var spawned := 0
+	var n_units: int = game.enemies.size()
+	# при толпе анимации считаем через кадр или два (по очереди), за кадром — реже всего
+	var step := 1 if n_units <= 16 else (2 if n_units <= 36 else 3)
+	var idx := 0
 	for u in game.enemies:
 		alive[u] = true
 		if not units.has(u):
-			units[u] = spawn_unit_visual(u)
+			if spawned >= SPAWN_BUDGET:
+				continue
+			spawned += 1
+			Prof.begin("w.spawn"); units[u] = take_visual(u); Prof.end("w.spawn")
+			units[u].kind = u.kind
+			if "units" in off:
+				units[u].node.visible = false
 		var v: Dictionary = units[u]
 		var n: Node3D = v.node
 		var dp: Vector2 = u.pos - v.prev
 		n.position = to3(u.pos)
 		var ap: AnimationPlayer = v.anim
-		if u.cd_left > v.prev_cd + 0.01:
+		var attacked: bool = u.cd_left > v.prev_cd + 0.01
+		if attacked:
 			# удар: смотрим на цель (герой рядом или Маяк)
 			var tgt: Vector2 = game.hero_pos if u.pos.distance_to(game.hero_pos) < game.AGGRO_R * 1.8 and game.hero_dead <= 0 else game.LH
 			var dir: Vector2 = tgt - u.pos
@@ -778,27 +835,40 @@ func sync_units(delta: float) -> void:
 				play(ap, v.cfg.move, 0.15)
 		v.prev = u.pos
 		v.prev_cd = u.cd_left
-		# попадание: короткий «подскок» модели вместо отдельного шейдера
 		var k: float = 1.0 + (0.12 * u.hit_t / 0.12 if u.hit_t > 0.0 else 0.0)
 		n.scale = Vector3.ONE * v.cfg.scale * k
+		# ручной шаг анимации
+		v.acc += delta
+		var on_screen: bool = cam.is_position_in_frustum(n.position + Vector3(0, 1, 0))
+		var my_step: int = step if on_screen else 6
+		if attacked or (frame_i + idx) % my_step == 0:
+			ap.advance(v.acc)
+			v.acc = 0.0
+		idx += 1
 	for u in units.keys():
 		if not alive.has(u):
 			var v: Dictionary = units[u]
 			play(v.anim, "Death", 0.05, 1.3)
-			corpses.append({"node": v.node, "t": 1.6})
+			corpses.append({"v": v, "t": 1.6})
 			puff(u.pos, Color(0.55, 0.3, 0.8))
 			units.erase(u)
 	for c in corpses.duplicate():
 		c.t -= delta
+		var cv: Dictionary = c.v
+		cv.anim.advance(delta)
 		if c.t < 0.6:
-			c.node.position.y -= delta * 1.5
+			cv.node.position.y -= delta * 1.5
 		if c.t <= 0:
-			c.node.queue_free()
+			release_visual(cv.kind, cv)
 			corpses.erase(c)
 
 
 ## Эффекты симуляции (выстрелы, кольца) превращаем в 3D и подписи.
 func consume_fx() -> void:
+	if "fx" in off:
+		for f in game.fx: f["seen"] = true
+		for tx in game.texts: tx["seen"] = true
+		return
 	for f in game.fx:
 		if f.get("seen", false):
 			continue
@@ -814,53 +884,59 @@ func consume_fx() -> void:
 				lamp_flicker()
 			else:
 				ring_fx(f.p, f.r / S * 1.15, f.col, f.max + 0.15)
-	for tx in game.texts:
-		if tx.get("seen", false):
-			continue
-		tx["seen"] = true
-		var l := Label3D.new()
-		l.text = tx.s
-		l.modulate = tx.c
-		l.font_size = 96
-		l.outline_size = 18
-		l.outline_modulate = Color(0.1, 0.05, 0.1)
-		l.pixel_size = 0.008
-		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		l.no_depth_test = true
-		l.position = to3(tx.p, 2.4)
-		add_child(l)
-		labels.append({"node": l, "t": 0.9})
+	# всплывающие числа рисует overlay.gd в 2D: это дешевле, чем 3D-подписи
 
 
+var bolt_pool: Array = []
+var bolt_mesh: SphereMesh
+var bolt_mats := {}
 func bolt(a: Vector2, b: Vector2, col: Color, life: float) -> void:
-	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.16
-	sm.height = 0.32
-	sm.radial_segments = 8
-	sm.rings = 4
-	mi.mesh = sm
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = col * 2.5
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	var mi: MeshInstance3D
+	if bolt_pool.size() > 0:
+		mi = bolt_pool.pop_back()
+		mi.visible = true
+	else:
+		if bolt_mesh == null:
+			bolt_mesh = SphereMesh.new()
+			bolt_mesh.radius = 0.16
+			bolt_mesh.height = 0.32
+			bolt_mesh.radial_segments = 8
+			bolt_mesh.rings = 4
+		mi = MeshInstance3D.new()
+		mi.mesh = bolt_mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	if not bolt_mats.has(col):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = col * 2.5
+		bolt_mats[col] = m
+	mi.material_override = bolt_mats[col]
 	effects.append({"node": mi, "t": life, "max": life, "kind": "bolt", "a": to3(a, 1.3), "b": to3(b, 1.0), "col": col})
 
 
+var ring_pool: Array = []
+var ring_mesh: PlaneMesh
 func ring_fx(p: Vector2, radius: float, col: Color, life: float) -> void:
-	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(2, 2)
-	mi.mesh = pm
-	var m := ShaderMaterial.new()
-	m.shader = ring_shader
+	var mi: MeshInstance3D
+	var m: ShaderMaterial
+	if ring_pool.size() > 0:
+		mi = ring_pool.pop_back()
+		mi.visible = true
+		m = mi.material_override
+	else:
+		if ring_mesh == null:
+			ring_mesh = PlaneMesh.new()
+			ring_mesh.size = Vector2(2, 2)
+		mi = MeshInstance3D.new()
+		mi.mesh = ring_mesh
+		m = ShaderMaterial.new()
+		m.shader = ring_shader
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
 	m.set_shader_parameter("col", col)
-	mi.material_override = m
 	mi.position = to3(p, 0.15)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
 	effects.append({"node": mi, "t": life, "max": life, "kind": "ring", "r": radius, "mat": m})
 
 
@@ -874,37 +950,45 @@ func flash_light(p: Vector2) -> void:
 	effects.append({"node": ol, "t": 0.45, "max": 0.45, "kind": "light", "e": 6.0})
 
 
+var puff_pool: Array = []
+var puff_mat: StandardMaterial3D
 func puff(p: Vector2, col: Color) -> void:
-	var pp := CPUParticles3D.new()
-	pp.one_shot = true
-	pp.emitting = true
-	pp.amount = 14
-	pp.lifetime = 0.8
-	pp.explosiveness = 0.9
-	pp.direction = Vector3.UP
-	pp.spread = 60
-	pp.initial_velocity_min = 1.0
-	pp.initial_velocity_max = 2.5
-	pp.gravity = Vector3(0, 0.5, 0)
-	pp.scale_amount_min = 0.4
-	pp.scale_amount_max = 0.9
-	var qm := QuadMesh.new()
-	qm.size = Vector2(0.6, 0.6)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = soft_dot()
-	qm.material = m
-	pp.mesh = qm
-	var g := Gradient.new()
-	g.set_color(0, Color(col, 0.8))
-	g.set_color(1, Color(col, 0.0))
-	pp.color_ramp = g
+	var pp: CPUParticles3D
+	if puff_pool.size() > 0:
+		pp = puff_pool.pop_back()
+	else:
+		pp = CPUParticles3D.new()
+		pp.one_shot = true
+		pp.amount = 10
+		pp.lifetime = 0.8
+		pp.explosiveness = 0.9
+		pp.direction = Vector3.UP
+		pp.spread = 60
+		pp.initial_velocity_min = 1.0
+		pp.initial_velocity_max = 2.5
+		pp.gravity = Vector3(0, 0.5, 0)
+		pp.scale_amount_min = 0.4
+		pp.scale_amount_max = 0.9
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.6, 0.6)
+		if puff_mat == null:
+			puff_mat = StandardMaterial3D.new()
+			puff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			puff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			puff_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+			puff_mat.vertex_color_use_as_albedo = true
+			puff_mat.albedo_texture = soft_dot()
+		qm.material = puff_mat
+		pp.mesh = qm
+		var g := Gradient.new()
+		g.set_color(0, Color(col, 0.8))
+		g.set_color(1, Color(col, 0.0))
+		pp.color_ramp = g
+		add_child(pp)
 	pp.position = to3(p, 0.8)
-	add_child(pp)
-	effects.append({"node": pp, "t": 1.0, "max": 1.0, "kind": "free"})
+	pp.restart()
+	pp.emitting = true
+	effects.append({"node": pp, "t": 1.0, "max": 1.0, "kind": "puff"})
 
 
 var _dot: Texture2D
@@ -944,10 +1028,22 @@ func update_effects(delta: float) -> void:
 			"light":
 				e.node.light_energy = e.e * (1.0 - k)
 		if e.t <= 0:
-			if e.kind == "bolt":
-				spark(e.b, e.col)
-			e.node.queue_free()
 			effects.erase(e)
+			match e.kind:
+				"bolt":
+					e.node.visible = false
+					bolt_pool.append(e.node)
+					spark(e.b, e.col)
+				"ring":
+					e.node.visible = false
+					ring_pool.append(e.node)
+				"spark":
+					e.node.visible = false
+					spark_pool.append(e.node)
+				"puff":
+					puff_pool.append(e.node)
+				_:
+					e.node.queue_free()
 	for l in labels.duplicate():
 		l.t -= delta
 		l.node.position.y += delta * 1.2
@@ -958,23 +1054,32 @@ func update_effects(delta: float) -> void:
 			labels.erase(l)
 
 
+var spark_pool: Array = []
+var spark_mats := {}
 func spark(p: Vector3, col: Color) -> void:
-	var mi := MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.2, 1.2)
-	mi.mesh = qm
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.albedo_texture = soft_dot()
-	m.albedo_color = col * 1.5
-	mi.material_override = m
+	var mi: MeshInstance3D
+	if spark_pool.size() > 0:
+		mi = spark_pool.pop_back()
+		mi.visible = true
+	else:
+		mi = MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1.2, 1.2)
+		mi.mesh = qm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	if not spark_mats.has(col):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.albedo_texture = soft_dot()
+		m.albedo_color = col * 1.5
+		spark_mats[col] = m
+	mi.material_override = spark_mats[col]
 	mi.position = p
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	effects.append({"node": mi, "t": 0.18, "max": 0.18, "kind": "free"})
+	effects.append({"node": mi, "t": 0.18, "max": 0.18, "kind": "spark"})
 
 
 func update_world(delta: float) -> void:
