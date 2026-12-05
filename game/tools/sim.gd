@@ -43,8 +43,10 @@ func _process(delta):
 	g = main.get("game")
 	if g == null or g.hud == null:
 		return false
+	g.auto_learn = true
 	for h in g.heroes:
 		g.use_hero(h)
+		h.abil.auto_learn()
 		bot(h)
 	g.use_hero(g.local_hero())
 	var m := int(g.time)

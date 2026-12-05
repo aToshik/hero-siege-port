@@ -66,6 +66,9 @@ func encode(g) -> PackedByteArray:
 		b.put_u8(cds.size())
 		for c in cds:
 			b.put_half(c)
+		b.put_u8(h.abil.points)
+		for a in h.abil.list:
+			b.put_u8(h.abil.rank(a))
 		b.put_u8(1 if h.online else 0)
 	# твари
 	b.put_u16(g.enemies.size())
@@ -162,6 +165,10 @@ func apply(g, data: PackedByteArray) -> void:
 		var cds := []
 		for k in ncd:
 			cds.append(b.get_half())
+		var pts := b.get_u8()
+		var rks := []
+		for k in ncd:
+			rks.append(b.get_u8())
 		var online := b.get_u8() == 1
 		if h == null:
 			continue
@@ -183,6 +190,18 @@ func apply(g, data: PackedByteArray) -> void:
 		h.online = online
 		for k in min(cds.size(), h.abil.list.size()):
 			h.abil.cd_left[h.abil.list[k].id] = cds[k]
+		h.abil.points = pts
+		var ranks_changed := false
+		for k in min(rks.size(), h.abil.list.size()):
+			var aid = h.abil.list[k].id
+			if h.abil.ranks.get(aid, 0) != rks[k]:
+				h.abil.ranks[aid] = rks[k]
+				ranks_changed = true
+		if ranks_changed and not stats_changed:
+			var prev2 = g.H
+			g.use_hero(h)
+			g.recalc()
+			g.use_hero(prev2)
 		if dir.length() > 0.1:
 			h.dir = dir.normalized()
 		var hi: Dictionary = heroes_i.get(slot, {})

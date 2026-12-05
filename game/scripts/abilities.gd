@@ -9,8 +9,10 @@ var list: Array = []        # умения героя по порядку сло
 var cd_left := {}           # id -> секунды до готовности
 var passives := {}          # type -> умение
 var unlock := {}            # слот -> уровень открытия
-var rank_every := 3
-var ult_rank2 := 12
+var rank_every := 2
+var ult_rank2 := 20
+var ranks := {}             # id -> выученный ранг (0 — не изучено)
+var points := 0             # свободные очки навыков
 
 const SLOT_ORDER := ["q", "w", "passive", "ult"]
 
@@ -18,17 +20,18 @@ const SLOT_ORDER := ["q", "w", "passive", "ult"]
 func setup(game, abilities: Array) -> void:
 	g = game
 	var h: Dictionary = g.C_hero
-	var ul: Dictionary = h.get("unlock_levels", {"q": 1, "w": 2, "passive": 4, "ult": 6})
+	var ul: Dictionary = h.get("unlock_levels", {"q": 1, "w": 1, "passive": 4, "ult": 10})
 	for s in ul.keys():
 		unlock[s] = int(ul[s])
-	rank_every = int(h.get("rank_every", 3))
-	ult_rank2 = int(h.get("ult_rank2_level", 12))
+	rank_every = int(h.get("rank_every", 2))
+	ult_rank2 = int(h.get("ult_rank2_level", 20))
 	list.clear()
 	for s in SLOT_ORDER:
 		for a in abilities:
 			if a.slot == s:
 				list.append(a)
 				cd_left[a.id] = 0.0
+				ranks[a.id] = 0
 				if s == "passive":
 					passives[a.type] = a
 
@@ -36,13 +39,71 @@ func setup(game, abilities: Array) -> void:
 # ================= Ранги и числа =================
 
 func rank(a: Dictionary) -> int:
-	var lvl: int = g.level
-	var u: int = unlock.get(a.slot, 1)
-	if lvl < u:
-		return 0
+	return int(ranks.get(a.id, 0))
+
+
+func max_rank(a: Dictionary) -> int:
+	return 2 if a.slot == "ult" else 4
+
+
+## С какого уровня героя можно взять ранг r (как в оригинале: обычные через уровень, ульта 10 и 20).
+func req_level(a: Dictionary, r: int) -> int:
 	if a.slot == "ult":
-		return 2 if lvl >= ult_rank2 else 1
-	return min(4, 1 + (lvl - u) / rank_every)
+		return int(unlock.get("ult", 10)) if r <= 1 else ult_rank2
+	return int(unlock.get(a.slot, 1)) + (r - 1) * rank_every
+
+
+func can_learn(a: Dictionary) -> bool:
+	var r := rank(a)
+	return points > 0 and r < max_rank(a) and g.level >= req_level(a, r + 1)
+
+
+func any_learnable() -> bool:
+	for a in list:
+		if can_learn(a):
+			return true
+	return false
+
+
+## Сколько рангов ещё не взято (очки сверх этого числа герою не даём, а даём статы).
+func ranks_left() -> int:
+	var n := 0
+	for a in list:
+		n += max_rank(a) - rank(a)
+	return n
+
+
+## Изучить или поднять умение по индексу в list (q, w, passive, ult).
+func learn(i: int) -> bool:
+	if i < 0 or i >= list.size():
+		return false
+	var a: Dictionary = list[i]
+	if not can_learn(a):
+		return false
+	ranks[a.id] = rank(a) + 1
+	points -= 1
+	return true
+
+
+## Авто-выбор (бот): ульта, потом то из Q/W, что ниже, потом пассивка.
+func auto_learn() -> void:
+	while points > 0:
+		var best := -1
+		var best_score := -INF
+		for i in list.size():
+			var a: Dictionary = list[i]
+			if not can_learn(a):
+				continue
+			var score := 10.0 - rank(a) * 2.0
+			if a.slot == "ult":
+				score += 100.0
+			elif a.slot == "passive":
+				score -= 3.0
+			if score > best_score:
+				best_score = score
+				best = i
+		if best < 0 or not learn(best):
+			return
 
 
 ## Значение по рангу: массив [r1, r2, …] или одно число.
@@ -202,7 +263,10 @@ func cast(i: int, quiet := false) -> bool:
 		return false
 	if rank(a) == 0:
 		if not quiet:
-				g.announce("%s откроется на %d уровне" % [a.name, unlock.get(a.slot, 1)])
+			if can_learn(a):
+				g.announce("Нажмите «+», чтобы изучить: %s" % a.name)
+			else:
+				g.announce("%s: можно изучить с %d уровня" % [a.name, req_level(a, 1)])
 		return false
 	if cd_left[a.id] > 0.0:
 		return false

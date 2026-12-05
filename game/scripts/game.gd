@@ -39,6 +39,7 @@ var local_slot := 0       # чей герой у этого экрана
 var open_bridges: Array = [true, false, false, false]
 var nests: Array = []     # гнездо на конце каждого открытого моста
 var net_role := "solo"    # solo / host / guest
+var auto_learn := false   # бот: очки навыков тратятся сами
 var remote_act: Callable  # гость: отправить действие хосту
 var next_uid := 1
 signal announced(msg: String)
@@ -142,6 +143,7 @@ class Hero:
 	var hp := 0.0
 	var dead := 0.0
 	var stats := {"power": 0, "agility": 0, "radiance": 0}
+	var stat_acc := {}      # дробные остатки прироста за уровень
 	var level := 1
 	var xp := 0
 	var gold := 0
@@ -236,6 +238,7 @@ func add_hero(slot: int, key: String) -> void:
 	use_hero(h)
 	abil = AbilitiesScript.new()
 	abil.setup(self, C_hero.get("abilities", []))
+	abil.points = 1  # как в оригинале: на 1-м уровне одно очко, игрок сам выбирает первое умение
 	for k in stats.keys():
 		stats[k] = int(C_hero.start[k])
 	gold = int(C_lens.get("start_gold", 0))
@@ -274,6 +277,10 @@ func recalc() -> void:
 		if au != null:
 			d.armor += float(abil.val(au, "armor"))
 			d.regen += float(abil.val(au, "regen"))
+	if awakened():
+		var aw: Dictionary = C_hero.get("awaken", {})
+		d.spell_amp *= 1.0 + float(aw.get("spell_amp", 0.3))
+		d.cd_mult *= float(aw.get("cd_mult", 0.85))
 	if old_max > 0.0 and hero_dead <= 0.0:
 		hero_hp = min(hero_hp + max(0.0, d.max_hp - old_max), d.max_hp)
 
@@ -602,6 +609,7 @@ func act(slot: int, name: String, arg = null) -> void:
 		"cast": abil.cast(int(arg))
 		"recall": recall()
 		"facet": facet(String(arg))
+		"learn": learn(int(arg))
 	use_hero(local_hero())
 
 
@@ -690,11 +698,45 @@ func gain_xp(amount: int) -> void:
 	while xp >= xp_needed() and level < int(C_hero.max_level):
 		xp -= xp_needed()
 		level += 1
+		# прирост за уровень × per_level_mult (дробные остатки копятся, чтобы 25 уровней дали тот же бюджет, что раньше 15)
+		var mult := float(C_hero.get("per_level_mult", 1.0))
 		for k in stats.keys():
-			stats[k] += int(C_hero.per_level[k])
+			var acc: float = float(H.stat_acc.get(k, 0.0)) + float(C_hero.per_level[k]) * mult
+			var whole := int(floor(acc))
+			stats[k] += whole
+			H.stat_acc[k] = acc - whole
+		# очко навыка, пока есть что учить; лишние уровни дают статы (как «бонус к атрибутам» в WC3)
+		if abil.points < abil.ranks_left():
+			abil.points += 1
+		else:
+			var bonus := int(C_hero.get("spare_point_stats", 3))
+			for k in stats.keys():
+				stats[k] += bonus
 		recalc()
 		hero_hp = min(hero_hp + d.max_hp * 0.25, d.max_hp)
 		add_text(hero_pos + Vector2(0, -30), "Уровень %d!" % level, Color(0.6, 0.9, 1))
+		if awakened():
+			add_text(hero_pos + Vector2(0, -56), "Пробуждение!", Color(1, 0.85, 0.4))
+			if H.slot == local_slot:
+				announce("Пробуждение: умения сильнее и быстрее перезаряжаются")
+		if auto_learn or not H.online:
+			abil.auto_learn()  # бот и отключившийся игрок учат умения сами
+
+
+func awakened() -> bool:
+	return level >= int(C_hero.max_level)
+
+
+## Изучить умение (кнопка «+»). i — индекс в abil.list: 0 q, 1 w, 2 пассивка, 3 ульта.
+func learn(i: int) -> void:
+	if net_role == "guest":
+		remote_act.call("learn", i)
+		return
+	if state != "play":
+		return
+	if abil.learn(i):
+		recalc()
+		fx.append({"type": "ring", "p": hero_pos, "r": 34, "t": 0.35, "max": 0.35, "col": Color(1, 0.88, 0.5)})
 
 
 func xp_needed() -> int:
