@@ -25,14 +25,49 @@ func _d() -> void:
 	if game == null or world == null or world.cam == null:
 		return
 	var k: float = get_viewport_rect().size.y / 720.0
+	var tsec := Time.get_ticks_msec() / 1000.0
 	for u in game.enemies:
-		if u.hp >= u.max_hp:
-			continue
 		var h := 2.3 if u.kind != "herald" else 3.4
 		if u.kind == "wave":
 			h = 2.8
+		# метки на земле: союзный морок (зелёный), метка Сигнальщика (красный прицел)
+		if u.ally or u.mark_t > 0.0:
+			var fp: Vector2 = world.screen_pos(u.pos, 0.05)
+			var rr: float = (u.size / 32.0 + 0.35) * 34.0 * k
+			ellipse(fp, rr, Color(0.4, 1.0, 0.5, 0.8) if u.ally else Color(1.0, 0.3, 0.25, 0.85), 3.0 * k)
+			if u.mark_t > 0.0 and not u.ally:
+				var top: Vector2 = world.screen_pos(u.pos, h + 0.7)
+				crosshair(top, 9 * k, Color(1.0, 0.35, 0.3))
+		var sp: Vector2 = world.screen_pos(u.pos, h)
 		var w := (34.0 if u.kind in ["melee", "ranged"] else 54.0) * k
-		bar(world.screen_pos(u.pos, h), w, u.hp / u.max_hp, Color(0.85, 0.22, 0.22) if u.kind != "herald" else Color(1.0, 0.35, 0.6), k)
+		if u.hp < u.max_hp or u.ally:
+			var col := Color(0.85, 0.22, 0.22) if u.kind != "herald" else Color(1.0, 0.35, 0.6)
+			if u.ally:
+				col = Color(0.35, 0.95, 0.45)
+			bar(sp, w, u.hp / u.max_hp, col, k)
+		# состояния значками над полоской
+		var ix := sp.x - 10 * k
+		var iy := sp.y - 12 * k
+		if u.stun_t > 0.0:
+			for i in 3:
+				var a := tsec * 6.0 + TAU * i / 3.0
+				draw_circle(Vector2(ix + 10 * k + cos(a) * 9 * k, iy + sin(a) * 3 * k), 2.6 * k, Color(1.0, 0.92, 0.3))
+			ix += 22 * k
+		if u.slow_t > 0.0:
+			draw_circle(Vector2(ix, iy), 5 * k, Color(0.45, 0.7, 1.0, 0.9))
+			draw_arc(Vector2(ix, iy), 5 * k, 0, TAU, 12, Color(0.85, 0.95, 1.0), 1.5 * k)
+			ix += 14 * k
+		if u.burn_t > 0.0:
+			var fl := 1.0 + 0.25 * sin(tsec * 18.0 + u.pos.x)
+			draw_colored_polygon(PackedVector2Array([Vector2(ix - 5 * k, iy + 5 * k), Vector2(ix + 5 * k, iy + 5 * k), Vector2(ix, iy - 8 * k * fl)]), Color(1.0, 0.5, 0.1))
+			draw_circle(Vector2(ix, iy + 2 * k), 2.5 * k, Color(1.0, 0.9, 0.4))
+			ix += 14 * k
+		if u.taunt_t > 0.0:
+			draw_string(font, Vector2(ix - 3 * k, iy + 6 * k), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, int(18 * k), Color(1.0, 0.4, 0.3))
+	# стенка Ковальщицы: полоска прочности
+	for z in game.zones:
+		if z.type == "wall" and z.has("hp"):
+			bar(world.screen_pos(z.pos, 2.4), 90 * k, z.hp / max(z.max_hp, 1.0), Color(0.8, 0.82, 0.9), k)
 	if game.hero_dead <= 0.0:
 		bar(world.screen_pos(game.hero_pos, 2.6), 64 * k, game.hero_hp / game.d.max_hp, Color(0.35, 0.95, 0.4), k)
 	if game.storm and game.nest.hp > 0:
@@ -64,6 +99,22 @@ func draw_perf() -> void:
 	draw_rect(r, Color(0, 0, 0, 0.6))
 	for i in lines.size():
 		draw_string(font, Vector2(20, 132 + i * 20), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.7, 1.0, 0.7))
+
+
+func ellipse(c: Vector2, r: float, col: Color, w: float) -> void:
+	var pts := PackedVector2Array()
+	for i in 25:
+		var a := TAU * i / 24.0
+		pts.append(c + Vector2(cos(a) * r, sin(a) * r * 0.55))
+	draw_polyline(pts, col, w, true)
+
+
+func crosshair(c: Vector2, r: float, col: Color) -> void:
+	draw_arc(c, r, 0, TAU, 20, col, 2.0, true)
+	draw_line(c - Vector2(r * 1.4, 0), c - Vector2(r * 0.5, 0), col, 2.0)
+	draw_line(c + Vector2(r * 0.5, 0), c + Vector2(r * 1.4, 0), col, 2.0)
+	draw_line(c - Vector2(0, r * 1.4), c - Vector2(0, r * 0.5), col, 2.0)
+	draw_line(c + Vector2(0, r * 0.5), c + Vector2(0, r * 1.4), col, 2.0)
 
 
 func bar(c: Vector2, w: float, v: float, col: Color, k: float) -> void:

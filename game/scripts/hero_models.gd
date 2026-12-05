@@ -1,0 +1,46 @@
+class_name HeroModels
+extends RefCounted
+## Модели Смотрителей (KayKit Adventurers, CC0): какую сцену брать, какое оружие оставить,
+## какой анимацией бить, цвет снаряда. Используют world3d.gd и portrait.gd.
+
+const ALL := {
+	"signal": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["1H_Crossbow"], "attack": "Shoot", "scale": 1.2, "bolt": Color(1.0, 0.7, 0.3)},
+	"smith": {"scene": "res://assets/heroes/Rogue.glb", "keep": [], "attack": "Chop", "scale": 1.25, "melee": true,
+		"attach": [["res://assets/heroes/gear/sword_1handed.gltf", "handslot.r"], ["res://assets/heroes/gear/shield_round_color.gltf", "handslot.l"]], "tint": Color(1.0, 0.86, 0.78)},
+	"weaver": {"scene": "res://assets/heroes/Mage.glb", "keep": ["2H_Staff", "Mage_Hat"], "attack": "Cast", "scale": 1.2, "bolt": Color(0.55, 0.75, 1.0), "tint": Color(0.75, 0.85, 1.0)},
+	"bellringer": {"scene": "res://assets/heroes/Knight.glb", "keep": ["1H_Sword", "Badge_Shield"], "attack": "Chop", "scale": 1.25, "bolt": Color(1.0, 0.92, 0.55), "tint": Color(1.0, 0.92, 0.75)},
+	"harpooner": {"scene": "res://assets/heroes/Barbarian.glb", "keep": ["2H_Axe"], "hide": ["Barbarian_Hat"], "attack": "Chop2H", "scale": 1.25, "melee": true},
+	"ashbearer": {"scene": "res://assets/heroes/Mage.glb", "keep": ["1H_Wand"], "hide": ["Mage_Hat"], "attack": "Cast", "scale": 1.2, "bolt": Color(1.0, 0.45, 0.15), "tint": Color(1.0, 0.72, 0.62)},
+}
+
+static func get_cfg(key: String) -> Dictionary:
+	return ALL.get(key, ALL.signal)
+
+
+static func is_gear(nm: String) -> bool:
+	return nm.begins_with("1H_") or nm.begins_with("2H_") or nm.contains("Shield") or nm in ["Mug", "Knife", "Knife_Offhand", "Throwable", "Spellbook", "Spellbook_open", "Barbarian_Hat", "Mage_Hat"]
+
+
+## Прячет лишнее оружие и шляпы, красит модель, если задан оттенок.
+static func dress(n: Node, cfg: Dictionary) -> void:
+	var keep: Array = cfg.get("keep", [])
+	var hide: Array = cfg.get("hide", [])
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var nm: String = mi.name
+		if (is_gear(nm) and not (nm in keep)) or nm in hide:
+			mi.visible = false
+	var sk := n.find_child("Skeleton3D", true, false) as Skeleton3D
+	if sk:
+		for at in cfg.get("attach", []):
+			var ba := BoneAttachment3D.new()
+			ba.bone_name = at[1]
+			sk.add_child(ba)
+			ba.add_child(load(at[0]).instantiate())
+	if cfg.has("tint"):
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			for s in mi.mesh.get_surface_count():
+				var mat = mi.mesh.surface_get_material(s)
+				if mat is BaseMaterial3D:
+					var mm: BaseMaterial3D = mat.duplicate()
+					mm.albedo_color = cfg.tint
+					mi.set_surface_override_material(s, mm)
