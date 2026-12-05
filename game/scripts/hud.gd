@@ -11,6 +11,14 @@ var joy_base := Vector2.ZERO
 var joy_knob := Vector2.ZERO
 const JOY_R := 80.0
 
+var auto_attack := false   # режим авто-атаки своего героя (долгое нажатие на кнопку атаки)
+var attack_index := -1     # палец на кнопке атаки
+var attack_t := 0.0
+var attack_t0 := 0
+var attack_toggled := false
+var bound_game = null
+const HOLD_AUTO := 0.6     # столько секунд держать, чтобы переключить авто-атаку
+
 var shop_open := false   # окно «Улучшить» (открывается от бара с золотом)
 var shop_rect := Rect2()
 var banner := ""
@@ -51,6 +59,8 @@ func _ready() -> void:
 			shop_open = true
 		elif a == "--game-menu":
 			menu_open = true
+		elif a == "--auto-attack":
+			auto_attack = true
 		elif a.begins_with("--insets="):
 			var v := a.substr(9).split(",")
 			fake_ins = {"l": float(v[0]), "r": float(v[1]), "t": float(v[2]), "b": float(v[3])}
@@ -63,6 +73,15 @@ func show_banner(msg: String) -> void:
 
 func _process(delta: float) -> void:
 	size = get_viewport_rect().size
+	if attack_index >= 0:
+		attack_t = (Time.get_ticks_msec() - attack_t0) / 1000.0   # реальное время, без учёта x2/x4
+		if not attack_toggled and attack_t >= HOLD_AUTO:
+			attack_toggled = true
+			toggle_auto_attack()
+	if game != null and bound_game != game:
+		# новый забег: режим атаки из прошлого выбора игрока
+		bound_game = game
+		game.set_auto_attack(auto_attack)
 	ins_t -= delta
 	if ins_t <= 0.0:
 		ins_t = 1.0
@@ -78,6 +97,15 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var id = hit(event.position)
+			if id == "attack" and attack_index == -1 and game != null and game.state == "play" and not main.picking and not help_open:
+				# атака: держим, пока палец на кнопке; долгое нажатие переключает авто-атаку
+				attack_index = event.index
+				attack_t = 0.0
+				attack_t0 = Time.get_ticks_msec()
+				attack_toggled = false
+				game.set_attack(true)
+				get_viewport().set_input_as_handled()
+				return
 			if id != null:
 				press(id)
 				get_viewport().set_input_as_handled()
@@ -94,6 +122,9 @@ func _input(event: InputEvent) -> void:
 				joy_base = event.position
 				joy_knob = event.position
 				joy_vector = Vector2.ZERO
+		elif event.index == attack_index:
+			release_attack()
+			get_viewport().set_input_as_handled()
 		elif event.index == joy_index:
 			joy_index = -1
 			joy_vector = Vector2.ZERO
@@ -116,6 +147,7 @@ func _input(event: InputEvent) -> void:
 			KEY_2: press("buy_agility")
 			KEY_3: press("buy_radiance")
 			KEY_P: press("menu")
+			KEY_T: toggle_auto_attack()
 			KEY_ESCAPE: press("menu")
 			KEY_H: press("help")
 
@@ -218,6 +250,19 @@ func press(id: String) -> void:
 				main.session.leave()
 			else:
 				main.start()
+
+
+func release_attack() -> void:
+	attack_index = -1
+	if game != null:
+		game.set_attack(false)
+
+
+func toggle_auto_attack() -> void:
+	auto_attack = not auto_attack
+	if game != null:
+		game.set_auto_attack(auto_attack)
+	show_banner("Авто-атака включена" if auto_attack else "Авто-атака выключена: держите кнопку атаки")
 
 
 ## Время в одиночной игре: стоит, пока открыто меню или подсказка. В коопе время общее и не трогается.
@@ -372,14 +417,10 @@ func _draw() -> void:
 	draw_arc(qc, 13, 0, TAU, 32, GOLD_HI, 2, true)
 	text_c(qc + Vector2(0, 6), "?", 17, GOLD_HI)
 
-	# --- «К Маяку» сразу справа от панели героя ---
-	var rc := Vector2(hp_r.end.x + 54, T + 44)
-	ability("recall", rc, 40, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
-
-	# --- Центр: Свет Маяка (на узком экране сдвигается вправо от «К Маяку») ---
+	# --- Центр: Свет Маяка ---
 	var ratio: float = clamp(game.light / game.light_max, 0, 1)
 	var lw := 380.0
-	var lr := Rect2(max(S.x / 2 - lw / 2, rc.x + 56), T, lw, 70)
+	var lr := Rect2(max(S.x / 2 - lw / 2, hp_r.end.x + 16), T, lw, 70)
 	panel(lr, 14, MIST if game.storm else GOLD)
 	lighthouse_icon(Vector2(lr.position.x + 30, T + 34), ratio)
 	gem_bar(Rect2(lr.position.x + 56, T + 12, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
@@ -418,11 +459,14 @@ func _draw() -> void:
 		draw_arc(hb, JOY_R, 0, TAU, 48, Color(GOLD, 0.25), 2, true)
 		draw_circle(hb, 30, Color(GOLD, 0.12))
 
-	# --- Умения: ульта большая в углу, два активных вокруг неё, пассивка маленькая над ультой ---
+	# --- Раскладка как в мобильных MOBA: большая кнопка атаки в углу, умения дугой вокруг неё,
+	# маленькая пассивка снаружи дуги, ряд действий («К Маяку») внизу левее дуги.
 	# Очки навыков: на умении, которое можно изучить или поднять, горит «+» (тап по нему тратит очко).
+	var C := Vector2(R - 70, B - 76)
+	draw_attack(C, 68.0)
 	var ab_l = game.abil
 	var acts: Array = ab_l.active_list()
-	var spots := [[Vector2(R - 272, B - 64), 54.0], [Vector2(R - 216, B - 236), 54.0], [Vector2(R - 80, B - 92), 72.0]]
+	var spots := [[C + arc_pt(200, 182), 52.0], [C + arc_pt(200, 134), 52.0], [C + arc_pt(205, 88), 56.0]]
 	for i in min(acts.size(), 3):
 		var ab: Dictionary = acts[i]
 		var li: int = ab_l.list.find(ab)
@@ -436,12 +480,14 @@ func _draw() -> void:
 			continue
 		var prk: int = ab_l.rank(pa)
 		var pcan: bool = ab_l.can_learn(pa)
-		ability("passive", Vector2(R - 80, B - 236), 36.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
+		ability("passive", C + arc_pt(262, 160), 32.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
+	# ряд действий
+	ability("recall", Vector2(spots[0][0].x - 128, B - 46), 36, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
 	for lb in learn_badges:
 		learn_badge(lb[0], lb[1], lb[2])
 	learn_badges.clear()
 	if ab_l.points > 0 and ab_l.any_learnable():
-		text_c(Vector2(R - 190, B - 330), "Очки навыков: %d" % ab_l.points, 18, GOLD_HI)
+		text_c(C + Vector2(-150, -300), "Очки навыков: %d" % ab_l.points, 18, GOLD_HI)
 
 	# --- Меню под кнопкой ---
 	if menu_open and game.state == "play" and not main.picking:
@@ -888,6 +934,35 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 	if ready:
 		draw_arc(c, r + 6, 0, TAU, 64, Color(GOLD_HI, 0.25), 3, true)
 	text_c(c + Vector2(0, r + 19), label, 15, INK)
+
+
+## Точка на дуге вокруг кнопки атаки: угол в градусах от «влево» (0) по часовой вверх (90 — прямо вверх).
+static func arc_pt(rad: float, deg: float) -> Vector2:
+	var a := deg_to_rad(deg)
+	return Vector2(cos(a), -sin(a)) * rad
+
+
+## Кнопка атаки: тап/удержание — бить, держать 0,6 с — авто-атака вкл/выкл.
+func draw_attack(c: Vector2, r: float) -> void:
+	buttons.append({"id": "attack", "c": c, "r": r})
+	var held := attack_index >= 0
+	draw_circle(c + Vector2(0, 5), r + 6, Color(0, 0, 0, 0.4))
+	draw_circle(c, r + 6, Color(0.12, 0.09, 0.15))
+	draw_circle(c, r, Color(0.36, 0.2, 0.16) if held else Color(0.27, 0.17, 0.2))
+	icon_tex("attack", c, r * 1.1, Color(1.0, 0.92, 0.7) if held else Color(1.0, 0.86, 0.6))
+	draw_arc(c, r, 0, TAU, 64, GOLD_HI, 4, true)
+	if auto_attack:
+		# авто: вращающаяся дуга и подпись
+		var t := Time.get_ticks_msec() / 600.0
+		draw_arc(c, r + 9, t, t + PI * 0.7, 24, Color(0.6, 1.0, 0.55, 0.9), 4, true)
+		draw_arc(c, r + 9, t + PI, t + PI * 1.7, 24, Color(0.6, 1.0, 0.55, 0.9), 4, true)
+		var tag := Rect2(c + Vector2(-34, -r - 30), Vector2(68, 24))
+		draw_style_box(sbox(Color(0.2, 0.42, 0.18, 0.95), Color(0.6, 1.0, 0.55), 1, 12), tag)
+		text_c(tag.get_center() + Vector2(0, 6), "АВТО", 15, INK)
+	if held and not attack_toggled:
+		# прогресс удержания до переключения
+		var f: float = clamp(attack_t / HOLD_AUTO, 0.0, 1.0)
+		draw_arc(c, r + 9, -PI / 2, -PI / 2 + TAU * f, 48, Color(GOLD_HI, 0.9), 5, true)
 
 
 var learn_badges := []  # [id, центр, радиус] — «+» рисуем поверх всех кнопок умений
