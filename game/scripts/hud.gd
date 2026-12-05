@@ -137,42 +137,36 @@ const PANEL_HI := Color(0.2, 0.15, 0.24, 0.95)
 const INK := Color(0.96, 0.92, 0.84)
 const MIST := Color(0.72, 0.42, 1.0)
 
+var sb_cache := {}
+func sbox(bg: Color, border: Color, bw: int, radius: int, shadow := 0, draw_center := true) -> StyleBoxFlat:
+	var key := [bg, border, bw, radius, shadow, draw_center]
+	if not sb_cache.has(key):
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.draw_center = draw_center
+		sb.border_color = border
+		sb.set_border_width_all(bw)
+		sb.set_corner_radius_all(radius)
+		if shadow > 0:
+			sb.shadow_color = Color(0, 0, 0, 0.45)
+			sb.shadow_size = shadow
+		sb.anti_aliasing = true
+		sb_cache[key] = sb
+	return sb_cache[key]
+
+
 func panel(r: Rect2, radius := 10, border := GOLD, bg := PANEL, bw := 2) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(radius)
-	sb.shadow_color = Color(0, 0, 0, 0.45)
-	sb.shadow_size = 6
-	sb.anti_aliasing = true
-	draw_style_box(sb, r)
+	draw_style_box(sbox(bg, border, bw, radius, 6), r)
 	# внутренний тонкий кант
-	var sb2 := StyleBoxFlat.new()
-	sb2.draw_center = false
-	sb2.border_color = Color(border, 0.25)
-	sb2.set_border_width_all(1)
-	sb2.set_corner_radius_all(max(radius - 3, 0))
-	draw_style_box(sb2, r.grow(-4))
+	draw_style_box(sbox(Color.TRANSPARENT, Color(border, 0.25), 1, max(radius - 3, 0), 0, false), r.grow(-4))
 
 
 func gem_bar(r: Rect2, v: float, col: Color, back := Color(0.05, 0.04, 0.07)) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = back
-	sb.set_corner_radius_all(int(r.size.y / 2))
-	sb.border_color = Color(GOLD, 0.8)
-	sb.set_border_width_all(2)
-	draw_style_box(sb, r)
+	draw_style_box(sbox(back, Color(GOLD, 0.8), 2, int(r.size.y / 2)), r)
 	var w: float = (r.size.x - 6) * clamp(v, 0.0, 1.0)
 	if w > 2:
-		var f := StyleBoxFlat.new()
-		f.bg_color = col
-		f.set_corner_radius_all(int((r.size.y - 6) / 2))
-		draw_style_box(f, Rect2(r.position + Vector2(3, 3), Vector2(w, r.size.y - 6)))
-		var g := StyleBoxFlat.new()
-		g.bg_color = Color(1, 1, 1, 0.22)
-		g.set_corner_radius_all(int((r.size.y - 6) / 4))
-		draw_style_box(g, Rect2(r.position + Vector2(5, 4), Vector2(max(w - 4, 0), (r.size.y - 6) * 0.35)))
+		draw_style_box(sbox(col, col, 0, int((r.size.y - 6) / 2)), Rect2(r.position + Vector2(3, 3), Vector2(w, r.size.y - 6)))
+		draw_style_box(sbox(Color(1, 1, 1, 0.22), Color(1, 1, 1, 0.22), 0, int((r.size.y - 6) / 4)), Rect2(r.position + Vector2(5, 4), Vector2(max(w - 4, 0), (r.size.y - 6) * 0.35)))
 
 
 func _draw() -> void:

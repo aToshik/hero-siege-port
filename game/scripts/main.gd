@@ -18,6 +18,9 @@ var shot_path := ""
 var shot_at := 8.0
 var shot_scale := 1.0
 var flat := false
+var bench := false
+var bench_t := 0.0
+var bench_frames := 0
 var force_pick := false
 var preview_pos := Vector2.ZERO
 var picking := false   # экран выбора героя
@@ -36,6 +39,8 @@ func _ready() -> void:
 		elif a.begins_with("--hero-pos="):
 			var xy := a.substr(11).split(",")
 			preview_pos = Vector2(float(xy[0]), float(xy[1]))
+		elif a == "--bench":
+			bench = true
 		elif a == "--pick":
 			force_pick = true
 		elif a == "--flat":
@@ -89,7 +94,44 @@ func start(hk := "") -> void:
 		game.hero_pos = preview_pos
 
 
+# --- Качество 3D: держим не больше ~1 Мп в 3D и снижаем, если кадров мало ---
+var q_scale := 1.0
+var q_cap := 1.0
+var q_t := 0.0
+var q_frames := 0
+
+func update_quality(delta: float) -> void:
+	var vp := get_viewport()
+	var px: Vector2 = vp.get_visible_rect().size
+	var real: Vector2 = Vector2(DisplayServer.window_get_size())
+	var pixels: float = max(real.x * real.y, 1.0)
+	q_cap = clamp(sqrt(1000000.0 / pixels), 0.6, 1.0)
+	q_frames += 1
+	q_t += delta / max(Engine.time_scale, 0.01)
+	if q_t >= 2.0:
+		var fps := q_frames / q_t
+		if fps < 40.0 and q_scale > 0.6:
+			q_scale = max(q_scale - 0.1, 0.6)
+		elif fps > 57.0 and q_scale < 1.0:
+			q_scale = min(q_scale + 0.05, 1.0)
+		q_t = 0.0
+		q_frames = 0
+	var target: float = min(q_scale, q_cap)
+	if abs(vp.scaling_3d_scale - target) > 0.01:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = target
+
+
 func _process(_delta: float) -> void:
+	if not flat and Engine.time_scale > 0.0:
+		update_quality(_delta)
+	if bench and game:
+		bench_frames += 1
+		if Time.get_ticks_msec() / 1000.0 - bench_t > 3.0:
+			var rs := RenderingServer
+			print("BENCH t=%.0f fps=%.1f draws=%d objects=%d prims=%d enemies=%d" % [game.time, bench_frames / 3.0, rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), game.enemies.size()])
+			bench_t = Time.get_ticks_msec() / 1000.0
+			bench_frames = 0
 	if shot_path != "" and game and (game.time >= shot_at or (picking and Time.get_ticks_msec() > shot_at * 1000.0)):
 		var p := shot_path
 		shot_path = ""
