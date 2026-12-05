@@ -149,7 +149,7 @@ def echo(x, delay, fb, taps):
     return y
 
 
-def save(name, x, stereo=False, q=3):
+def save(name, x, stereo=False, q=3, ar=None, mono=False):
     path = os.path.join(OUT, name + ".ogg")
     os.makedirs(OUT, exist_ok=True)
     x = np.asarray(x)
@@ -161,7 +161,7 @@ def save(name, x, stereo=False, q=3):
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-c:a", "libvorbis", "-q:a", str(q), path], check=True)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp] + (["-ar", str(ar)] if ar else []) + (["-ac", "1"] if mono else []) + ["-c:a", "libvorbis", "-q:a", str(q), path], check=True)
     os.unlink(tmp)
     print("%-14s %5.2f с  %4d КБ" % (name, len(x) / SR, os.path.getsize(path) / 1024))
 
@@ -292,6 +292,10 @@ def sfx():
     S["coin"] = finish(mix(bell(1568, 0.35, 1.3) * 0.7, at(bell(2093, 0.4, 1.3) * 0.7, 0.05, 0.5)))
     S["levelup"] = finish(mix(*[at(bell(f, 1.0) * 0.6, 0.09 * i, 1.4) for i, f in enumerate([392, 494, 587, 784])]))
     S["facet"] = finish(mix(crack(0.08, 2500, 0.03), bell(1318, 0.9, 1.4) * 0.8, at(bell(1760, 0.8, 1.4) * 0.5, 0.06, 1.0)))
+    S["buy"] = finish(mix(*[at(bell(f, 0.5, 1.4) * 0.55, 0.045 * i, 0.9) for i, f in enumerate([1568, 1976, 2349])], crack(0.05, 3000, 0.02) * 0.4))
+    S["sell"] = finish(mix(thump(300, 120, 0.06) * 0.5, at(bell(1175, 0.5, 1.3) * 0.6, 0.02, 0.8), at(bell(1568, 0.5, 1.3) * 0.4, 0.07, 0.8)))
+    S["craft"] = finish(mix(crack(0.1, 2200, 0.04), bell(660, 1.0, 1.2) * 0.6, at(bell(990, 1.1, 1.4) * 0.5, 0.08, 1.3), at(bell(1320, 1.2, 1.4) * 0.4, 0.16, 1.4), whoosh(0.4, 1500, 6000, 0.7) * 0.25))
+    S["amber"] = finish(mix(bell(1245, 0.9, 1.5) * 0.6, at(bell(1865, 0.9, 1.5) * 0.4, 0.05, 1.2)), peak=0.7)
     S["nocast"] = finish(thump(140, 100, 0.1) * 0.5 + bp(noise(0.08), 400) * env_ad(int(0.08 * SR), 0.001, 0.03) * 0.3, peak=0.5)
     S["ui"] = finish(bell(1100, 0.25, 1.2) * 0.6, peak=0.6)
     S["nest_hit"] = finish(thump(90, 40, 0.3, 1.1) + lp(noise(0.35), 600) * env_ad(int(0.35 * SR), 0.003, 0.15) * 0.6)
@@ -449,7 +453,8 @@ def music():
     for name, x in stems.items():
         x = norm(x, 0.8)
         # края петли: стем зациклен кольцевой сверткой, шов не нужен
-        save(name, stereo(x).reshape(-1), stereo=True, q=2)
+        # моно 24 кГц: четыре стрима Vorbis в браузере декодируются на главном потоке, телефон их не тянул в стерео 32 кГц
+        save(name, stereo(x).reshape(-1), stereo=True, q=2, ar=24000, mono=True)
 
 
 if __name__ == "__main__":

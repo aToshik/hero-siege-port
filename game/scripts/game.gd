@@ -932,6 +932,7 @@ func buy_item(id: String) -> void:
 	items.append(id)
 	gold -= int(pl.gold)
 	amber -= int(pl.amber)
+	fx.append({"type": "snd", "id": "craft" if use.size() > 0 else "buy", "p": hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})  # звук (audio.gd)
 	fx.append({"type": "ring", "p": hero_pos, "r": 36, "t": 0.35, "max": 0.35, "col": Color(1, 0.85, 0.4)})
 	recalc_all()
 
@@ -945,6 +946,7 @@ func sell_item(slot_i: int) -> void:
 	var id: String = items[slot_i]
 	items.remove_at(slot_i)
 	gold += int(item_full_price(id) * float(C_items.get("sell_share", 0.5)))
+	fx.append({"type": "snd", "id": "sell", "p": hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})
 	recalc_all()
 
 
