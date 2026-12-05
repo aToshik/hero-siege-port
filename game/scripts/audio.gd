@@ -525,6 +525,9 @@ func _on_text(tx: Dictionary) -> void:
 		else:
 			_alt += 1
 			play("die" if _alt % 2 else "die2", p)
+	elif s.begins_with("Пробуждение"):
+		play("tier_up", p, 0.0, p.distance_to(_listener()) < 80.0)
+		duck(0.3, 1.2)
 	elif s.begins_with("Уровень"):
 		play("levelup", p, 0.0, p.distance_to(_listener()) < 80.0)
 	elif s == "нет цели":
