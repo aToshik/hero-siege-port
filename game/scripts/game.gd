@@ -12,6 +12,7 @@ const SPAWN_X := 1130.0
 const AGGRO_R := 210.0
 
 var hud  # ссылка на HUD (ставит main.gd)
+var hero_key := "signal"  # какой Смотритель (hero.json → heroes)
 
 # --- Конфиги ---
 var C_tl: Dictionary
@@ -83,6 +84,10 @@ func _ready() -> void:
 	C_en = Cfg.load_json("enemies")
 	C_wv = Cfg.load_json("waves")
 	C_hero = Cfg.load_json("hero")
+	# Смотритель: общие числа + поправки выбранного героя
+	var hv: Dictionary = C_hero.get("heroes", {}).get(hero_key, {})
+	for k in hv.keys():
+		C_hero[k] = hv[k]
 	C_lens = Cfg.load_json("lenses")
 	C_lh = Cfg.load_json("lighthouse")
 
@@ -127,7 +132,8 @@ func _process(delta: float) -> void:
 	if state == "play":
 		step(delta)
 	update_fx(delta)
-	queue_redraw()
+	if visible:
+		queue_redraw()
 
 
 func step(delta: float) -> void:

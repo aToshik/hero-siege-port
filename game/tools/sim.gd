@@ -8,6 +8,7 @@ var last_log := -1
 
 func _initialize():
 	main = load("res://main.tscn").instantiate()
+	main.picked_once = true  # без экрана выбора героя
 	root.add_child(main)
 
 func _process(delta):
