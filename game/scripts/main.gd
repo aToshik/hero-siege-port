@@ -27,7 +27,8 @@ var autocast := false
 var preview_gold := -1    # превью: --gold=N, --items=a,b,c (лавка)
 var preview_items: Array = []
 var preview_level := 0     # превью: --level=N поднимает героя до N (очки навыков не тратятся)
-var ui_scale := 0.0     # масштаб HUD; 0 = авто (телефон 1.3, ПК 1.0), -- --ui-scale=1.3 для превью
+var ui_scale := 0.0     # масштаб HUD; 0 = авто (от физического размера экрана), -- --ui-scale=N для превью
+var css_h_arg := 0.0    # превью: -- --css-h=390 — короткая сторона экрана телефона в CSS px
 var mobile := false     # телефон/планшет: 30 кадров, меньше пикселей в 3D, один слой Мглы
 var fps_arg := 0        # ?fps=60 в адресе или -- --fps=60: свой потолок кадров (0 = по умолчанию)   # превью: герой сам жмёт умения
 var perf := false   # счётчик FPS: ?perf в адресе страницы или клавиша F3
@@ -69,6 +70,9 @@ func _ready() -> void:
 			off = a.substr(6).split(",")
 		elif a.begins_with("--ui-scale="):
 			ui_scale = float(a.get_slice("=", 1))
+		elif a.begins_with("--css-h="):
+			css_h_arg = float(a.get_slice("=", 1))
+			mobile = true
 		elif a == "--mobile":
 			mobile = true
 		elif a.begins_with("--fps="):
@@ -144,8 +148,6 @@ func detect_mobile() -> void:
 			fps_arg = f
 	else:
 		mobile = mobile or OS.has_feature("mobile")
-	if ui_scale <= 0.0:
-		ui_scale = 1.3 if mobile else 1.0
 
 
 func target_fps() -> int:

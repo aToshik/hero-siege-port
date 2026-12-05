@@ -83,8 +83,7 @@ func show_banner(msg: String) -> void:
 
 
 func _process(delta: float) -> void:
-	# на 16:9 места меньше: масштаб такой, чтобы ширина HUD была не меньше 1150
-	uk = clamp(get_viewport_rect().size.x / 1150.0, 1.0, main.ui_scale) if main != null else 1.0
+	uk = calc_uk()
 	size = get_viewport_rect().size / uk
 	if attack_index >= 0:
 		attack_t = (Time.get_ticks_msec() - attack_t0) / 1000.0   # реальное время, без учёта x2/x4
@@ -402,8 +401,30 @@ var ready_flash := {}   # кнопка -> мс, когда умение стал
 ## Масштаб всего HUD: на телефоне кнопки крупнее (по плейтесту «всё очень мелкое»). HUD рисуется
 ## в своих координатах S = экран / uk, ввод переводится в них же в _input.
 var uk := 1.0
+var css_short := 0.0    # короткая сторона экрана в CSS px (≈ 1/160 дюйма), из браузера или по dpi
+## Масштаб по физическому размеру: кнопка умения ≈ UI_TARGET/короткая сторона… → ≈ 62 CSS px ≈ 10 мм,
+## атака ≈ 13 мм, на любом телефоне одинаково. Маленький Android крупнее, большой телефон и планшет мельче.
+const UI_TARGET := 430.0
+
+
+func calc_uk() -> float:
+	if main == null:
+		return 1.0
+	if main.ui_scale > 0.0:
+		return main.ui_scale
+	var cs: float = main.css_h_arg if main.css_h_arg > 0.0 else css_short
+	if not main.mobile or cs <= 0.0:
+		return 1.0
+	var k: float = clamp(UI_TARGET / cs, 0.8, 1.2)
+	# на узких экранах (16:9) ширина HUD не меньше 1150, иначе панели наезжают друг на друга
+	return min(k, max(get_viewport_rect().size.x / 1150.0, 0.8))
 
 func update_insets() -> void:
+	if OS.has_feature("web"):
+		css_short = float(JavaScriptBridge.eval("Math.min(innerWidth, innerHeight)", true))
+	else:
+		var ws0 := DisplayServer.window_get_size()
+		css_short = min(ws0.x, ws0.y) * 160.0 / max(float(DisplayServer.screen_get_dpi()), 1.0)
 	if not fake_ins.is_empty():
 		ins = fake_ins
 		return
