@@ -81,12 +81,15 @@ func _input(event: InputEvent) -> void:
 		joy_vector = off / JOY_R
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_SPACE: press("flash")
+			KEY_Q: press("ab0")
+			KEY_E: press("ab1")
+			KEY_SPACE: press("ab2")
 			KEY_F: press("facet")
 			KEY_R: press("recall")
 			KEY_1: press("stat_power")
 			KEY_2: press("stat_agility")
 			KEY_3: press("stat_radiance")
+			KEY_4: press("stat_all")
 			KEY_P: press("pause")
 
 
@@ -110,12 +113,15 @@ func press(id: String) -> void:
 			main.start()
 		return
 	match id:
-		"flash": game.cast_flash()
+		"ab0": game.cast(0)
+		"ab1": game.cast(1)
+		"ab2": game.cast(2)
 		"recall": game.recall()
 		"facet": game.facet(stat_sel)
 		"stat_power": stat_sel = "power"
 		"stat_agility": stat_sel = "agility"
 		"stat_radiance": stat_sel = "radiance"
+		"stat_all": stat_sel = "all"
 		"speed":
 			speed_i = (speed_i + 1) % speed_steps.size()
 			if not paused:
@@ -237,19 +243,28 @@ func _draw() -> void:
 		draw_circle(hb, 30, Color(GOLD, 0.12))
 
 	# --- Правый нижний блок ---
-	var bx := S.x - 312
-	var by := S.y - 286
-	panel(Rect2(bx - 10, by - 10, 300, 128), 14)
-	var chips := [["power", "Мощь", Color(0.95, 0.45, 0.35)], ["agility", "Сноровка", Color(0.45, 0.9, 0.5)], ["radiance", "Сияние", Color(0.55, 0.75, 1.0)]]
-	for i in 3:
-		chip("stat_" + chips[i][0], Rect2(bx + i * 94, by, 88, 40), chips[i][1], stat_sel == chips[i][0], chips[i][2])
+	var bx := S.x - 372
+	var by := S.y - 400
+	panel(Rect2(bx - 10, by - 10, 360, 128), 14)
+	var chips := [["power", "Мощь", Color(0.95, 0.45, 0.35)], ["agility", "Сноровка", Color(0.45, 0.9, 0.5)], ["radiance", "Сияние", Color(0.55, 0.75, 1.0)], ["all", "Все", GOLD_HI]]
+	for i in 4:
+		var cw := 92.0 if i < 3 else 52.0
+		chip("stat_" + chips[i][0], Rect2(bx + i * 96, by, cw, 40), chips[i][1], stat_sel == chips[i][0], chips[i][2])
 	var pv: Array = game.facet_preview(stat_sel)
 	var ftxt := "Огранить линзу  +%d" % pv[0] if pv[0] > 0 else "Огранить линзу"
-	big_btn("facet", Rect2(bx, by + 48, 280, 58), ftxt, pv[0] > 0)
+	if pv[0] > 0 and stat_sel == "all":
+		ftxt = "Огранить  +%d ко всем" % pv[0]
+	big_btn("facet", Rect2(bx, by + 48, 340, 58), ftxt, pv[0] > 0)
 
-	var fc := Vector2(S.x - 92, S.y - 90)
-	ability("flash", fc, 66, "Вспышка", game.flash_cd_left, game.d.flash_cd, "flash")
-	ability("recall", Vector2(S.x - 238, S.y - 62), 44, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
+	# Умения: ульта большая в углу, два активных вокруг неё
+	var acts: Array = game.abil.active_list()
+	var spots := [[Vector2(S.x - 236, S.y - 70), 42.0], [Vector2(S.x - 160, S.y - 222), 42.0], [Vector2(S.x - 96, S.y - 96), 62.0]]
+	for i in min(acts.size(), 3):
+		var ab: Dictionary = acts[i]
+		var rk: int = game.abil.rank(ab)
+		var locked: int = 0 if rk > 0 else int(game.abil.unlock.get(ab.slot, 1))
+		ability("ab%d" % i, spots[i][0], spots[i][1], ab.name, game.abil.cd_left.get(ab.id, 0.0), game.abil.cooldown(ab), ab.type, locked, rk, 4 if ab.slot != "ult" else 2)
+	ability("recall", Vector2(S.x - 336, S.y - 52), 34, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall")
 
 	# --- Баннер ---
 	if banner_t > 0:
@@ -279,9 +294,15 @@ func _draw() -> void:
 func draw_pick(S: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.6))
 	text_c(Vector2(S.x / 2, 190), "Кто встанет на мост?", 34, GOLD_HI)
-	var cards := [["signal", "Сигнальщик", "Стрелок · ракетница бьёт издалека,\nпомечает цели для всей команды"], ["smith", "Ковальщица", "Танк · держит тварей вблизи,\nщит и клинок, много здоровья"]]
-	for i in 2:
-		var r := Rect2(S.x / 2 - 330 + i * 350, 230, 310, 250)
+	# Карточки из heroes.json: только герои с playable = true (у остальных ещё нет 3D-модели)
+	var cards := []
+	for k in game.C_heroes.order:
+		var hd: Dictionary = game.C_heroes.heroes[k]
+		if hd.get("playable", false):
+			cards.append([k, hd.name, hd.get("blurb", hd.get("role", ""))])
+	var n := cards.size()
+	for i in n:
+		var r := Rect2(S.x / 2 - 350 * n / 2.0 + 20 + i * 350, 230, 310, 250)
 		buttons.append({"id": "pick_" + cards[i][0], "rect": r})
 		panel(r, 18, GOLD, PANEL_HI, 3)
 		var c := r.position + Vector2(r.size.x / 2, 82)
@@ -365,13 +386,26 @@ func big_btn(id: String, r: Rect2, label: String, active: bool) -> void:
 	text_c(r.get_center() + Vector2(0, 8), label, 22, INK if active else Color(INK, 0.6))
 
 
-func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd: float, icon: String) -> void:
+func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd: float, icon: String, locked_lvl := 0, rank := 0, max_rank := 0) -> void:
 	buttons.append({"id": id, "c": c, "r": r})
 	draw_circle(c + Vector2(0, 4), r + 4, Color(0, 0, 0, 0.4))
 	draw_circle(c, r + 4, Color(0.12, 0.09, 0.15))
-	draw_circle(c, r, Color(0.25, 0.19, 0.3) if icon == "flash" else Color(0.18, 0.22, 0.32))
+	draw_circle(c, r, Color(0.18, 0.22, 0.32) if icon == "recall" else Color(0.25, 0.19, 0.3))
+	if locked_lvl > 0:
+		ability_icon(c, r, icon, Color(0.6, 0.58, 0.62, 0.5))
+		draw_circle(c, r, Color(0, 0, 0, 0.5))
+		text_c(c + Vector2(0, 7), "ур. %d" % locked_lvl, 17 if r < 50 else 20, Color(INK, 0.8))
+		draw_arc(c, r, 0, TAU, 64, Color(GOLD, 0.35), 3, true)
+		text_c(c + Vector2(0, r + 18), label, 13, Color(INK, 0.6))
+		return
+	if max_rank > 0:
+		for k in max_rank:
+			var a := PI / 2 + (k - (max_rank - 1) / 2.0) * 0.22
+			draw_circle(c + Vector2(cos(a), sin(a)) * (r - 7), 3.5, GOLD_HI if k < rank else Color(0, 0, 0, 0.5))
 	# иконка
-	if icon == "flash":
+	if icon != "flash" and icon != "recall":
+		ability_icon(c, r, icon, Color(1.0, 0.88, 0.5))
+	elif icon == "flash":
 		for i in 8:
 			var a := TAU * i / 8.0
 			var d := Vector2(cos(a), sin(a))
@@ -392,7 +426,38 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 	draw_arc(c, r, 0, TAU, 64, GOLD_HI if ready else Color(GOLD, 0.5), 4, true)
 	if ready:
 		draw_arc(c, r + 6, 0, TAU, 64, Color(GOLD_HI, 0.25), 3, true)
-	text_c(c + Vector2(0, r + 20), label, 14, INK)
+	text_c(c + Vector2(0, r + 18), label, 13 if r < 50 else 14, INK)
+
+
+## Простые значки по типу умения (пока нет нарисованных иконок).
+func ability_icon(c: Vector2, r: float, type: String, col: Color) -> void:
+	var w := 4.0 if r > 50 else 3.0
+	match type:
+		"line":
+			draw_line(c + Vector2(-0.5, 0.5) * r, c + Vector2(0.5, -0.5) * r, col, w + 1, true)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0.55, -0.55) * r, c + Vector2(0.2, -0.45) * r, c + Vector2(0.45, -0.2) * r]), col)
+		"chain":
+			draw_polyline(PackedVector2Array([c + Vector2(-0.55, 0.3) * r, c + Vector2(-0.2, -0.35) * r, c + Vector2(0.1, 0.3) * r, c + Vector2(0.5, -0.35) * r]), col, w, true)
+		"nova":
+			draw_circle(c, r * 0.16, col)
+			draw_arc(c, r * 0.36, 0, TAU, 32, col, w, true)
+			draw_arc(c, r * 0.58, 0, TAU, 40, Color(col, 0.6), w, true)
+		"cone":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-0.5, 0) * r, c + Vector2(0.5, -0.45) * r, c + Vector2(0.5, 0.45) * r]), Color(col, 0.75))
+		"zone":
+			draw_circle(c + Vector2(0, 0.1) * r, r * 0.45, Color(col, 0.35))
+			draw_arc(c + Vector2(0, 0.1) * r, r * 0.45, 0, TAU, 32, col, w, true)
+		"wall":
+			for k in 3:
+				draw_rect(Rect2(c + Vector2(-0.45 + k * 0.33, -0.45) * r, Vector2(0.24, 0.9) * r), col)
+		"hook":
+			draw_line(c + Vector2(0.5, -0.5) * r, c + Vector2(-0.1, 0.1) * r, col, w, true)
+			draw_arc(c + Vector2(-0.2, 0.15) * r, r * 0.22, 0.2, PI + 0.6, 16, col, w, true)
+		"execute":
+			draw_line(c + Vector2(-0.45, -0.45) * r, c + Vector2(0.45, 0.45) * r, col, w + 1, true)
+			draw_line(c + Vector2(0.45, -0.45) * r, c + Vector2(-0.45, 0.45) * r, col, w + 1, true)
+		_:
+			draw_circle(c, r * 0.3, col)
 
 
 func text(p: Vector2, s: String, fs: int, c: Color) -> void:
