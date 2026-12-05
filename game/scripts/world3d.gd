@@ -4,13 +4,14 @@ extends Node3D
 ## Мир: 1 метр = 32 пикселя симуляции, ось Y вверх.
 
 const S := 32.0
-const GRASS := Color(0.32, 0.46, 0.34)
+const GRASS := Color(0.27, 0.39, 0.31)
 const ROCK := Color(0.62, 0.56, 0.58)
 const SOIL := Color(0.62, 0.48, 0.42)
 const BONE := Color(0.5, 0.44, 0.6)
-const MOON := Color(0.62, 0.7, 1.0)          # сумеречный свет: холодный, низкий
-const SUN_E := 0.9
-const AMBIENT := Color(0.34, 0.38, 0.62)
+const TREES := Color(0.42, 0.52, 0.5)   # хвоя в сумерках: темнее и серее
+const MOON := Color(0.55, 0.64, 1.0)          # сумеречный свет: холодный, низкий
+const SUN_E := 0.72
+const AMBIENT := Color(0.27, 0.3, 0.55)
 const ORIGIN := Vector2(640, 300)
 const ISLAND_RINGS := 4   # остров Маяка: колец шестигранников вокруг центра (было 2)
 const GoreScript = preload("res://scripts/gore.gd")
@@ -116,6 +117,7 @@ func _ready() -> void:
 	gore = Node3D.new()
 	gore.set_script(GoreScript)
 	gore.cam = cam
+	gore.ground = has_ground
 	add_child(gore)
 	update_camera(1.0)
 
@@ -142,19 +144,19 @@ func build_environment() -> void:
 	env.background_mode = Environment.BG_COLOR
 	# Сумерки: холодный лунный свет и синеватая тень, тёплый только Маяк.
 	# Цветокоррекция сделана светом, туманом и палитрой, без постобработки: на телефоне это бесплатно.
-	env.background_color = Color(0.03, 0.025, 0.06)
+	env.background_color = Color(0.018, 0.014, 0.04)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = AMBIENT
-	env.ambient_light_energy = 0.48
+	env.ambient_light_energy = 0.42
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.95
+	env.tonemap_exposure = 0.9
 	env.glow_enabled = false
 	env.glow_intensity = 0.45
 	env.glow_bloom = 0.08
 	env.glow_hdr_threshold = 1.1
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.08, 0.07, 0.15)
-	env.fog_density = 0.016
+	env.fog_light_color = Color(0.05, 0.045, 0.11)
+	env.fog_density = 0.024
 	env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -274,7 +276,7 @@ func build_lighthouse_island() -> void:
 			if (p.x - lh.x) * (p.z - lh.z) > 0.0:
 				tint(put(["res://assets/env/mountain_A_grass.gltf", "res://assets/env/mountain_B_grass_trees.gltf", "res://assets/env/mountain_C.gltf", "res://assets/env/trees_A_large.gltf"][rng.randi() % 4], p + off, ts * rng.randf_range(1.3, 1.7), rng.randf() * TAU), Color(0.62, 0.72, 0.58))
 			else:
-				put(["res://assets/env/trees_A_large.gltf", "res://assets/env/trees_B_large.gltf", "res://assets/env/hills_A_trees.gltf"][rng.randi() % 3], p + off, ts * rng.randf_range(1.2, 1.5), rng.randf() * TAU)
+				tint(put(["res://assets/env/trees_A_large.gltf", "res://assets/env/trees_B_large.gltf", "res://assets/env/hills_A_trees.gltf"][rng.randi() % 3], p + off, ts * rng.randf_range(1.2, 1.5), rng.randf() * TAU), TREES)
 	# Камни по краю острова
 	for i in 26:
 		var a := rng.randf() * TAU
@@ -626,6 +628,18 @@ func at_bridge_entrance(p: Vector3, hw: float) -> bool:
 	return false
 
 
+## Есть ли под точкой мира земля: остров Маяка, мост или остров гнезда. Для крови и кусков.
+func has_ground(p3: Vector3) -> bool:
+	var p := Vector2(p3.x * S + ORIGIN.x, p3.z * S + ORIGIN.y)
+	if game.clamp_walk(p, 0.0).distance_to(p) < 12.0:
+		return true
+	for ns in game.nests:
+		var c: Vector2 = ns.pos + game.BRIDGE_DIRS[ns.bridge] * 4.5 * S
+		if p.distance_to(c) < 6.0 * S:
+			return true
+	return false
+
+
 ## Точка (в метрах, x/z) рядом с открытым мостом 2–4? Чтобы скалы не торчали сквозь доски.
 func near_open_bridge(p: Vector2, r: float) -> bool:
 	var lh := to3(game.LH)
@@ -659,7 +673,7 @@ func build_mist_layers() -> void:
 		m.set_shader_parameter("scale", layer[2])
 		m.set_shader_parameter("speed", layer[3])
 		if layer == layers[0]:
-			m.set_shader_parameter("vignette", 0.55)
+			m.set_shader_parameter("vignette", 0.8)
 		mi.material_override = m
 		mi.position.y = layer[0]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -878,7 +892,7 @@ func sync_hero(delta: float) -> void:
 			v.dead_shown = dead
 			if dead:
 				play(ap, "Death", 0.1)
-				gore.death(to3(h.pos), gore.RED)
+				gore.death(to3(h.pos), gore.RED, false, false)
 			else:
 				play(ap, "Idle", 0.0)
 				ring_fx(h.pos, 1.6, Color(0.6, 0.85, 1.0), 0.5)
@@ -915,8 +929,8 @@ func sync_hero(delta: float) -> void:
 var pools := {}          # kind -> [visual dict]
 var frame_i := 0
 const SPAWN_BUDGET := 3  # новых моделей тварей за кадр: волна не даёт рывка
-const CORPSE_T := 4.5    # сколько тело лежит (с кровью), последние 0,6 с уходит под землю
-const MAX_CORPSES := 14
+const CORPSE_T := 6.5    # сколько тело лежит (с кровью), последние 0,6 с уходит под землю
+const MAX_CORPSES := 18
 
 func take_visual(u) -> Dictionary:
 	var pool: Array = pools.get(u.kind, [])
