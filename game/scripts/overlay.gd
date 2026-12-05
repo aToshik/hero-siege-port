@@ -33,10 +33,14 @@ func _d() -> void:
 			h = 2.8
 		var w := (34.0 if u.kind in ["melee", "ranged"] else 54.0) * k
 		bar(world.screen_pos(u.pos, h), w, u.hp / u.max_hp, Color(0.85, 0.22, 0.22) if u.kind != "herald" else Color(1.0, 0.35, 0.6), k)
-	if game.hero_dead <= 0.0:
-		bar(world.screen_pos(game.hero_pos, 2.6), 64 * k, game.hero_hp / game.d.max_hp, Color(0.35, 0.95, 0.4), k)
-	if game.storm and game.nest.hp > 0:
-		bar(world.screen_pos(game.nest.pos, 4.2), 140 * k, game.nest.hp / game.nest.max_hp, Color(0.8, 0.4, 1.0), k)
+	for h in game.heroes:
+		if h.dead <= 0.0:
+			var mine: bool = h.slot == game.local_slot
+			bar(world.screen_pos(h.pos, 2.6), (64 if mine else 52) * k, h.hp / max(h.d.max_hp, 1.0), Color(0.35, 0.95, 0.4) if mine else Color(0.45, 0.75, 1.0), k)
+	if game.storm:
+		for ns in game.nests:
+			if ns.hp > 0:
+				bar(world.screen_pos(ns.pos, 4.2), 140 * k, ns.hp / ns.max_hp, Color(0.8, 0.4, 1.0), k)
 	# всплывающие числа (золото, уровень)
 	for tx in game.texts:
 		var sp: Vector2 = world.screen_pos(tx.p, 2.4)

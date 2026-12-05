@@ -248,8 +248,20 @@ func send_banner(text: String) -> void:
 		_send_all(BANNER, [text])
 
 
+## Хост: забег кончился, все обратно в лобби той же комнаты.
+func back_to_lobby() -> void:
+	in_game = false
+	for i in MAX_PLAYERS:
+		if not slots[i].is_empty():
+			if not slots[i].get("online", true):
+				slots[i] = {}
+			else:
+				slots[i].ready = i == 0
+	_broadcast_lobby()
+
+
 func _broadcast_lobby() -> void:
-	_send_all(LOBBY, [slots])
+	_send_all(LOBBY, [slots, in_game])
 	changed.emit()
 
 
@@ -262,6 +274,8 @@ func _guest_packet(t: int, body) -> void:
 			changed.emit()
 		LOBBY:
 			slots = body[0]
+			if body.size() > 1 and not bool(body[1]):
+				in_game = false
 			changed.emit()
 		START:
 			in_game = true

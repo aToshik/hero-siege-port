@@ -2,6 +2,7 @@ extends SceneTree
 ## Безголовый прогон забега простым ботом: гоняется за волнами и Вестниками, жмёт умения,
 ## гранит линзы раз в 30 с (основной стат, каждый третий раз — второй по важности).
 ## Запуск: godot --headless --fixed-fps 30 -s res://tools/sim.gd -- --flat --hero=signal [--quiet]
+## Кооп ботами (без сети): --players=4 или --players=signal,smith,weaver — у каждого свой мост.
 ## Последняя строка: RESULT … — сводка для таблицы (см. tools/sim_all.sh).
 var main
 var g
@@ -20,6 +21,18 @@ func _initialize():
 			Cfg.overrides[kv[0]] = JSON.parse_string(kv[1])
 	main = load("res://main.tscn").instantiate()
 	main.picked_once = true  # без экрана выбора героя
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--players="):
+			var v := a.substr(10)
+			var keys: Array = []
+			if v.is_valid_int():
+				var order: Array = Cfg.load_json("heroes").order
+				for i in int(v):
+					keys.append(order[i % order.size()])
+			else:
+				keys = Array(v.split(","))
+			for i in keys.size():
+				main.bot_players.append({"slot": i, "key": keys[i]})
 	root.add_child(main)
 
 func _process(delta):
@@ -30,22 +43,54 @@ func _process(delta):
 	g = main.get("game")
 	if g == null or g.hud == null:
 		return false
-	var target := Vector2(420, 300)
+	for h in g.heroes:
+		g.use_hero(h)
+		bot(h)
+	g.use_hero(g.local_hero())
+	var m := int(g.time)
+	if m % 30 == 0 and m != last_log:
+		last_log = m
+		for h in g.heroes:
+			g.use_hero(h)
+			var main_stat: String = g.C_hero.main_stat
+			var second := "power" if main_stat != "power" else "agility"
+			g.facet(main_stat if (m / 30) % 3 != 2 else second)
+		g.use_hero(g.local_hero())
+		if not quiet:
+			print("%s tier=%d wave=%d lvl=%d gold=%d stats=%s light=%d enemies=%d kills=%d deaths=%d hp=%d/%d dmg=%.1f amp=%.2f nest=%d" % [g.fmt_time(g.time), g.tier, g.wave_n, g.level, g.gold, g.stats, g.light, g.enemies.size(), g.kills, g.deaths, g.hero_hp, g.d.max_hp, g.d.damage, g.d.spell_amp, g.nest.hp])
+	if g.state != "play" or frames > 30 * 1200:
+		if not quiet:
+			print("END: ", g.state, " ", g.end_reason, " at ", g.fmt_time(g.time), " light_dmg=", g.light_dmg_by_kind, " hero_dmg=", g.hero_dmg_by_kind)
+		if g.heroes.size() > 1:
+			for h in g.heroes:
+				print("HERO slot=%d %s lvl=%d gold=%d deaths=%d stats=%s" % [h.slot, h.key, h.level, h.gold, h.deaths, h.stats])
+		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d casts=%s stats=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, casts, g.stats])
+		return true
+	return false
+
+
+func bot(h) -> void:
+	var b: int = h.slot
+	var target: Vector2 = g.bridge_point(b, 250, 0)
 	# как живой игрок: сначала гоняется за юнитами волны и вестниками
 	var best = null
 	for u in g.enemies:
 		if u.ally:
 			continue
 		if u.kind == "wave" or u.kind == "herald":
-			if best == null or u.pos.x < best.pos.x:
+			if u.bridge == b and (best == null or g.along(u.pos, b) < g.along(best.pos, b)):
 				best = u
 	var melee: bool = float(g.C_hero.attack_range) < 100
 	if best != null:
-		target = best.pos + Vector2(-20 if melee else -60, 0)
+		target = best.pos - g.BRIDGE_DIRS[b] * (20 if melee else 60)
 	elif g.storm:
-		target = Vector2(1080, 300)
+		target = g.bridge_point(b, 910, 0)
 	var off: Vector2 = target - g.hero_pos
-	g.hud.joy_vector = off.normalized() if off.length() > 10 else Vector2.ZERO
+	var mv: Vector2 = off.normalized() if off.length() > 10 else Vector2.ZERO
+	if h.slot == g.local_slot:
+		g.hud.joy_vector = mv
+	else:
+		h.mv = mv
 	# Q и W — сразу, как готовы; ульту бережёт для волны, Вестника, гнезда или спасения
 	var big_near := false
 	for u in g.enemies:
@@ -60,17 +105,3 @@ func _process(delta):
 			casts[i] += 1
 	if g.hero_hp < g.d.max_hp * 0.25 and g.abil.hero_zone_mods()[2] == false:
 		g.recall()
-	var m := int(g.time)
-	if m % 30 == 0 and m != last_log:
-		last_log = m
-		var main_stat: String = g.C_hero.main_stat
-		var second := "power" if main_stat != "power" else "agility"
-		g.facet(main_stat if (m / 30) % 3 != 2 else second)
-		if not quiet:
-			print("%s tier=%d wave=%d lvl=%d gold=%d stats=%s light=%d enemies=%d kills=%d deaths=%d hp=%d/%d dmg=%.1f amp=%.2f nest=%d" % [g.fmt_time(g.time), g.tier, g.wave_n, g.level, g.gold, g.stats, g.light, g.enemies.size(), g.kills, g.deaths, g.hero_hp, g.d.max_hp, g.d.damage, g.d.spell_amp, g.nest.hp])
-	if g.state != "play" or frames > 30 * 1200:
-		if not quiet:
-			print("END: ", g.state, " ", g.end_reason, " at ", g.fmt_time(g.time), " light_dmg=", g.light_dmg_by_kind, " hero_dmg=", g.hero_dmg_by_kind)
-		print("RESULT hero=%s state=%s time=%s light=%d lvl=%d kills=%d deaths=%d casts=%s stats=%s" % [g.hero_key, g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, casts, g.stats])
-		return true
-	return false
