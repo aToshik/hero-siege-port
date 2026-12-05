@@ -35,6 +35,7 @@ var build_parent: Node       # куда собирать мост и гнезд�
 var nest_light: OmniLight3D
 var abyss_mat: ShaderMaterial
 var mist_mats: Array = []
+var mobile := false
 var env: Environment
 
 var hero_node: Node3D   # свой герой (для совместимости)
@@ -555,7 +556,10 @@ func near_open_bridge(p: Vector2, r: float) -> bool:
 func build_mist_layers() -> void:
 	var lh := to3(game.LH)
 	var nest := to3(game.NEST_POS)
-	for layer in [[0.35, 0.55, 0.11, 0.05], [-3.0, 0.7, 0.09, 0.04]]:
+	var layers := [[0.35, 0.55, 0.11, 0.05], [-3.0, 0.7, 0.09, 0.04]]
+	if mobile:
+		layers.resize(1)   # на телефоне один слой: каждый слой — проход шейдера по всему экрану
+	for layer in layers:
 		var mi := MeshInstance3D.new()
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(150, 110)
