@@ -21,6 +21,8 @@ var shot_at := 8.0
 var shot_scale := 1.0
 var flat := false
 var bench := false
+var perf := false   # счётчик FPS: ?perf в адресе страницы или клавиша F3
+var off: PackedStringArray = []
 var bench_t := 0.0
 var bench_frames := 0
 var force_pick := false
@@ -46,8 +48,11 @@ func _ready() -> void:
 		elif a.begins_with("--hero-pos="):
 			var xy := a.substr(11).split(",")
 			preview_pos = Vector2(float(xy[0]), float(xy[1]))
+		elif a.begins_with("--off="):
+			off = a.substr(6).split(",")
 		elif a == "--bench":
 			bench = true
+			Prof.on = true
 		elif a == "--pick":
 			force_pick = true
 		elif a == "--flat":
@@ -56,6 +61,9 @@ func _ready() -> void:
 			relay_arg = a.substr(8)
 		elif a.begins_with("--room="):
 			room_arg = a.substr(7)
+	if OS.has_feature("web"):
+		perf = bool(JavaScriptBridge.eval("location.search.indexOf('perf') >= 0", true))
+	perf = perf or bench
 	read_url_params()
 	session = SessionScript.new()
 	add_child(session)
@@ -143,6 +151,7 @@ func start(hk := "") -> void:
 		world.set_script(WorldScript)
 		world.game = game
 		world.hero_key = hero_key
+		world.off = off
 		add_child(world)
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -151,6 +160,7 @@ func start(hk := "") -> void:
 		overlay.set_script(OverlayScript)
 		overlay.game = game
 		overlay.world = world
+		overlay.main = self
 		layer.add_child(overlay)
 	hud = Control.new()
 	hud.set_script(HudScript)
@@ -197,6 +207,14 @@ func _process(_delta: float) -> void:
 		bench_frames += 1
 		if Time.get_ticks_msec() / 1000.0 - bench_t > 3.0:
 			var rs := RenderingServer
+			var line := ""
+			for k in Prof.acc.keys():
+				line += "%s=%.2fms " % [k, Prof.acc[k] / 1000.0 / max(bench_frames, 1)]
+			Prof.acc.clear()
+			var anims := 0
+			for n in get_tree().root.find_children("*", "AnimationPlayer", true, false):
+				if n.is_playing(): anims += 1
+			print("PROF frame: process=%.2fms physics=%.2fms anims=%d nodes=%d | %s" % [Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, anims, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), line])
 			print("BENCH t=%.0f fps=%.1f draws=%d objects=%d prims=%d enemies=%d" % [game.time, bench_frames / 3.0, rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), game.enemies.size()])
 			bench_t = Time.get_ticks_msec() / 1000.0
 			bench_frames = 0
@@ -212,3 +230,8 @@ func _process(_delta: float) -> void:
 func pick(hk: String) -> void:
 	picked_once = true
 	start(hk)
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and e.keycode == KEY_F3:
+		perf = not perf
