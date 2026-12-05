@@ -120,6 +120,17 @@ func _input(event: InputEvent) -> void:
 			KEY_H: press("help")
 
 
+## Тап по умению: не изучено, но есть очко — изучить; иначе применить.
+func tap_ability(i: int) -> void:
+	var acts: Array = game.abil.active_list()
+	if i < acts.size():
+		var a: Dictionary = acts[i]
+		if game.abil.rank(a) == 0 and game.abil.can_learn(a):
+			game.learn(game.abil.list.find(a))
+			return
+	game.cast(i)
+
+
 func hit(p: Vector2):
 	# с конца: что нарисовано позже, то сверху (окно улучшения над служебными кнопками)
 	for i in range(buttons.size() - 1, -1, -1):
@@ -156,9 +167,20 @@ func press(id: String) -> void:
 	if help_open:
 		return
 	match id:
-		"ab0": game.cast(0)
-		"ab1": game.cast(1)
-		"ab2": game.cast(2)
+		"ab0": tap_ability(0)
+		"ab1": tap_ability(1)
+		"ab2": tap_ability(2)
+		"learn0": game.learn(0)
+		"learn1": game.learn(1)
+		"learn2": game.learn(2)
+		"learn3": game.learn(3)
+		"passive":
+			for pa in game.abil.list:
+				if pa.slot == "passive":
+					if game.abil.rank(pa) == 0 and game.abil.can_learn(pa):
+						game.learn(game.abil.list.find(pa))
+					else:
+						show_banner("%s: %s" % [pa.name, pa.get("desc", "")])
 		"recall": game.recall()
 		"shop":
 			shop_open = not shop_open
@@ -396,14 +418,30 @@ func _draw() -> void:
 		draw_arc(hb, JOY_R, 0, TAU, 48, Color(GOLD, 0.25), 2, true)
 		draw_circle(hb, 30, Color(GOLD, 0.12))
 
-	# --- Умения: ульта большая в углу, два активных вокруг неё ---
-	var acts: Array = game.abil.active_list()
+	# --- Умения: ульта большая в углу, два активных вокруг неё, пассивка маленькая над ультой ---
+	# Очки навыков: на умении, которое можно изучить или поднять, горит «+» (тап по нему тратит очко).
+	var ab_l = game.abil
+	var acts: Array = ab_l.active_list()
 	var spots := [[Vector2(R - 272, B - 64), 54.0], [Vector2(R - 216, B - 236), 54.0], [Vector2(R - 80, B - 92), 72.0]]
 	for i in min(acts.size(), 3):
 		var ab: Dictionary = acts[i]
-		var rk: int = game.abil.rank(ab)
-		var locked: int = 0 if rk > 0 else int(game.abil.unlock.get(ab.slot, 1))
-		ability("ab%d" % i, spots[i][0], spots[i][1], ab.name, game.abil.cd_left.get(ab.id, 0.0), game.abil.cooldown(ab), String(ab.get("icon", ab.type)), locked, rk, 4 if ab.slot != "ult" else 2)
+		var li: int = ab_l.list.find(ab)
+		var rk: int = ab_l.rank(ab)
+		var can: bool = ab_l.can_learn(ab)
+		var locked: int = 0 if rk > 0 or can else ab_l.req_level(ab, 1)
+		ability("ab%d" % i, spots[i][0], spots[i][1], ab.name, ab_l.cd_left.get(ab.id, 0.0), ab_l.cooldown(ab), String(ab.get("icon", ab.type)), locked, rk, ab_l.max_rank(ab), "learn%d" % li if can else "")
+	for li in ab_l.list.size():
+		var pa: Dictionary = ab_l.list[li]
+		if pa.slot != "passive":
+			continue
+		var prk: int = ab_l.rank(pa)
+		var pcan: bool = ab_l.can_learn(pa)
+		ability("passive", Vector2(R - 80, B - 236), 36.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
+	for lb in learn_badges:
+		learn_badge(lb[0], lb[1], lb[2])
+	learn_badges.clear()
+	if ab_l.points > 0 and ab_l.any_learnable():
+		text_c(Vector2(R - 190, B - 330), "Очки навыков: %d" % ab_l.points, 18, GOLD_HI)
 
 	# --- Меню под кнопкой ---
 	if menu_open and game.state == "play" and not main.picking:
@@ -686,9 +724,11 @@ func draw_help(S: Vector2, main_stat: String) -> void:
 		text(Vector2(rr.end.x - 16 - nwr, rr.position.y + 30), row[3], 14, Color(INK, 0.7))
 		y += 82
 	var pl: Dictionary = h.per_level
+	var plm := float(h.get("per_level_mult", 1.0))
 	var notes := [
 		"Основной стат героя (со звездой) ещё и усиливает автоатаку: +%s урона за каждое очко." % num(float(h.damage_per_main), 2),
-		"Статы растут сами с уровнем: +%d Силы, +%d Ловкости, +%d Магии." % [int(pl.power), int(pl.agility), int(pl.radiance)],
+		"Статы растут сами с уровнем: +%s Силы, +%s Ловкости, +%s Магии." % [num(pl.power * plm, 1), num(pl.agility * plm, 1), num(pl.radiance * plm, 1)],
+		"За уровень очко навыка: тап по «+» на умении. На 25-м уровне Пробуждение.",
 		"Тап по золоту открывает «Улучшить»: всё золото уходит в выбранный стат. Магия вдвое дешевле.",
 	]
 	for i in notes.size():
@@ -802,8 +842,10 @@ func big_btn(id: String, r: Rect2, label: String, active: bool) -> void:
 	text_c(r.get_center() + Vector2(0, 8), label, 22, INK if active else Color(INK, 0.6))
 
 
-func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd: float, icon: String, locked_lvl := 0, rank := 0, max_rank := 0) -> void:
+func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd: float, icon: String, locked_lvl := 0, rank := 0, max_rank := 0, learn_id := "", passive := false) -> void:
 	buttons.append({"id": id, "c": c, "r": r})
+	if learn_id != "":
+		learn_badges.append([learn_id, c, r])
 	draw_circle(c + Vector2(0, 4), r + 4, Color(0, 0, 0, 0.4))
 	draw_circle(c, r + 4, Color(0.12, 0.09, 0.15))
 	draw_circle(c, r, Color(0.18, 0.22, 0.32) if icon == "recall" else Color(0.25, 0.19, 0.3))
@@ -814,6 +856,13 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 		draw_arc(c, r, 0, TAU, 64, Color(GOLD, 0.35), 3, true)
 		text_c(c + Vector2(0, r + 19), label, 15, Color(INK, 0.6))
 		return
+	if rank == 0:
+		# ещё не изучено, но можно: тусклая иконка, «+» горит сверху
+		icon_tex(icon, c, r * 1.15, Color(0.75, 0.72, 0.7, 0.55))
+		draw_circle(c, r, Color(0, 0, 0, 0.35))
+		draw_arc(c, r, 0, TAU, 64, Color(GOLD, 0.5), 3, true)
+		text_c(c + Vector2(0, r + 19), label, 15, Color(INK, 0.75))
+		return
 	if max_rank > 0:
 		for k in max_rank:
 			var a := PI / 2 + (k - (max_rank - 1) / 2.0) * 0.22
@@ -822,6 +871,10 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 	if not icon_tex(icon, c, r * 1.15, Color(1.0, 0.9, 0.62)):
 		ability_icon(c, r, icon, Color(1.0, 0.88, 0.5))
 	var ready := cd_left <= 0
+	if passive:
+		draw_arc(c, r, 0, TAU, 48, Color(GOLD, 0.7), 3, true)
+		text_c(c + Vector2(0, r + 17), label, 13, Color(INK, 0.85))
+		return
 	if not ready:
 		var frac: float = clamp(cd_left / max(cd, 0.01), 0, 1)
 		var pts := PackedVector2Array([c])
@@ -835,6 +888,24 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 	if ready:
 		draw_arc(c, r + 6, 0, TAU, 64, Color(GOLD_HI, 0.25), 3, true)
 	text_c(c + Vector2(0, r + 19), label, 15, INK)
+
+
+var learn_badges := []  # [id, центр, радиус] — «+» рисуем поверх всех кнопок умений
+
+
+## «+» на умении: золотой кружок в правом верхнем углу кнопки, пульсирует. Попадание по нему важнее самой кнопки.
+func learn_badge(id: String, c: Vector2, r: float) -> void:
+	var br: float = clamp(r * 0.36, 15.0, 22.0)
+	var p := c + Vector2(r * 0.74, -r * 0.74)
+	buttons.push_front({"id": id, "c": p, "r": br + 6})
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 180.0)
+	draw_arc(c, r + 5, 0, TAU, 64, Color(GOLD_HI, 0.35 + 0.4 * pulse), 4, true)
+	draw_circle(p + Vector2(0, 2), br + 2, Color(0, 0, 0, 0.45))
+	draw_circle(p, br, Color(0.95, 0.74, 0.3))
+	draw_arc(p, br, 0, TAU, 32, Color(1, 0.95, 0.8), 2, true)
+	var w := br * 0.55
+	draw_line(p - Vector2(w, 0), p + Vector2(w, 0), Color(0.2, 0.1, 0.05), 4, true)
+	draw_line(p - Vector2(0, w), p + Vector2(0, w), Color(0.2, 0.1, 0.05), 4, true)
 
 
 var icon_cache := {}
