@@ -838,11 +838,22 @@ func _draw_p() -> void:
 		# крыло открыто: цель — костёр в конце тёмного пути
 		if game.fire[wb] >= 1.0:
 			sub = "Костёр горит · ждём остальных"
-		elif game.fire[wb] > 0.0:
-			sub = "Разжигаем костёр · %d%%" % int(game.fire[wb] * 100)
+		elif game.shadow_state[wb] == 1:
+			sub = "Тень · бей её в свете жаровен"
 		else:
 			sub = "Тёмный путь · зажги костёр в конце" if not game.torch_lit[wb] else "Факел горит · дальше костёр"
 	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 58), sub, 16, MIST.lightened(0.4) if game.storm else INK)
+	# Тень своего крыла: полоса здоровья под Маяком; щит во тьме — серая рамка, на свету — яркая
+	for su in game.enemies:
+		if su.kind == "shadow" and su.bridge == wb:
+			var exposed: bool = game.shadow_exposed(su)
+			var srr := Rect2(lr.position.x, T + 76, lw, 34)
+			panel(srr, 10, MIST if exposed else Color(0.4, 0.38, 0.45))
+			text(Vector2(srr.position.x + 12, T + 99), "Тень", 16, MIST.lightened(0.3))
+			gem_bar(Rect2(srr.position.x + 60, T + 85, lw - 72, 16), su.hp / max(su.max_hp, 1.0), Color(0.6, 0.25, 0.95) if exposed else Color(0.35, 0.3, 0.45))
+			if not exposed:
+				text_c(Vector2(srr.position.x + 60 + (lw - 72) / 2, T + 98), "щит · нужен свет", 12, INK)
+			break
 
 	# --- Справа сверху: золото и служебные кнопки ---
 	var top_w := 300.0

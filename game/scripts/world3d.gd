@@ -740,6 +740,44 @@ func build_wing_lights(b: int) -> void:
 		root.add_child(gl)
 		e[which + "_fl"] = fl
 		e[which + "_glow"] = gl
+	# жаровни у костра: каменная чаша, горят после касания (снимают щит Тени)
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.42, 0.4, 0.46)
+	e.braz = []
+	for k in 2:
+		var root := Node3D.new()
+		root.position = to3(game.brazier_pos(b, k))
+		add_child(root)
+		var col := cyl(0.35, 0.5, 1.2, 6, stone)
+		col.position.y = 0.6
+		root.add_child(col)
+		var bowl := cyl(0.75, 0.35, 0.4, 8, stone)
+		bowl.position.y = 1.35
+		root.add_child(bowl)
+		var fl := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0
+		cm.bottom_radius = 0.5
+		cm.height = 1.1
+		cm.radial_segments = 6
+		cm.rings = 1
+		fl.mesh = cm
+		fl.material_override = flame_mat
+		fl.position.y = 2.0
+		fl.add_to_group("dyn")
+		root.add_child(fl)
+		var gl := MeshInstance3D.new()
+		var gpm := PlaneMesh.new()
+		var gr: float = float(game.C_wing.shadow.brazier_r) / S
+		gpm.size = Vector2(gr, gr) * 2.4
+		gl.mesh = gpm
+		var gm := ShaderMaterial.new()
+		gm.shader = gsh
+		gl.material_override = gm
+		gl.position.y = 0.07
+		gl.add_to_group("dyn")
+		root.add_child(gl)
+		e.braz.append({"fl": fl, "glow": gl})
 	wing_fx.append(e)
 
 
@@ -766,6 +804,15 @@ func update_wings_vis() -> void:
 			e.fire_glow.material_override.set_shader_parameter("fade", (0.25 + 0.45 * fv) * (1.0 + 0.1 * sin(t * 6.0)))
 			if fv >= 1.0:
 				holes.append(Vector3(e.fire_fl.global_position.x, e.fire_fl.global_position.z, float(game.C_wing.fire_r) / S))
+		for k in 2:
+			var bt: float = float(game.brazier_t[b][k]) if open else 0.0
+			var bz: Dictionary = e.braz[k]
+			bz.fl.visible = bt > 0.0
+			bz.glow.visible = bt > 0.0
+			if bt > 0.0:
+				var bk: float = clamp(bt / 3.0, 0.35, 1.0)   # догорая, огонь опадает
+				bz.fl.scale = Vector3(bk, bk * (1.0 + 0.15 * sin(t * 12.0 + k)), bk)
+				bz.glow.material_override.set_shader_parameter("fade", 0.55 * bk)
 	var me = game.local_hero()
 	if me and me.dead <= 0 and me.pos.distance_to(game.LH) > game.light_radius() * 0.7:
 		var hp3 := to3(me.pos)
@@ -1157,6 +1204,8 @@ func build_hero() -> void:
 
 func spawn_unit_visual(u) -> Dictionary:
 	var c: Dictionary = CREATURES.get(u.kind, CREATURES.melee)
+	if u.kind == "shadow":
+		c = shadow_cfg(u)
 	var n: Node3D
 	if c.has("beast"):
 		n = make_beast(String(c.beast))
@@ -1166,6 +1215,8 @@ func spawn_unit_visual(u) -> Dictionary:
 			attach(n, c.weapon, "handslot.r")
 		if c.has("shield"):
 			attach(n, c.shield, "handslot.l")
+		for at in c.get("attach", []):
+			attach(n, at[0], at[1])
 		var tc: Color = c.get("tint", BONE if u.kind != "herald" else Color(0.75, 0.5, 0.6))
 		var uv: int = int(u.get("variant")) if u is Object else 0
 		if uv == 1:
@@ -1173,6 +1224,10 @@ func spawn_unit_visual(u) -> Dictionary:
 		elif uv == 2:
 			tc = Color(0.62, 0.78, 1.0)   # тронутая Мглой: бледно-голубая
 		tint(n, tc)
+		if u.kind == "shadow":
+			var srim: ShaderMaterial = rim_mat.duplicate()
+			srim.set_shader_parameter("rim_col", Color(0.75, 0.3, 1.0))
+			set_overlay(n, srim)
 		if c.has("texture"):
 			var tx: Texture2D = load(c.texture)
 			for mi in n.find_children("*", "MeshInstance3D", true, false):
@@ -1189,6 +1244,14 @@ func spawn_unit_visual(u) -> Dictionary:
 		ap.seek(randf() * 1.0, true)
 	n.position = to3(u.pos)
 	return {"node": n, "anim": ap, "prev": u.pos, "prev_cd": u.cd_left, "prev_hp": 0.0, "blood_cd": 0.0, "acc": 0.0, "cfg": c, "kind": u.kind}
+
+
+## Тень героя: модель хозяина крыла, крупнее, почти чёрная с фиолетовым краем.
+func shadow_cfg(u) -> Dictionary:
+	var oh = game.hero_by_slot.get(u.bridge, game.heroes[0])
+	var hc: Dictionary = HeroModels.get_cfg(oh.key)
+	return {"scene": hc.scene, "keep": hc.get("keep", []), "attach": hc.get("attach", []), "attack": hc.attack,
+		"scale": float(hc.scale) * 1.3, "move": "Run", "tint": Color(0.3, 0.2, 0.45)}
 
 
 func set_overlay(n: Node, m: Material) -> void:
@@ -1296,6 +1359,9 @@ func take_visual(u) -> Dictionary:
 
 
 func release_visual(kind: String, v: Dictionary) -> void:
+	if kind == "shadow":
+		v.node.queue_free()   # у каждого героя своя Тень: в общий пул не кладём
+		return
 	v.node.visible = false
 	if not pools.has(kind):
 		pools[kind] = []
