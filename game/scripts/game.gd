@@ -1379,7 +1379,11 @@ func clamp_walk(p: Vector2, r: float) -> Vector2:
 	var a := (p - LH).dot(dv)
 	if a >= BRIDGE_START:
 		var c: float = clamp((p - LH).dot(Vector2(-dv.y, dv.x)), -BRIDGE_HW + r, BRIDGE_HW - r)
-		return bridge_point(b, clamp(a, BRIDGE_START + r, BRIDGE_END - r), c)
+		# Начало моста заходит на площадь так, чтобы крупная тварь (вожак, r 32) с любого места
+		# поперёк моста уже стояла на острове: иначе она застревала на стыке моста и площади.
+		var rin := ISLAND_R - r
+		var a_min: float = min(BRIDGE_START + r, sqrt(max(rin * rin - (BRIDGE_HW - r) * (BRIDGE_HW - r), 0.0)) - 2.0)
+		return bridge_point(b, clamp(a, a_min, BRIDGE_END - r), c)
 	var q := LH + (p - LH).limit_length(ISLAND_R - r)
 	return q
 
