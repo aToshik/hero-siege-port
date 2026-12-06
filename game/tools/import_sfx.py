@@ -9,7 +9,7 @@ assets/audio/s_<имя>.ogg. Имена не меняются, поэтому au
 окну 100 мс), чтобы баланс в audio.gd (SOUNDS, дБ) остался прежним. Пик ограничен -1 дБ.
 
     python3 tools/import_sfx.py <этап>... [--lib ПАПКА] [--out ПАПКА]
-    этапы: hits (удары и смерти тварей), spells (умения героев), ui (интерфейс, лут, джинглы); all — все.
+    этапы: hits (удары и смерти тварей), spells (умения героев), ui (интерфейс, лут, джинглы), voices (голоса героев); all — все.
     --lib: готовая папка library (по умолчанию клонируется в /tmp/sfx-library); --lib2: папка Kenney Jingle sounds.
 
 Лицензии паков — в SOURCES ниже и в assets/CREDITS.md. Паки с NC/SA не брать: репозиторий публичный.
@@ -55,6 +55,11 @@ SOURCES = {
     "ghost_monster_moaning": ("Ghost Monster Voice Moaning & Growling", "qubodup", "CC0 1.0"),
     "kenney_interface_sounds": ("Interface Sounds", "Kenney", "CC0 1.0"),
     "@kenney": ("Music Jingles", "Kenney", "CC0 1.0"),
+    "male_grunt_yelling": ("Male Grunt/Yelling sounds", "HaelDB", "CC0 1.0"),
+    "qubodup_15_male_strain": ("15 vocal male strain/hurt/pain/jump sounds", "qubodup", "CC0 1.0"),
+    "female_rpg_voice_starter": ("Female RPG Voice Starter Pack", "cicifyre", "CC0 1.0"),
+    "female_hurt_grunts": ("Female Hurt Grunts & Groans", "Nocturnal_Vanguard", "CC0 1.0"),
+    "dying_voices_female": ("Dying Voices - Female - RPG", "Galacti-Chron (voice: Sky Rae)", "CC0 1.0"),
 }
 
 J = "jc_sounds_fantasy_vol1/single_"
@@ -150,6 +155,19 @@ STAGES = {
         "levelup": {"layers": [("@kenney/jingles_HIT/jingles_HIT15.ogg", 0, 0), ("leohpaz_8_heals_buffs/48_speed_up_02.ogg", -7, 0.05)], "len": 1.4, "fade": 0.25},
         "recall": {"layers": [("portal_sounds_4/1.ogg", 0, 0)], "len": 0.9, "fade": 0.25},
         "respawn": {"layers": [("leohpaz_8_heals_buffs/30_revive_03.ogg", 0, 0)], "len": 1.6, "fade": 0.3},
+    },
+    # Этап 4: голоса героев (усилие, боль, смерть; высоту под героя задаёт audio.gd VOICES).
+    "voices": {
+        "v_m_eff1": {"layers": [("male_grunt_yelling/3grunt1.ogg", 0, 0)], "len": 0.6},
+        "v_m_eff2": {"layers": [("male_grunt_yelling/3grunt5.ogg", 0, 0)], "len": 0.6},
+        "v_m_hurt1": {"layers": [("qubodup_15_male_strain/slightscream-02.ogg", 0, 0)], "len": 0.6},
+        "v_m_hurt2": {"layers": [("qubodup_15_male_strain/slightscream-11.ogg", 0, 0)], "len": 0.6},
+        "v_m_die": {"layers": [("male_grunt_yelling/2yell3.ogg", 0, 0)], "len": 1.2, "fade": 0.2},
+        "v_f_eff1": {"layers": [("female_rpg_voice_starter/type_2_attack1.ogg", 0, 0)], "len": 0.5},
+        "v_f_eff2": {"layers": [("female_rpg_voice_starter/type_2_attack2.ogg", 0, 0)], "len": 0.5},
+        "v_f_hurt1": {"layers": [("female_rpg_voice_starter/type_2_damaged1.ogg", 0, 0)], "len": 0.6},
+        "v_f_hurt2": {"layers": [("female_hurt_grunts/female_hurt_grunts_groans_1_s03.ogg", 0, 0)], "len": 0.6},
+        "v_f_die": {"layers": [("dying_voices_female/death_--_high_dying_noise.ogg", 0, 0)], "len": 1.5, "fade": 0.3},
     },
 }
 
@@ -257,6 +275,8 @@ REF_LOUD = {
     "harpoon": 0.252, "cleave": 0.27, "final": 0.248, "puddle": 0.268, "ash_shell": 0.342, "ash_rain": 0.282, "alarm": 0.272,
     "coin": 0.229, "amber": 0.196, "buy": 0.235, "sell": 0.217, "craft": 0.185, "ui": 0.097, "nocast": 0.065,
     "levelup": 0.224, "recall": 0.229, "respawn": 0.234,
+    "v_m_eff1": 0.303, "v_m_eff2": 0.311, "v_m_hurt1": 0.375, "v_m_hurt2": 0.37, "v_m_die": 0.415,
+    "v_f_eff1": 0.4, "v_f_eff2": 0.386, "v_f_hurt1": 0.48, "v_f_hurt2": 0.451, "v_f_die": 0.387,
 }
 
 if __name__ == "__main__":
