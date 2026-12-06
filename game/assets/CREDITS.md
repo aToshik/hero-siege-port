@@ -22,4 +22,4 @@
 
 ## Эффекты умений
 
-`vfx/` — спрайты эффектов (128–256 px, ~180 КБ), лицензия **CC0 1.0**: Kenney Particle Pack 1.1 (Kenney Vleugels, kenney.nl; копия github.com/Calinou/kenney-particle-pack) и Godot-particle-and-vfx-textures (Raffaele Picca, github.com/RPicster). Перевод в белый с альфой и уменьшение: glow, rune, slash, trace, smoke, twirl, flame, fire, scorch, star, lightning, blood, halo, claws — Kenney; rays, swirl, flare — RPicster. Тексты лицензий рядом.
+`vfx/` — спрайты эффектов (128–256 px, ~180 КБ), лицензия **CC0 1.0**: Kenney Particle Pack 1.1 (Kenney Vleugels, kenney.nl; копия github.com/Calinou/kenney-particle-pack) и Godot-particle-and-vfx-textures (Raffaele Picca, github.com/RPicster). Перевод в белый с альфой и уменьшение: glow, rune, slash, trace, smoke, twirl, flame, fire, scorch, star, lightning, blood, halo, claws — Kenney; rays, swirl, flare — RPicster. `plus.png` (плюсик лечения) нарисован скриптом, CC0. Тексты лицензий рядом.

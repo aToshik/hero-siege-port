@@ -11,7 +11,7 @@ var joy_base := Vector2.ZERO
 var joy_knob := Vector2.ZERO
 const JOY_R := 80.0
 
-var auto_attack := false   # режим авто-атаки своего героя (долгое нажатие на кнопку атаки)
+var auto_attack := true    # авто-атака своего героя; кнопку атаки пользователь попросил убрать (2026-12-06), T на клавиатуре
 var attack_index := -1     # палец на кнопке атаки
 var attack_t := 0.0
 var attack_t0 := 0
@@ -361,7 +361,7 @@ func toggle_auto_attack() -> void:
 	auto_attack = not auto_attack
 	if game != null:
 		game.set_auto_attack(auto_attack)
-	show_banner("Авто-атака включена" if auto_attack else "Авто-атака выключена: держите кнопку атаки")
+	show_banner("Авто-атака включена" if auto_attack else "Авто-атака выключена (T — включить)")
 
 
 ## Время в одиночной игре: стоит, пока открыто меню или подсказка. В коопе время общее и не трогается.
@@ -600,15 +600,15 @@ func _draw() -> void:
 		draw_arc(hb, JOY_R, 0, TAU, 48, Color(GOLD, 0.25), 2, true)
 		draw_circle(hb, 30, Color(GOLD, 0.12))
 
-	# --- Раскладка как в мобильных MOBA: большая кнопка атаки в углу, умения дугой вокруг неё,
+	# --- Раскладка как в мобильных MOBA: ульта в углу, умения дугой вокруг неё,
 	# ряд действий внизу левее дуги: «К Маяку» и пассивка (над рядом свободно для «+»).
 	# Очки навыков: на умении, которое можно изучить или поднять, горит «+» (тап по нему тратит очко).
 	var C := Vector2(R - 70, B - 76)
 	atk_c = C
-	draw_attack(C, 68.0)
+	# кнопки атаки нет (авто-атака всегда): в углу ульта, умения дугой вокруг неё
 	var ab_l = game.abil
 	var acts: Array = ab_l.active_list()
-	var spots := [[C + arc_pt(186, 184), 52.0], [C + arc_pt(186, 134), 52.0], [C + arc_pt(195, 86), 56.0]]
+	var spots := [[C + arc_pt(160, 180), 52.0], [C + arc_pt(165, 115), 52.0], [C, 56.0]]
 	for i in min(acts.size(), 3):
 		var ab: Dictionary = acts[i]
 		var li: int = ab_l.list.find(ab)
@@ -1448,7 +1448,8 @@ func ult_ring(c: Vector2, r: float, learned: bool) -> void:
 ## крупная и с большой зоной касания. Кладётся в конец buttons: hit() идёт с конца, значит «+» важнее умения под ним.
 func learn_badge(id: String, c: Vector2, r: float) -> void:
 	var br := 21.0
-	var dir := (c - atk_c).normalized() if c.distance_to(atk_c) > 1.0 else Vector2.UP
+	# у ульты в углу «+» вверх-вправо: слева над ней подпись соседнего умения
+	var dir := (c - atk_c).normalized() if c.distance_to(atk_c) > 1.0 else Vector2(0.6, -1.0).normalized()
 	dir = (dir + Vector2(0, -0.9)).normalized()
 	var p := c + dir * (r + br + 6)
 	buttons.append({"id": id, "c": p, "r": br + 13})

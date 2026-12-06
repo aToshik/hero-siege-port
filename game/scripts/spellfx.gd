@@ -10,7 +10,7 @@ var world          # world3d.gd: cam, cam_target, to3()
 var mobile := false
 
 const TEX := ["glow", "rune", "slash", "trace", "smoke", "twirl", "flame", "fire", "scorch", "star",
-	"lightning", "blood", "halo", "claws", "rays", "swirl", "flare"]
+	"lightning", "blood", "halo", "claws", "rays", "swirl", "flare", "plus"]
 var tex := {}
 var sprite_shader: Shader
 var quad: QuadMesh
@@ -156,6 +156,7 @@ const RECIPES := {
 	"debris": ["smoke", false, 12, 0.8, 3.0, 6.0, -12.0, 0.25, 0.55, 55.0, 1.0],
 	"smoke":  ["smoke", false, 8, 1.4, 0.6, 1.6, 0.5, 1.2, 2.2, 80.0, 0.9],
 	"motes":  ["glow", true, 16, 1.2, 0.5, 2.0, 0.8, 0.2, 0.45, 180.0, 0.7],
+	"heal":   ["glow", true, 12, 1.2, 1.0, 2.2, 1.4, 0.3, 0.6, 30.0, 0.3],
 	"blood":  ["blood", false, 10, 0.7, 2.5, 5.5, -11.0, 0.35, 0.8, 60.0, 1.0],
 }
 
@@ -503,6 +504,19 @@ func beam(a: Vector3, b: Vector3, col: Color, width: float, life: float) -> void
 func ground_wave(p: Vector3, R: float, col: Color) -> void:
 	sprite("halo", p + Vector3(0, 0.1, 0), R * 0.4, R * 2.6, col, 0.55, {"flat": true, "boost": 0.7})
 	sprite("scorch", p + Vector3(0, 0.06, 0), R * 0.8, R * 1.8, col.darkened(0.2), 0.9, {"flat": true, "boost": 0.8})
+
+
+# ======================= Лечение у Маяка =======================
+
+## Пульс лечения раз в ~0,45 с: искры поднимаются от ног, мягкое кольцо на земле.
+## first — герой только вошёл в свет: кольцо ярче и шире. Без тряски и вспышек.
+func heal_pulse(p: Vector3, first: bool) -> void:
+	var c := Color(0.45, 1.0, 0.5)
+	burst("heal", p + Vector3(0, 0.4, 0), c.lerp(Color(1.0, 0.9, 0.5), randf() * 0.4), 1.0, 0.6)
+	sprite("halo", p + Vector3(0, 0.08, 0), 1.0, 3.2 if first else 2.4, c, 0.8, {"flat": true, "boost": 1.4 if first else 1.0})
+	# плюсики поднимаются над героем — читается как «лечит» даже мельком
+	for k in 2 if first else 1:
+		sprite("plus", p + Vector3(randf_range(-0.6, 0.6), 1.6 + k * 0.4, randf_range(-0.4, 0.4)), 0.5, 0.85, Color(0.5, 1.0, 0.55), 0.9, {"rise": 1.6, "hold": 0.45, "boost": 2.0, "delay": k * 0.15})
 
 
 # ======================= Враги и гнездо =======================
