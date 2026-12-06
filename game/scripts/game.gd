@@ -10,45 +10,48 @@ extends Node2D
 # --- Геометрия арены (мировые координаты 1280×720) ---
 # Площадь Маяка — большой остров, как центр с замком в X Hero Siege: вокруг Маяка место
 # под лавки и порталы (SHOP_SPOTS, PORTAL_SPOTS). Мосты и гнёзда отодвинуты на ISLAND_GROW,
-# поэтому сами мосты (длина, ширина, бой на них) не изменились.
+# поэтому длина мостов и бой на них не изменились.
 const LH := Vector2(170, 300)          # Маяк
 const LH_R := 46.0
-const ISLAND_GROW := 177.0              # на сколько остров шире прежнего (165 → 342)
+const ISLAND_GROW := 348.0              # на сколько остров шире первого (165 → 513; было 342, ×1,5)
 const ISLAND_R := 165.0 + ISLAND_GROW
-const BRIDGE := Rect2(290 + ISLAND_GROW, 205, 950, 190)  # мост слота 0 (на восток)
+const BRIDGE_HW := 142.5      # половина ширины моста (было 95, ×1,5)
+const BRIDGE := Rect2(290 + ISLAND_GROW, 300 - BRIDGE_HW, 950, BRIDGE_HW * 2)  # мост слота 0 (на восток)
 const NEST_POS := Vector2(1185 + ISLAND_GROW, 300)
 const SPAWN_X := 1130.0 + ISLAND_GROW
 const AGGRO_R := 210.0
+const SPAWN_HW := 70.0        # твари появляются в полосе ±70 по центру моста, как до расширения: широкий мост — простор героям, а не обход
 
 # --- Мосты: Маяк в центре, мост на каждую сторону света. Мост i принадлежит слоту i. ---
 const BRIDGE_DIRS := [Vector2(1, 0), Vector2(-1, 0), Vector2(0, -1), Vector2(0, 1)]
 const BRIDGE_START := 120.0 + ISLAND_GROW   # от центра Маяка до начала моста
 const BRIDGE_END := 1070.0 + ISLAND_GROW    # до конца моста
-const BRIDGE_HW := 95.0       # половина ширины
 const NEST_DIST := 1015.0 + ISLAND_GROW
 const SPAWN_DIST := 960.0 + ISLAND_GROW
 const HOME_DIST := 90.0 + ISLAND_GROW * 0.6   # где герой появляется и возрождается: ближе к своему мосту
 
-# --- Места под будущие постройки площади (смещение от Маяка, пиксели симуляции) ---
-# Мосты идут по осям, поэтому всё строится по диагоналям, между мостами.
-# Лавки: по две в каждой четверти, ближе к Маяку. Порталы: по одному в четверти, у края острова.
-const SHOP_R := 235.0
+# --- Постройки площади (смещение от Маяка, пиксели симуляции) ---
+# Мосты идут по осям, поэтому всё строится по диагоналям, между мостами, и проходы к мостам
+# (полоса ±BRIDGE_HW вдоль осей) остаются свободными.
+# Лавки — в углах площади, у края: SE, SW, NW, NE. Занятые углы — SHOP_CORNERS_SOLO / SHOP_CORNERS_COOP.
+# Порталы — на тех же диагоналях ближе к Маяку, не на пути от дома к лавке.
+const SHOP_R := ISLAND_R - 92.0
 const SHOP_SPOTS := [
-	Vector2(cos(PI * 0.25 - 0.33), sin(PI * 0.25 - 0.33)) * SHOP_R, Vector2(cos(PI * 0.25 + 0.33), sin(PI * 0.25 + 0.33)) * SHOP_R,
-	Vector2(cos(PI * 0.75 - 0.33), sin(PI * 0.75 - 0.33)) * SHOP_R, Vector2(cos(PI * 0.75 + 0.33), sin(PI * 0.75 + 0.33)) * SHOP_R,
-	Vector2(cos(PI * 1.25 - 0.33), sin(PI * 1.25 - 0.33)) * SHOP_R, Vector2(cos(PI * 1.25 + 0.33), sin(PI * 1.25 + 0.33)) * SHOP_R,
-	Vector2(cos(PI * 1.75 - 0.33), sin(PI * 1.75 - 0.33)) * SHOP_R, Vector2(cos(PI * 1.75 + 0.33), sin(PI * 1.75 + 0.33)) * SHOP_R,
+	Vector2(1, 1) * SHOP_R / sqrt(2.0), Vector2(-1, 1) * SHOP_R / sqrt(2.0),
+	Vector2(-1, -1) * SHOP_R / sqrt(2.0), Vector2(1, -1) * SHOP_R / sqrt(2.0),
 ]
-const PORTAL_SPOTS := [Vector2(205, 205), Vector2(-205, 205), Vector2(-205, -205), Vector2(205, -205)]
-const SPOT_R := 34.0     # радиус площадки под лавку
-const PORTAL_R := 48.0   # радиус круга портала
+const PORTAL_SPOTS := [Vector2(198, 198), Vector2(-198, 198), Vector2(-198, -198), Vector2(198, -198)]
+const SPOT_R := 51.0     # полуширина площадки под лавку
+const PORTAL_R := 72.0   # радиус круга портала
 
 # --- Лавки: где можно покупать и продавать вещи ---
-# Лавка — переиспользуемая точка: {pos, name, range, solid}. Сейчас одна, на площади Маяка
-# (место SHOP_SPOTS[SHOP_MAIN_SPOT]). Позже такие же ставятся у костров-чекпоинтов (add_shop).
-const SHOP_MAIN_SPOT := 0          # какое место площади занимает лавка
-const SHOP_USE_R := 135.0          # торговать можно, стоя ближе этого к центру лавки
-const SHOP_SOLID_R := 44.0         # сквозь здание не пройти
+# Лавка — переиспользуемая точка: {pos, name, range, solid, spot}. Одному игроку — одна лавка
+# (юго-восточный угол, у восточного моста), с 2 игроков — ещё одна в противоположном углу.
+# Позже такие же ставятся у костров-чекпоинтов (add_shop).
+const SHOP_CORNERS_SOLO := [0]
+const SHOP_CORNERS_COOP := [0, 2]
+const SHOP_USE_R := 150.0          # торговать можно, стоя ближе этого к центру лавки
+const SHOP_SOLID_R := 52.0         # сквозь здание не пройти
 const SHOP_FAR := "Подойдите к лавке"
 
 const AbilitiesScript = preload("res://scripts/abilities.gd")
@@ -66,7 +69,7 @@ var open_bridges: Array = [true, false, false, false]
 var nests: Array = []     # гнездо на конце каждого открытого моста
 var net_role := "solo"    # solo / host / guest
 var auto_learn := false   # бот: очки навыков тратятся сами
-var shops: Array = [{"pos": LH + SHOP_SPOTS[SHOP_MAIN_SPOT], "name": "Лавка", "range": SHOP_USE_R, "solid": SHOP_SOLID_R, "spot": SHOP_MAIN_SPOT}]
+var shops: Array = []      # лавки забега (setup_shops в _ready)
 var remote_act: Callable  # гость: отправить действие хосту
 var next_uid := 1
 signal announced(msg: String)
@@ -266,6 +269,7 @@ func _ready() -> void:
 		if open_bridges[b]:
 			nests.append({"pos": LH + BRIDGE_DIRS[b] * NEST_DIST, "bridge": b, "hp": float(C_en.nest.hp), "max_hp": float(C_en.nest.hp),
 				"reduction": float(C_en.nest.reduction), "size": float(C_en.nest.size), "hit_t": 0.0, "cd": 2.0})
+	setup_shops()
 	if not hero_by_slot.has(local_slot):
 		local_slot = heroes[0].slot
 	use_hero(hero_by_slot[local_slot])
@@ -516,7 +520,7 @@ func bridge_at(p: Vector2) -> int:
 
 
 func spawn_pos(b: int, extra := 0.0) -> Vector2:
-	return bridge_point(b, SPAWN_DIST + randf_range(-20, 30) + extra, randf_range(-BRIDGE_HW + 25, BRIDGE_HW - 25))
+	return bridge_point(b, SPAWN_DIST + randf_range(-20, 30) + extra, randf_range(-SPAWN_HW, SPAWN_HW))
 
 
 func rand_spawn_pos() -> Vector2:
@@ -947,6 +951,14 @@ func _plan_parts(id: String, pool: Array, plan: Dictionary, top: bool) -> void:
 	plan.amber += int(it.get("amber", 0))
 	for part in it.get("parts", []):
 		_plan_parts(part, pool, plan, false)
+
+
+## Лавки площади: одна на одиночную игру, две в противоположных углах с 2 игроков.
+func setup_shops() -> void:
+	shops.clear()
+	for ci in (SHOP_CORNERS_COOP if heroes.size() >= 2 else SHOP_CORNERS_SOLO):
+		var sh := add_shop(LH + SHOP_SPOTS[ci])
+		sh.spot = ci
 
 
 ## Добавить лавку (для будущих костров-чекпоинтов). Статична: гостям не передаётся,
