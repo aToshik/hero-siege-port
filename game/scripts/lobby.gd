@@ -286,11 +286,16 @@ func portrait(c: Vector2, key: String, k := 1.0) -> void:
 
 # ---- примитивы в стиле HUD ----
 
+const HudScriptRef = preload("res://scripts/hud.gd")
 var sb_cache := {}
 
 func panel(r: Rect2, radius := 10, border := GOLD, bg := PANEL, bw := 2) -> void:
+	border = HudScriptRef.q8(border)
+	bg = HudScriptRef.q8(bg)
 	var key := "%d|%s|%s|%d" % [radius, border.to_html(), bg.to_html(), bw]
 	if not sb_cache.has(key):
+		if sb_cache.size() > 300:
+			sb_cache.clear()
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = bg
 		sb.border_color = border

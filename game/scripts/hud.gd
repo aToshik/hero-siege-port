@@ -575,9 +575,19 @@ const INK := Color(0.96, 0.92, 0.84)
 const MIST := Color(0.72, 0.42, 1.0)
 
 var sb_cache := {}
+
+static func q8(c: Color) -> Color:
+	return Color(snappedf(c.r, 1.0 / 32.0), snappedf(c.g, 1.0 / 32.0), snappedf(c.b, 1.0 / 32.0), snappedf(c.a, 1.0 / 32.0))
+
 func sbox(bg: Color, border: Color, bw: int, radius: int, shadow := 0, draw_center := true) -> StyleBoxFlat:
+	# цвета округляем: мигающие кнопки и плавные полоски иначе плодили новый StyleBox каждый кадр
+	# (за 5 минут — десятки тысяч объектов, на iPhone это память до вылета)
+	bg = q8(bg)
+	border = q8(border)
 	var key := [bg, border, bw, radius, shadow, draw_center]
 	if not sb_cache.has(key):
+		if sb_cache.size() > 600:
+			sb_cache.clear()
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = bg
 		sb.draw_center = draw_center
