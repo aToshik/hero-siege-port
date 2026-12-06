@@ -30,7 +30,7 @@
   "speed": 230,
   "respawn_base": 4,
   "respawn_per_level": 0.5,
-  "recall_cooldown": 30,
+  "recall_cooldown": 36,
   "spell_amp_per_radiance": 0.0005,
   "cdr_per_radiance": 0.004,
   "cdr_cap": 0.5,
