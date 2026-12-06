@@ -410,8 +410,13 @@ func draw_hero_card(r: Rect2, key: String) -> void:
 	var sw: float = min(sh * 0.62, r.size.x * 0.34)
 	var sr := Rect2(r.position + Vector2(pad, pad), Vector2(sw, sh))
 	draw_style_box(sbox(Color(0.16, 0.11, 0.22, 1.0), Color(GOLD, 0.35), 2, 14), sr)
-	draw_circle(sr.position + Vector2(sw / 2, sh * 0.86), sw * 0.36, Color(1.0, 0.75, 0.4, 0.08))
-	draw_circle(sr.position + Vector2(sw / 2, sh * 0.86), sw * 0.22, Color(1.0, 0.75, 0.4, 0.1))
+	# тёплое пятно света под ногами (как у Маяка)
+	var feet := sr.position + Vector2(sw / 2, sh - min(sw / (320.0 / 520.0), sh) * 0.2)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k * 0.35))
+	feet.y /= 0.35
+	draw_circle(feet, sw * 0.36, Color(1.0, 0.75, 0.4, 0.1))
+	draw_circle(feet, sw * 0.22, Color(1.0, 0.75, 0.4, 0.12))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 	stage.show_hero(key)
 	var tex := stage.get_texture()
 	var asp := 320.0 / 520.0
