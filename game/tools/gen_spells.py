@@ -63,7 +63,7 @@ def grit_buzz(d, f=55, amp=0.5):
     return bp(noise(d), 900, 1.0) * gate * amp
 
 
-MAXLEN = {"flare": 1.0, "ricochet": 1.0, "hammer": 1.5, "wall": 1.3, "soundwave": 1.1, "harpoon": 0.8, "cleave": 0.7,
+MAXLEN = {"flare": 1.0, "ricochet": 0.9, "hammer": 1.5, "wall": 1.3, "soundwave": 1.1, "harpoon": 0.8, "cleave": 0.7,
           "ash_shell": 1.1, "puddle": 1.6, "veil": 2.0, "thrall": 1.8}
 
 
@@ -85,7 +85,17 @@ def trim(name, x):
 def build():
     S = {}
     S["flare"] = post(mix(rush(0.7, 300, 3200, 0.5), sizzle(0.7, 0.6), at(boom(0.5, 140, 45, 1.0), 0.28, 0.9), crackles(0.7, 14)), 0.18)
-    S["ricochet"] = post(mix(*[at(mix(bp(noise(0.12), 2400 - 280 * i, 0.5) * env_ad(int(0.12 * SR), 0.0005, 0.035, 3.5) * 1.4, metal(520 - 40 * i, 0.35, 0.35), boom(0.14, 180, 70, 0.8) * 0.6, crackles(0.1, 4, 3000, 0.5)), 0.11 * i, 0.9) for i in range(4)]), 0.2)
+    # Рикошет: выстрел-хлопок с отдачей, затем 3 глухих удара пули о камень, каждый тише и дальше. Без звонкого металла.
+    shot = mix(boom(0.28, 210, 55, 1.6, 1.0), crackles(0.18, 6, 1200, 1.0), hp(noise(0.12), 1500) * env_ad(int(0.12 * SR), 0.0005, 0.03, 4) * 0.9, rush(0.2, 3000, 700, 0.35, 0.9, 0.8))
+    parts = [shot]
+    for i in range(3):
+        k = 1.0 - 0.25 * i
+        hit = mix(thump(240 - 30 * i, 80, 0.12, 1.2) * 0.9 * k,
+                  bp(noise(0.1), 1400 - 200 * i, 0.9) * env_ad(int(0.1 * SR), 0.0005, 0.025, 4) * 0.9 * k,
+                  lp(noise(0.08), 3500) * env_ad(int(0.08 * SR), 0.0005, 0.015, 4) * 0.6 * k)
+        whine = bp(noise(0.25), 1800 - 300 * i, 0.5) * env_ad(int(0.25 * SR), 0.01, 0.07, 3) * 0.28 * k   # короткий свист пули, не тон
+        parts.append(at(mix(sat(hit, 1.8), whine), 0.17 + 0.15 * i, 1.0))
+    S["ricochet"] = post(mix(*parts), 0.16, 0.6)
     S["beam"] = post(mix(lp(noise(1.5), np.linspace(150, 1600, int(1.5 * SR)), 2) * np.linspace(0.1, 1, int(1.5 * SR)) * 1.6, choir(110, 1.5, "ah", 0.8, 0.5, 0.5), rush(1.5, 400, 5500, 1.6) * 0.8, at(boom(0.9, 130, 30, 1.6), 0.7, 1.7), grit_buzz(1.5, 60, 0.35) * np.linspace(0.2, 1, int(1.5 * SR))), 0.25, 1.3)
     S["hammer"] = post(mix(boom(1.0, 110, 28, 1.7), at(metal(196, 1.2, 0.9), 0.02, 1.3), rattle(0.6, 14) * 0.6, lp(noise(0.8), 260) * env_ad(int(0.8 * SR), 0.005, 0.35) * 0.9), 0.22, 1.1)
     S["wall"] = post(mix(boom(0.7, 90, 30, 1.4), lp(noise(0.9), 500) * env_ad(int(0.9 * SR), 0.05, 0.45, 2) * 1.0, rattle(0.7, 18) * 0.5, at(metal(147, 0.9, 0.6), 0.15, 1.1)), 0.22)
