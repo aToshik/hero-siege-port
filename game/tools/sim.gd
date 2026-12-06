@@ -20,7 +20,7 @@ var dark_t := [0.0, 0.0, 0.0, 0.0, 0.0]   # секунды на каждом п�
 const BUILDS := {
 	"power": ["vest", "cuirass", "gloves", "harpoon_blade", "ring", "gaff", "sail_cloak", "lh_armor", "breakwater", "gather_bell", "lh_heart", "herald_fang"],
 	"agility": ["gloves", "cutlass", "harpoon_blade", "boots", "sail_cloak", "breakwater", "vest", "cuirass", "gaff", "herald_fang", "lh_heart", "mist_eye"],
-	"radiance": ["lamp", "storm_staff", "vest", "cuirass", "belt", "charm", "dawn_censer", "sail_cloak", "lh_armor", "mist_eye", "lh_heart", "gather_bell"],
+	"radiance": ["lamp", "storm_staff", "vest", "cuirass", "belt", "charm", "dawn_censer", "sail_cloak", "lh_armor", "mist_eye", "lh_heart", "amber_lamp", "gather_bell"],
 }
 
 func _initialize():

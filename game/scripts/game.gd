@@ -102,6 +102,7 @@ var light := 0.0
 var light_max := 0.0
 
 var enemies: Array = []   # твари; союзные мороки тоже здесь, с ally = true
+var variant_seen := {}      # виды тварей, о которых уже предупредили (бронированные, тронутые Мглой)
 var zones: Array = []     # зоны умений: {type, pos, r, t, …}; стенка: type = "wall", hp, x
 var fx: Array = []        # визуальные эффекты: линии выстрелов, кольца
 var texts: Array = []     # всплывающие числа
@@ -220,7 +221,9 @@ class Unit:
 	var pos := Vector2.ZERO
 	var hp := 1.0
 	var max_hp := 1.0
-	var reduction := 0.0
+	var reduction := 0.0    # снижение урона ударов (броня)
+	var mres := 0.0         # снижение урона умений (сопротивление магии)
+	var variant := 0        # 0 обычная, 1 бронированная, 2 тронутая Мглой (enemies.json variants)
 	var damage := 1.0
 	var range := 30.0
 	var attack_cd := 1.0
@@ -343,6 +346,7 @@ func recalc() -> void:
 	d.spell_amp += float(fx.get("spell", 0.0))
 	d.cd_mult *= max(1.0 - float(fx.get("cdr", 0.0)), 0.3)
 	d.lifesteal = float(fx.get("lifesteal", 0.0))
+	d.spell_vamp = float(fx.get("spell_vamp", 0.0))
 	d.crit_chance = float(fx.get("crit_chance", 0.0))
 	d.crit_mult = float(fx.get("crit_mult", 2.0))
 	d.light_regen = float(fx.get("light_regen", 0.0))
@@ -605,6 +609,8 @@ func spawn_stream_on(b: int, tdata: Dictionary) -> void:
 			u.max_hp = tdata.hp * kd.hp_mult * float(C_en.get("hp_scale", 1.0))
 			u.hp = u.max_hp
 			u.reduction = tdata.reduction
+			u.mres = tdata.reduction
+			apply_variant(u, g.kind, i, int(g.count) * int(C_tl.active_bridges))
 			u.damage = tdata.damage * kd.damage_mult * float(C_en.get("damage_scale", 1.0))
 			u.range = kd.range
 			u.attack_cd = kd.attack_cd
@@ -614,6 +620,25 @@ func spawn_stream_on(b: int, tdata: Dictionary) -> void:
 			u.xp = int(tdata.xp)
 			u.pos = spawn_pos(b, i * 14)
 			add_unit(u, b)
+
+
+## Бронированные (удары слабее) и тронутые Мглой (умения слабее): доля share пачки своего вида с тира from_tier.
+func apply_variant(u: Unit, kind: String, i: int, n: int) -> void:
+	var vs: Dictionary = C_en.get("variants", {})
+	var vi := 0
+	for vk in vs.keys():
+		vi += 1
+		var v: Dictionary = vs[vk]
+		if String(v.on) != kind or tier < int(v.from_tier) or i >= int(round(n * float(v.share))):
+			continue
+		u.variant = vi
+		u.reduction = clamp(u.reduction + float(v.phys), 0.0, 0.9)
+		u.mres = clamp(u.mres + float(v.magic), 0.0, 0.9)
+		u.max_hp *= float(v.get("hp_mult", 1.0))
+		u.hp = u.max_hp
+		if not variant_seen.has(vk):
+			variant_seen[vk] = true
+			announce(String(v.hint))
 
 
 func spawn_herald() -> void:
@@ -632,6 +657,7 @@ func spawn_herald_on(b: int) -> void:
 	u.max_hp = (h.hp_base + stat * h.hp_per_stat) * float(C_en.get("hp_scale", 1.0))
 	u.hp = u.max_hp
 	u.reduction = h.reduction
+	u.mres = h.reduction
 	u.damage = (h.dmg_base + stat * h.dmg_per_stat) * float(C_en.get("damage_scale", 1.0))
 	u.range = h.range
 	u.attack_cd = h.attack_cd
@@ -666,6 +692,7 @@ func spawn_wave_on(b: int, n: int, count: int, hp: float, dmg: float, g: int) ->
 		u.max_hp = hp
 		u.hp = hp
 		u.reduction = w.reduction
+		u.mres = w.reduction
 		u.damage = dmg
 		u.range = w.range
 		u.attack_cd = w.attack_cd
@@ -687,6 +714,7 @@ func spawn_boss_on(b: int, n: int, hp: float, dmg: float, g: int) -> void:
 	u.max_hp = hp * float(bc.hp_mult)
 	u.hp = u.max_hp
 	u.reduction = w.reduction
+	u.mres = w.reduction
 	u.damage = dmg * float(bc.dmg_mult)
 	u.range = w.range + 6
 	u.attack_cd = w.attack_cd
@@ -775,8 +803,8 @@ func update_hero(delta: float) -> void:
 			if cl.size() > 0 and target is Unit:
 				for o in enemies.duplicate():
 					if o != target and not o.ally and o.pos.distance_to(tp) <= float(cl.radius) + o.size:
-						damage_target(o, dmg * float(cl.pct))
-			damage_target(target, dmg)
+						damage_target(o, dmg * float(cl.pct), false, "phys")
+			damage_target(target, dmg, false, "phys")
 
 
 ## Стик своего игрока: экранный стик HUD или клавиатура.
@@ -855,15 +883,18 @@ func nearest_hero(p: Vector2, r := INF):
 
 
 ## Урон по твари или гнезду. Метка и «Крупная дичь» усиливают любой урон команды.
-func damage_target(target, amount: float, _tick := false) -> void:
+## kind: "phys" — удар (автоатака, раскол, союзники), режет броня твари; "magic" — умения, поджог, шипы, режет сопротивление.
+func damage_target(target, amount: float, _tick := false, kind := "magic") -> void:
 	amount *= abil.hunter_mult(target)
 	if target is Unit:
 		if target.ally or target.hp <= 0.0:
 			return
 		if target.mark_t > 0.0:
 			amount *= 1.0 + target.mark_amt
-		var dealt: float = amount * (1.0 - target.reduction)
+		var dealt: float = amount * (1.0 - (target.reduction if kind == "phys" else target.mres))
 		target.hp -= dealt
+		if kind == "magic" and d.get("spell_vamp", 0.0) > 0.0 and hero_dead <= 0.0:
+			hero_hp = min(hero_hp + dealt * d.spell_vamp, d.max_hp)  # вампиризм умений (Янтарная лампада)
 		target.hit_t = 0.12
 		target.aggro = true
 		target.last_hit = H.slot
@@ -1416,7 +1447,7 @@ func update_ally(u: Unit, delta: float) -> void:
 		var prev = H
 		use_hero(oh)
 		# двойник бьёт долей текущего урона хозяина
-		damage_target(best, d.damage * u.dmg_pct if u.dmg_pct > 0.0 else u.damage)
+		damage_target(best, d.damage * u.dmg_pct if u.dmg_pct > 0.0 else u.damage, false, "phys")
 		use_hero(prev)
 
 
