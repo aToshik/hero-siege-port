@@ -1,6 +1,6 @@
 extends RefCounted
 ## Умения Смотрителей: данные из res://config/heroes.json, логика по типу умения.
-## Активные: line, chain, nova, cone, zone, wall, hook, execute, stealth, summon, buff, bolt, barrage.
+## Активные: line, chain, nova, cone, zone, wall, hook, execute, stealth, summon, roar, heavy_shot, barrage.
 ## Пассивные: crit, bash, frost, aura, hunter, chain_burn, thorns, acid.
 ## Эффекты для отрисовки идут в game.fx (shot/ring), постоянные зоны лежат в game.zones.
 
@@ -298,8 +298,8 @@ func cast(i: int, quiet := false) -> bool:
 		"execute": ok = do_execute(a)
 		"stealth": ok = do_stealth(a)
 		"summon": ok = do_summon(a)
-		"buff": ok = do_buff(a)
-		"bolt": ok = do_bolt(a)
+		"roar": ok = do_roar(a)
+		"heavy_shot": ok = do_heavy_shot(a)
 		"barrage": ok = do_barrage(a)
 	if ok:
 		cd_left[a.id] = cooldown(a)
@@ -633,7 +633,7 @@ func do_summon(a: Dictionary) -> bool:
 
 
 ## Боевой рёв: темп и скорость Смотрителям и своим зверям в радиусе.
-func do_buff(a: Dictionary) -> bool:
+func do_roar(a: Dictionary) -> bool:
 	var r: float = float(a.get("radius", 220.0))
 	var dur: float = float(val(a, "dur", 10.0))
 	var haste: float = float(val(a, "haste", 0.0))
@@ -652,7 +652,7 @@ func do_buff(a: Dictionary) -> bool:
 
 
 ## Тяжёлое ядро: снаряд в самую крупную тварь, урон и оглушение.
-func do_bolt(a: Dictionary) -> bool:
+func do_heavy_shot(a: Dictionary) -> bool:
 	var R: float = a.get("range", 220.0)
 	var t = biggest(R)
 	if t == null:
