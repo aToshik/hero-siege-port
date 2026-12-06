@@ -6,7 +6,7 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 4
+const VERSION := 5
 const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone", "shadow"]
 const STATES := ["play", "win", "lose"]
 
@@ -15,12 +15,38 @@ var interval := 1.0 / 15.0     # как часто хост шлёт снимк�
 var _zid := 0          # хост: номер для каждой зоны, чтобы гость обновлял те же словари
 
 # --- гость ---
+# Чужих героев и тварей гость рисует чуть в прошлом (буфер ~0,1 с + разброс доставки) и плавно
+# ведёт между двумя снимками по времени хоста. Тогда неровная доставка через релей
+# (снимки приходят пачками, с паузами) не превращается в «стоп-рывок» на каждом снимке.
+# Свой герой идёт от стика сразу; позицию хоста сравниваем с тем, где он был у нас пинг назад.
 var zones_by_id := {}  # _zid -> словарь в g.zones (world3d узнаёт зону по самому словарю)
-var units := {}        # id -> {u, from, to}
-var heroes_i := {}     # slot -> {from, to}
-var since := 0.0       # сколько прошло с последнего снимка
+var units := {}        # id -> {u, s: [[время хоста, pos], …]}
+var heroes_i := {}     # slot -> [[время хоста, pos], …]
 var _efx_n := 0        # хост: эффекты героев шлём каждым 4-м снимком (~4 раза в с), гость досчитывает время сам
 var got_first := false
+var interp_delay := 0.1   # net.json → interp_delay: минимальный запас буфера, с
+const KEEP := 10          # сколько снимков помнить на тварь/героя
+const EXTRAP := 0.06      # если снимок опоздал, ведём дальше по скорости не дольше этого, с
+
+var newest_t := -1.0   # время хоста в самом свежем снимке
+var play_t := -1.0     # время хоста, которое рисуем сейчас
+var _offs := []        # [[местное время прихода, приход − время хоста], …] за 3 с
+var _delay := 0.1      # текущий запас буфера (растёт быстро, сжимается медленно)
+var _last_s := -1.0
+
+# свой герой
+var pred_mv := Vector2.ZERO    # стик, который ушёл хосту (квантованный, как его увидит хост)
+var sent_at := {}              # номер ввода -> местное время отправки
+var rtt := 0.15                # пинг до хоста и обратно, с (минимум недавних замеров)
+var _rtt_s := []               # [[местное время, замер], …]
+var _last_ack := -1
+var _hist := []                # [[местное время, pos]] свой герой за 1,5 с
+var _srv_pos := Vector2.ZERO
+var _srv_new := false
+var _srv_look := 0.0           # наше местное время, в котором мы были там, где хост видел героя
+var _corr := Vector2.ZERO      # остаток поправки к позиции хоста, вливается за ~0,25 с
+var stat_corr := 0             # отладка: сколько раз поправляли свою позицию
+var stat_snap := 0             # отладка: сколько раз ставили свою позицию жёстко
 
 
 # ======================= Хост =======================
@@ -85,6 +111,8 @@ func encode(g) -> PackedByteArray:
 		b.put_u8(1 if h.online else 0)
 		b.put_u8((1 if h.stealth_t > 0.0 else 0) | (2 if h.buff_t > 0.0 else 0))
 		b.put_u8(int(round(h.dark)))
+		b.put_u8(h.in_seq & 255)   # последний ввод гостя, который хост уже применил
+		b.put_u8(int(clamp((Time.get_ticks_msec() - h.in_ms) / 4.0, 0.0, 255.0)))   # и сколько он уже действует, ×4 мс
 	# твари
 	b.put_u16(g.enemies.size())
 	for u in g.enemies:
@@ -155,7 +183,14 @@ func apply(g, data: PackedByteArray) -> void:
 	b.data_array = data
 	if b.get_u8() != VERSION:
 		return
-	g.time = b.get_float()
+	var ht := b.get_float()
+	var now := _now()
+	if newest_t >= 0.0 and ht < newest_t - 2.0:
+		reset()   # новый забег у хоста
+	g.time = ht
+	if ht > newest_t:
+		newest_t = ht
+	_offs.append([now, now - ht])
 	g.state = STATES[clamp(b.get_u8(), 0, 2)]
 	g.tier = b.get_u8()
 	g.wave_n = b.get_u8()
@@ -214,6 +249,8 @@ func apply(g, data: PackedByteArray) -> void:
 		var online := b.get_u8() == 1
 		var hf := b.get_u8()
 		var dark := float(b.get_u8())
+		var ack := b.get_u8()
+		var age := b.get_u8() * 0.004
 		if h == null:
 			continue
 		var stats_changed: bool = h.level != level or h.stats.hash() != st.hash()
@@ -255,12 +292,23 @@ func apply(g, data: PackedByteArray) -> void:
 			g.use_hero(prev2)
 		if dir.length() > 0.1:
 			h.dir = dir.normalized()
-		var hi: Dictionary = heroes_i.get(slot, {})
-		if hi.is_empty() or pos.distance_to(h.pos) > 200.0:
+		var hs: Array = heroes_i.get(slot, [])
+		if hs.is_empty():
 			h.pos = pos
-			heroes_i[slot] = {"from": pos, "to": pos}
-		else:
-			heroes_i[slot] = {"from": h.pos, "to": pos}
+		_push(hs, ht, pos)
+		heroes_i[slot] = hs
+		if slot == g.local_slot:
+			_srv_pos = pos
+			_srv_new = true
+			# позиция хоста = наш ввод №ack, отправленный тогда-то, плюс age его действия у хоста:
+			# ровно там был наш герой в момент «отправка + age» — пинг туда и обратно не важен
+			_srv_look = float(sent_at[ack]) + age if sent_at.has(ack) else now - rtt
+			if ack != _last_ack:
+				_last_ack = ack
+				if sent_at.has(ack):
+					var smp: float = now - float(sent_at[ack])
+					if smp >= 0.0 and smp < 2.0:
+						_rtt_s.append([now, smp - age])
 	# твари
 	var seen := {}
 	var nu := b.get_u16()
@@ -284,7 +332,7 @@ func apply(g, data: PackedByteArray) -> void:
 			u.pos = pos
 			u.max_hp = 255.0
 			g.enemies.append(u)
-			e = {"u": u, "from": pos, "to": pos}
+			e = {"u": u, "s": []}
 			units[id] = e
 		var u = e.u
 		u.tier = tier
@@ -300,8 +348,7 @@ func apply(g, data: PackedByteArray) -> void:
 		u.burn_t = 1.0 if f & 32 else 0.0
 		u.ally = (f & 64) != 0
 		u.taunt_t = 1.0 if f & 128 else 0.0
-		e.from = u.pos
-		e.to = pos
+		_push(e.s, ht, pos)
 	for id in units.keys():
 		if not seen.has(id):
 			g.enemies.erase(units[id].u)
@@ -338,42 +385,166 @@ func apply(g, data: PackedByteArray) -> void:
 					var eh = g.hero_by_slot.get(int(slot))
 					if eh:
 						eh.fx_net = extra[4][slot]
-	since = 0.0
 	got_first = true
 
 
-## Каждый кадр у гостя: плавно ведём тварей и героев к последним координатам.
-## Свой герой двигается сразу от стика (без задержки сети) и мягко подтягивается к хосту.
-func tick(g, delta: float) -> void:
-	g.read_local_input()
+func _now() -> float:
+	return Time.get_ticks_usec() / 1e6
+
+
+## Снимок в историю твари/героя; телепорт (возврат, рождение) — история с нуля.
+func _push(arr: Array, t: float, pos: Vector2) -> void:
+	if not arr.is_empty() and (pos.distance_to(arr[-1][1]) > 200.0 or t < arr[-1][0]):
+		arr.clear()
+	if not arr.is_empty() and t == arr[-1][0]:
+		arr[-1][1] = pos
+		return
+	arr.append([t, pos])
+	if arr.size() > KEEP:
+		arr.pop_front()
+
+
+## Позиция по истории на время t: между снимками — по прямой, после последнего — чуть дальше по скорости.
+static func sample(arr: Array, t: float) -> Vector2:
+	var n := arr.size()
+	if n == 1 or t <= arr[0][0]:
+		return arr[0][1]
+	for i in range(n - 1, -1, -1):
+		var a: Array = arr[i]
+		if a[0] <= t:
+			if i == n - 1:
+				var p: Vector2 = a[1]
+				var pr: Array = arr[i - 1]
+				var dt: float = a[0] - pr[0]
+				if dt <= 0.0:
+					return p
+				return p + (p - pr[1]) / dt * min(t - a[0], EXTRAP)
+			var bb: Array = arr[i + 1]
+			return (a[1] as Vector2).lerp(bb[1], (t - a[0]) / max(bb[0] - a[0], 0.0001))
+	return arr[0][1]
+
+
+func reset() -> void:
+	for e in units.values():
+		e.s.clear()
+	heroes_i.clear()
+	newest_t = -1.0
+	play_t = -1.0
+	_offs.clear()
+	_hist.clear()
+	_corr = Vector2.ZERO
+
+
+## Каждый кадр у гостя: твари и чужие герои — из буфера снимков, свой герой — от стика с поправкой.
+func tick(g, _delta: float) -> void:
+	var now := _now()
+	var dt: float = clamp(now - _last_s, 0.0, 0.25) if _last_s >= 0.0 else 0.0
+	_last_s = now
 	for h in g.heroes:
 		for e in h.fx_net:
 			if e[1] > 0.0:
-				e[1] = max(e[1] - delta, 0.05)
-	since += delta
-	var k: float = clamp(since / interval, 0.0, 1.0)
+				e[1] = max(e[1] - dt, 0.05)
+	if newest_t < 0.0:
+		return
+	# часы буфера: время хоста = местное − наименьшая задержка за 3 с; запас = базовый + разброс доставки
+	while _offs.size() > 1 and now - _offs[0][0] > 3.0:
+		_offs.pop_front()
+	var omin := INF
+	var omax := -INF
+	for o in _offs:
+		omin = min(omin, o[1])
+		omax = max(omax, o[1])
+	var want: float = clamp(interp_delay + (omax - omin), interp_delay, 0.4)
+	if want > _delay:
+		_delay = min(want, _delay + dt * 0.5)
+	else:
+		_delay = max(want, _delay - dt * 0.05)
+	var target: float = now - omin - _delay
+	if play_t < 0.0 or abs(target - play_t) > 0.3:
+		play_t = target
+	else:
+		play_t += dt
+		play_t += (target - play_t) * clamp(dt * 2.0, 0.0, 1.0)
+	play_t = min(play_t, newest_t + EXTRAP)
 	for e in units.values():
-		e.u.pos = e.from.lerp(e.to, k)
+		if not e.s.is_empty():
+			e.u.pos = sample(e.s, play_t)
+	# пинг: самый быстрый замер за 4 с (остальные ждали снимка хоста)
+	while _rtt_s.size() > 1 and now - _rtt_s[0][0] > 4.0:
+		_rtt_s.pop_front()
+	if not _rtt_s.is_empty():
+		var r := INF
+		for x in _rtt_s:
+			r = min(r, x[1])
+		rtt = r
 	for slot in heroes_i.keys():
 		var h = g.hero_by_slot.get(slot)
-		if h == null:
+		var hs: Array = heroes_i[slot]
+		if h == null or hs.is_empty():
 			continue
-		var hi: Dictionary = heroes_i[slot]
 		if slot == g.local_slot and h.dead <= 0.0 and g.state == "play":
-			var prev = g.H
-			g.use_hero(h)
-			if h.mv.length() > 0.05:
-				h.dir = h.mv.normalized()
-				h.pos = g.clamp_walk(h.pos + h.mv * float(h.C.speed) * delta, 16.0)
-			# поправка к позиции хоста: мягко, большие расхождения сразу
-			var err: Vector2 = hi.to - h.pos
-			if err.length() > 160.0:
-				h.pos = hi.to
-			elif h.mv.length() <= 0.05 or err.length() > 40.0:
-				h.pos += err * clamp(delta * 6.0, 0.0, 1.0)
-			g.use_hero(prev)
+			_local(g, h, now, dt)
 		else:
-			h.pos = hi.from.lerp(hi.to, k)
+			h.pos = sample(hs, play_t)
+			if slot == g.local_slot:
+				_hist.clear()
+				_corr = Vector2.ZERO
+
+
+## Свой герой: шаг от стика (как его посчитает хост), затем сверка с хостом.
+## Хост присылает позицию, в которой герой был, когда до хоста дошёл наш ввод, — то есть
+## примерно пинг назад по нашим часам. Сравниваем с тем, где был герой у нас тогда, и разницу
+## вливаем мягко. Раньше сравнивали с текущей позицией: на пинге 0,2 с бегущий герой отставал
+## на ~50 единиц, и его на каждом снимке дёргало назад.
+func _local(g, h, now: float, dt: float) -> void:
+	var prev = g.H
+	g.use_hero(h)
+	if pred_mv.length() > 0.05:
+		h.dir = pred_mv.normalized()
+		h.pos = g.clamp_walk(h.pos + pred_mv * float(h.C.speed) * g.hero_speed_k() * dt, 16.0)
+	g.use_hero(prev)
+	if _srv_new:
+		_srv_new = false
+		if _hist.is_empty():
+			h.pos = _srv_pos
+			_corr = Vector2.ZERO
+		else:
+			var then := _hist_at(min(_srv_look, now))
+			var err: Vector2 = _srv_pos - then
+			if err.length() > 160.0:
+				h.pos = _srv_pos
+				_hist.clear()
+				_corr = Vector2.ZERO
+				stat_snap += 1
+			elif err.length() > 6.0:
+				_corr = err
+				stat_corr += 1
+			else:
+				_corr = Vector2.ZERO
+	if _corr != Vector2.ZERO:
+		var c: Vector2 = _corr * clamp(dt * 4.0, 0.0, 1.0)
+		if _corr.length() < 0.5:
+			c = _corr
+		_corr -= c
+		h.pos += c
+		for x in _hist:
+			x[1] += c
+	_hist.append([now, h.pos])
+	while _hist.size() > 2 and now - _hist[0][0] > 1.5:
+		_hist.pop_front()
+
+
+func _hist_at(t: float) -> Vector2:
+	if t <= _hist[0][0]:
+		return _hist[0][1]
+	for i in range(_hist.size() - 1, -1, -1):
+		if _hist[i][0] <= t:
+			if i == _hist.size() - 1:
+				return _hist[i][1]
+			var a: Array = _hist[i]
+			var bb: Array = _hist[i + 1]
+			return (a[1] as Vector2).lerp(bb[1], (t - a[0]) / max(bb[0] - a[0], 0.0001))
+	return _hist[0][1]
 
 
 var _item_ids := []

@@ -1,5 +1,7 @@
 // Тот же релей локально, для проверки по Wi-Fi и в тестах:
 //   node relay/local.mjs [порт]      (по умолчанию 8787)
+// Плохая сеть для тестов: LAG_MS=120 JITTER_MS=80 node relay/local.mjs
+// (каждое сообщение задерживается на LAG + случайно до JITTER, порядок сохраняется, как в TCP)
 // В игре адрес релея: ws://<ip компьютера>:8787
 import { WebSocketServer } from "ws";
 import { Room, makeCode, normCode } from "./src/room.js";
@@ -8,10 +10,20 @@ const port = Number(process.argv[2] || process.env.PORT || 8787);
 const rooms = new Map();
 const wss = new WebSocketServer({ port });
 
+const LAG = Number(process.env.LAG_MS || 0);
+const JITTER = Number(process.env.JITTER_MS || 0);
+
 function wrap(ws) {
+  let last = 0;   // время доставки предыдущего сообщения этому сокету
+  const later = (fn) => {
+    if (!LAG && !JITTER) return fn();
+    const at = Math.max(last, Date.now() + LAG + Math.random() * JITTER);
+    last = at;
+    setTimeout(fn, at - Date.now());
+  };
   return {
-    sendText(o) { if (ws.readyState === 1) ws.send(JSON.stringify(o)); },
-    sendBin(b) { if (ws.readyState === 1) ws.send(b); },
+    sendText(o) { const s = JSON.stringify(o); later(() => { if (ws.readyState === 1) ws.send(s); }); },
+    sendBin(b) { const c = b.slice(); later(() => { if (ws.readyState === 1) ws.send(c); }); },
     close(code, reason) { ws.close(code, reason); },
   };
 }
