@@ -1217,6 +1217,8 @@ func facet(stat: String) -> void:
 		return
 	if state != "play" or not stats.has(stat):
 		return
+	if not at_shop():
+		return   # линзы, как и вещи, продаются только в лавке (у гостя проверяет хост)
 	var p := facet_preview(stat)
 	if p[0] <= 0:
 		announce("Линза стоит %d золота" % p[1])

@@ -68,12 +68,7 @@ func _process(delta):
 		for h in g.heroes:
 			g.use_hero(h)
 			var main_stat: String = g.C_hero.main_stat
-			var second := "power" if main_stat != "power" else "agility"
-			if not no_items and bot_shop(main_stat):
-				continue  # копит на следующую вещь
-			# линзы дорожают: берёт, пока хватает (каждая третья — во второй стат)
-			while g.facet_preview(main_stat)[0] > 0:
-				g.facet(main_stat if g.H.lenses % 3 != 2 else second)
+			bot_spend(main_stat)
 		g.use_hero(g.local_hero())
 		if not quiet:
 			print("%s tier=%d wave=%d lvl=%d earned=%d gold=%d stats=%s want=%s pos=%s light=%d enemies=%d kills=%d deaths=%d hp=%d/%d dmg=%.1f amp=%.2f nest=%d" % [g.fmt_time(g.time), g.tier, g.wave_n, g.level, g.H.earned, g.gold, g.stats, want_shop, g.hero_pos.round(), g.light, g.enemies.size(), g.kills, g.deaths, g.hero_hp, g.d.max_hp, g.d.damage, g.d.spell_amp, g.nest.hp])
@@ -86,6 +81,24 @@ func _process(delta):
 		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d earned=%d amber=%d items=%s lenses=%d shop_trips=%d casts=%s stats=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, g.H.earned, g.amber, g.items, g.H.lenses, shop_trips, casts, g.stats])
 		return true
 	return false
+
+
+## Траты бота: вещи по сборке, остаток — в линзы (тоже только в лавке: иначе идёт к ней).
+func bot_spend(main_stat: String) -> void:
+	if not no_items and bot_shop(main_stat):
+		return  # копит на следующую вещь (или уже идёт за ней)
+	var second := "power" if main_stat != "power" else "agility"
+	if not g.at_shop():
+		# за линзами — когда хватает хотя бы на три (дорогу в угол окупает пачка), иначе копит
+		if g.gold < g.lens_price() * 3 + int(g.C_lens.price_step) * 3:
+			return
+		if not want_shop.has(g.H.slot):
+			shop_trips += 1
+		want_shop[g.H.slot] = true
+		return
+	# линзы дорожают: берёт, пока хватает (каждая третья — во второй стат)
+	while g.facet_preview(main_stat)[0] > 0:
+		g.facet(main_stat if g.H.lenses % 3 != 2 else second)
 
 
 ## Лавка бота: покупает вещи по сборке. true — копит на следующую (линзы не берёт).
@@ -147,13 +160,13 @@ func bot(h) -> void:
 	if shopping and g.at_shop():
 		# у лавки: докупает по сборке, остаток золота уйдёт в линзы на следующем круге
 		want_shop.erase(h.slot)
-		bot_shop(String(g.C_hero.main_stat))
+		bot_spend(String(g.C_hero.main_stat))
 		shopping = want_shop.has(h.slot)
 	if shopping:
 		var sh: Dictionary = g.nearest_shop(g.hero_pos)
 		target = sh.pos + (g.hero_pos - sh.pos).normalized() * float(sh.range) * 0.6
-		if g.hero_pos.distance_to(sh.pos) > 650:
-			g.recall()   # далеко (у гнезда в Шторм) — домой порталом, оттуда пешком
+		if g.hero_pos.distance_to(sh.pos) > g.hero_home().distance_to(sh.pos) + 200:
+			g.recall()   # от дома до лавки ближе: порталом домой, оттуда пешком
 	elif best != null:
 		target = best.pos - g.BRIDGE_DIRS[b] * (20 if melee else 60)
 	elif g.storm:
