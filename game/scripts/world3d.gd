@@ -15,6 +15,7 @@ const AMBIENT := Color(0.27, 0.3, 0.55)
 const ORIGIN := Vector2(640, 300)
 const ISLAND_RINGS := 4   # остров Маяка: колец шестигранников вокруг центра (было 2)
 const GoreScript = preload("res://scripts/gore.gd")
+const SpellFxScript = preload("res://scripts/spellfx.gd")
 
 const CREATURES := {
 	"melee": {"scene": "res://assets/creatures/Skeleton_Minion.glb", "weapon": "res://assets/creatures/Skeleton_Blade.gltf", "attack": "Chop", "scale": 0.88, "move": "Walk"},
@@ -44,6 +45,7 @@ var mist_mats: Array = []
 var mobile := false
 var env: Environment
 var gore: Node3D          # кровь: брызги и лужи (gore.gd), выключается в меню
+var spellfx: Node3D       # эффекты умений, тряска экрана, вспышки (spellfx.gd)
 var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
 
 var hero_node: Node3D   # свой герой (для совместимости)
@@ -119,6 +121,11 @@ func _ready() -> void:
 	gore.cam = cam
 	gore.ground = has_ground
 	add_child(gore)
+	spellfx = Node3D.new()
+	spellfx.set_script(SpellFxScript)
+	spellfx.world = self
+	spellfx.mobile = mobile
+	add_child(spellfx)
 	update_camera(1.0)
 
 
@@ -1185,6 +1192,11 @@ func consume_fx() -> void:
 			if not hv.is_empty() and not hv.dead_shown:
 				var cs: Dictionary = hv.cfg.get("casts", {})
 				hero_act(hv, cs.get(f.get("id", ""), hv.cfg.get("cast", "Cast")), 0.9, 1.3, true)
+			spellfx.on_cast(String(f.get("id", "")), to3(f.p), to3(f.get("to", f.p)), float(f.get("r", 100.0)))
+		elif f.type == "impact":
+			spellfx.on_impact(to3(f.p), float(f.get("k", 0.4)))
+		elif f.type == "nest_die":
+			spellfx.on_nest_die(to3(f.p))
 		elif f.type == "ring":
 			if f.p.distance_to(game.LH) < 2.0 and f.r < 60:
 				lamp_flicker()
@@ -1450,6 +1462,8 @@ func update_camera(delta: float) -> void:
 	var dist := cam_dist
 	cam.position = cam_target + Vector3(0, sin(pitch) * dist, cos(pitch) * dist)
 	cam.look_at(cam_target, Vector3.UP)
+	if spellfx:
+		spellfx.apply_camera(cam, delta)
 
 
 # ======================= Зоны умений =======================
@@ -1552,6 +1566,14 @@ func make_zone(z: Dictionary) -> Dictionary:
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(disc)
 	var out := {"root": root, "mat": m, "kind": kind}
+	# живые частицы зоны: огонь лужи, пепел с неба, туман пелены (spellfx.gd)
+	if z.type == "puddle":
+		spellfx.zone_emitter(root, "fire", r, Color(1.0, 0.5, 0.18))
+	elif z.type == "ash_rain":
+		spellfx.zone_emitter(root, "ash", r, Color(1.0, 0.5, 0.18))
+		spellfx.zone_emitter(root, "fire", r * 0.8, Color(1.0, 0.45, 0.15))
+	elif z.type == "veil":
+		spellfx.zone_emitter(root, "mist", r, Color(0.6, 0.72, 0.95))
 	if z.type in ["veil", "thrall", "anvil"]:
 		# второе, медленно вращающееся кольцо: «живая» зона
 		var d2 := MeshInstance3D.new()

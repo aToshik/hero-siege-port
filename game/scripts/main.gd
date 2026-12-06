@@ -26,6 +26,8 @@ var rec_i := 0
 var flat := false
 var bench := false
 var autocast := false
+var autocast_from := 0.0  # превью эффектов: --autocast-from=T — умения не раньше T секунд (чтобы попали в запись)
+var cd_cap := 0.0         # превью эффектов: --cd-cap=S — перезарядка умений не дольше S секунд
 var preview_gold := -1    # превью: --gold=N, --items=a,b,c (лавка)
 var preview_items: Array = []
 var preview_level := 0     # превью: --level=N поднимает героя до N (очки навыков не тратятся)
@@ -83,6 +85,11 @@ func _ready() -> void:
 			fps_arg = int(a.substr(6))
 		elif a == "--autocast":
 			autocast = true
+		elif a.begins_with("--autocast-from="):
+			autocast = true
+			autocast_from = float(a.substr(16))
+		elif a.begins_with("--cd-cap="):
+			cd_cap = float(a.substr(9))
 		elif a.begins_with("--level="):
 			preview_level = int(a.substr(8))
 		elif a.begins_with("--gold="):
@@ -394,8 +401,11 @@ func _process(_delta: float) -> void:
 			game.items.append(id)
 		game.recalc_all()
 		preview_gold = -1
-	if autocast and game and game.state == "play" and not picking:
+	if autocast and game and game.state == "play" and not picking and game.time >= autocast_from:
 		game.abil.auto_learn()
+		if cd_cap > 0.0:
+			for k in game.abil.cd_left.keys():
+				game.abil.cd_left[k] = min(game.abil.cd_left[k], cd_cap)
 		for i in 3:
 			game.cast(i)
 	if not flat and Engine.time_scale > 0.0:
