@@ -528,7 +528,7 @@ func _on_fx(f: Dictionary) -> void:
 	var g = game
 	match String(f.type):
 		"cast":
-			var id := String(f.get("id", ""))
+			var id := String(f.get("snd", f.get("id", "")))  # snd: звук другого умения (новые умения без своего файла)
 			if _streams.get(id) == null:
 				return
 			var shooter = g.nearest_hero(f.p, 4.0)
