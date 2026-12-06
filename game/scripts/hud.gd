@@ -1077,8 +1077,8 @@ func star(c: Vector2, rad: float, col: Color) -> void:
 
 
 func draw_pick(S: Vector2) -> void:
-	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.6))
-	text_c(Vector2(S.x / 2, max(170.0, S.y / 2 - 190)), "Кто встанет на мост?", 34, GOLD_HI)
+	# много героев: сетка уходит под верхнюю панель, поэтому фон плотнее
+	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.6 if game.C_heroes.order.size() <= 6 else 0.9))
 	# Карточки из heroes.json: только герои с playable = true (у остальных ещё нет 3D-модели)
 	var cards := []
 	for k in game.C_heroes.order:
@@ -1086,26 +1086,37 @@ func draw_pick(S: Vector2) -> void:
 		if hd.get("playable", false):
 			cards.append([k, hd.name, hd.get("blurb", hd.get("role", ""))])
 	var n := cards.size()
+	# сетка: 3 колонки, пока влезает по высоте; карточки ужимаются, когда героев больше шести
+	var top: float = max(120.0, S.y / 2 - 250) if n > 6 else max(220.0, S.y / 2 - 170)
 	var cols: int = min(n, 3)
-	var rows: int = int(ceil(n / 3.0))
-	var cw := 395.0
-	var ch := 150.0
-	var x0 := S.x / 2 - (cols * (cw + 12) - 12) / 2
-	var y0: float = max(220.0, S.y / 2 - (rows * (ch + 16) - 16) / 2 + 20)
-	var tints := [Color(0.22, 0.32, 0.3), Color(0.35, 0.22, 0.16), Color(0.2, 0.25, 0.38), Color(0.38, 0.32, 0.16), Color(0.3, 0.22, 0.2), Color(0.38, 0.18, 0.12)]
+	var rows: int = int(ceil(n / float(cols)))
+	var avail_h: float = S.y - top - 24
+	var k: float = clamp(min(avail_h / (rows * 166.0 - 16), (S.x - 40) / (cols * 407.0 - 12)), 0.62, 1.0)
+	var cw := 395.0 * k
+	var ch := 150.0 * k
+	var gx := 12.0
+	var gy := 16.0 * k
+	text_c(Vector2(S.x / 2, top - 46 * k), "Кто встанет на мост?", int(34 * max(k, 0.8)), GOLD_HI)
+	var x0 := S.x / 2 - (cols * (cw + gx) - gx) / 2
+	var y0: float = top
+	var tints := [Color(0.22, 0.32, 0.3), Color(0.35, 0.22, 0.16), Color(0.2, 0.25, 0.38), Color(0.38, 0.32, 0.16), Color(0.3, 0.22, 0.2), Color(0.38, 0.18, 0.12),
+		Color(0.24, 0.24, 0.38), Color(0.3, 0.28, 0.18), Color(0.26, 0.28, 0.32)]
 	for i in n:
-		var r := Rect2(x0 + (i % 3) * (cw + 12), y0 + (i / 3) * (ch + 16), cw, ch)
+		var r := Rect2(x0 + (i % cols) * (cw + gx), y0 + (i / cols) * (ch + gy), cw, ch)
 		buttons.append({"id": "pick_" + cards[i][0], "rect": r})
 		panel(r, 16, GOLD, PANEL_HI, 3)
-		var c := r.position + Vector2(72, ch / 2)
-		draw_circle(c, 52, Color(0.05, 0.04, 0.07))
-		draw_circle(c, 48, tints[i % tints.size()])
-		portrait(c, cards[i][0], 1.4)
-		draw_arc(c, 52, 0, TAU, 48, GOLD, 3, true)
-		text(r.position + Vector2(140, 48), cards[i][1], 24, GOLD_HI)
+		var c := r.position + Vector2(72 * k, ch / 2)
+		draw_circle(c, 52 * k, Color(0.05, 0.04, 0.07))
+		draw_circle(c, 48 * k, tints[i % tints.size()])
+		portrait(c, cards[i][0], 1.4 * k)
+		draw_arc(c, 52 * k, 0, TAU, 48, GOLD, 3, true)
+		text(r.position + Vector2(140 * k, 48 * k), cards[i][1], int(24 * max(k, 0.8)), GOLD_HI)
 		var lines: PackedStringArray = cards[i][2].split("\n")
-		for k in lines.size():
-			text(r.position + Vector2(140, 78 + k * 22), lines[k], 14, INK)
+		for j in lines.size():
+			var fs: int = int(max(14 * k, 12))
+			while fs > 11 and font.get_string_size(lines[j], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > cw - 150 * k:
+				fs -= 1   # длинная строка: мельче, чтобы не вылезала за карточку
+			text(r.position + Vector2(140 * k, (78 + j * 22) * k), lines[j], fs, INK)
 
 
 ## Портрет: живая модель героя в круге.

@@ -186,6 +186,13 @@ class Hero:
 	var auto_attack := true   # бьёт сам ближайшую цель; false — только пока зажата кнопка атаки
 	var attack_hold := false  # кнопка атаки зажата
 	var online := true
+	var stealth_t := 0.0      # Шаг в туман: невидим, твари не видят
+	var stealth_dmg := 0.0    # бонус первого удара из тумана
+	var stealth_speed := 0.0
+	var buff_t := 0.0         # Боевой рёв: темп и скорость
+	var buff_haste := 0.0
+	var buff_speed := 0.0
+	var acid_n := 0           # Едкая смола: счётчик выстрелов
 
 
 class Unit:
@@ -220,8 +227,11 @@ class Unit:
 	var taunt_t := 0.0     # провокация: бьёт только героя
 	var raise_t := 0.0     # стоит в Мороке: при смерти может встать за нас
 	var boss := false      # вожак большой волны
-	var ally := false      # союзный морок
+	var ally := false      # союзный морок или призыв (пёс, орёл, двойник)
 	var ally_t := 0.0
+	var dmg_pct := 0.0     # двойник: доля урона хозяина
+	var haste_t := 0.0     # Боевой рёв на призыве
+	var haste_amt := 0.0
 
 
 func _ready() -> void:
@@ -639,9 +649,15 @@ func spawn_boss_on(b: int, n: int, hp: float, dmg: float, g: int) -> void:
 
 # ================= Герой =================
 
+func new_unit() -> Unit:
+	return Unit.new()
+
+
 func update_hero(delta: float) -> void:
 	attack_cd_left -= delta
 	recall_cd_left -= delta
+	H.stealth_t -= delta
+	H.buff_t -= delta
 	abil.tick(delta)
 	hero_shield_t -= delta
 	if hero_shield_t <= 0.0:
@@ -658,7 +674,8 @@ func update_hero(delta: float) -> void:
 	var mv: Vector2 = H.mv
 	if mv.length() > 0.05:
 		hero_dir = mv.normalized()
-		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * delta, 16.0)
+		var spd_k: float = 1.0 + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0)
+		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * spd_k * delta, 16.0)
 
 	# Регенерация; в свете Маяка и у Колокола лечит сильнее
 	var zm: Array = abil.hero_zone_mods()
@@ -671,12 +688,17 @@ func update_hero(delta: float) -> void:
 	if attack_cd_left <= 0.0 and (H.auto_attack or H.attack_hold):
 		var target = nearest_target(float(C_hero.attack_range))
 		if target != null:
-			attack_cd_left = d.attack_cd / (1.0 + zm[0])
+			attack_cd_left = d.attack_cd / (1.0 + max(zm[0], H.buff_haste if H.buff_t > 0.0 else 0.0))
 			var tp: Vector2 = target.pos if target is Unit else target["pos"]
 			if H.mv.length() <= 0.05 and tp != hero_pos:
 				hero_dir = (tp - hero_pos).normalized()  # стоя разворачивается к цели (видно удар, у гостей тоже)
 			fx.append({"type": "shot", "a": hero_pos, "b": tp, "t": 0.12, "max": 0.12, "col": Color(0.95, 0.95, 0.8)})
 			var dmg: float = abil.on_attack(target, d.damage)
+			if H.stealth_t > 0.0:
+				# удар из тумана: бонус и туман спадает
+				H.stealth_t = 0.0
+				dmg += H.stealth_dmg
+				add_text(tp + Vector2(0, -30), "%d!" % int(dmg), Color(0.75, 0.8, 1.0))
 			if d.get("crit_chance", 0.0) > 0.0 and randf() < d.crit_chance:
 				dmg *= d.crit_mult
 				add_text(tp + Vector2(0, -24), "%d!" % int(dmg), Color(1, 0.5, 0.3))
@@ -753,7 +775,7 @@ func nearest_hero(p: Vector2, r := INF):
 	var best = null
 	var bd := r
 	for h in heroes:
-		if h.dead <= 0.0:
+		if h.dead <= 0.0 and h.stealth_t <= 0.0:
 			var dd: float = h.pos.distance_to(p)
 			if dd < bd:
 				bd = dd
@@ -1190,6 +1212,14 @@ func update_enemies(delta: float) -> void:
 				hero_dmg_by_kind[u.kind] = hero_dmg_by_kind.get(u.kind, 0.0) + u.damage
 				use_hero(th)
 				hero_take_damage(u.damage)
+				# Колючая шерсть: аура Псаря рядом с ударенным героем
+				var thorn := 0.0
+				for hh in heroes:
+					use_hero(hh)
+					thorn = max(thorn, abil.thorns_dmg(th))
+				if thorn > 0.0:
+					use_hero(th)
+					damage_target(u, thorn)
 				use_hero(local_hero())
 			else:
 				var ld: float = u.damage * float(C_lh.get("damage_taken_mult", 1.0))
@@ -1213,6 +1243,7 @@ func separation(u: Unit) -> Vector2:
 ## Союзный морок: идёт к ближайшей твари и бьёт её, через ally_t исчезает.
 func update_ally(u: Unit, delta: float) -> void:
 	u.ally_t -= delta
+	u.haste_t -= delta
 	if u.ally_t <= 0.0:
 		enemies.erase(u)
 		fx.append({"type": "ring", "p": u.pos, "r": 24, "t": 0.3, "max": 0.3, "col": Color(0.6, 0.75, 1.0)})
@@ -1234,11 +1265,13 @@ func update_ally(u: Unit, delta: float) -> void:
 	if bd - u.size > u.range:
 		u.pos = clamp_walk(u.pos + ((best.pos - u.pos).normalized() * u.speed + separation(u) * 60.0) * delta, u.size)
 	elif u.cd_left <= 0.0:
-		u.cd_left = u.attack_cd
+		var oh = hero_by_slot.get(u.owner, H)
+		u.cd_left = u.attack_cd / (1.0 + (u.haste_amt if u.haste_t > 0.0 else 0.0))
 		fx.append({"type": "shot", "a": u.pos, "b": best.pos, "t": 0.15, "max": 0.15, "col": Color(0.6, 0.75, 1.0)})
 		var prev = H
-		use_hero(hero_by_slot.get(u.owner, H))
-		damage_target(best, u.damage)
+		use_hero(oh)
+		# двойник бьёт долей текущего урона хозяина
+		damage_target(best, d.damage * u.dmg_pct if u.dmg_pct > 0.0 else u.damage)
 		use_hero(prev)
 
 
