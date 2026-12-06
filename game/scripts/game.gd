@@ -81,6 +81,7 @@ var C_wv: Dictionary
 var C_lens: Dictionary
 var C_items: Dictionary
 var C_lh: Dictionary
+var C_dark: Dictionary
 var C_heroes: Dictionary
 
 # --- Состояние забега ---
@@ -206,6 +207,8 @@ class Hero:
 	var buff_haste := 0.0
 	var buff_speed := 0.0
 	var acid_n := 0           # Едкая смола: счётчик выстрелов
+	var dark := 0.0           # Тьма 0–100: растёт вне света Маяка (config/darkness.json)
+	var dark_hit_t := 0.0     # до следующего удара тени
 
 
 class Unit:
@@ -257,6 +260,7 @@ func _ready() -> void:
 	C_lens = Cfg.load_json("lenses")
 	C_items = Cfg.load_json("items")
 	C_lh = Cfg.load_json("lighthouse")
+	C_dark = Cfg.load_json("darkness")
 
 	light_max = float(C_lh.light)
 	light = light_max
@@ -508,6 +512,34 @@ func along(p: Vector2, b: int) -> float:
 	return (p - LH).dot(BRIDGE_DIRS[b])
 
 
+## Радиус света Маяка (px): тот же круг раздвигает Мглу в world3d, тускнеет вместе с Маяком.
+func light_radius() -> float:
+	return ISLAND_R - 5.0 + 560.0 * clamp(light / light_max, 0.0, 1.0)
+
+
+func in_light(p: Vector2) -> bool:
+	return p.distance_to(LH) < light_radius() * float(C_dark.get("lit_k", 0.9))
+
+
+## Порог Тьмы текущего (или данного) героя: словарь дебафов из darkness.json, {} — без дебафов.
+func dark_tier(h = null) -> Dictionary:
+	var v: float = (h if h else H).dark
+	var best := {}
+	for t in C_dark.get("tiers", []):
+		if v >= float(t.at):
+			best = t
+	return best
+
+
+func dark_level(h = null) -> int:
+	var v: float = (h if h else H).dark
+	var n := 0
+	for t in C_dark.get("tiers", []):
+		if v >= float(t.at):
+			n += 1
+	return n
+
+
 ## Мост, на котором (или напротив которого) точка p.
 func bridge_at(p: Vector2) -> int:
 	var best := 0
@@ -696,9 +728,24 @@ func update_hero(delta: float) -> void:
 		var spd_k: float = 1.0 + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
 		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * spd_k * delta, 16.0)
 
-	# Регенерация; в свете Маяка и у Колокола лечит сильнее
+	# Тьма: вне света копится, в свете спадает; на порогах — дебафы
+	var lit := in_light(hero_pos)
+	H.dark = clamp(H.dark + (-float(C_dark.decay_per_sec) if lit else float(C_dark.gain_per_sec)) * delta, 0.0, 100.0)
+	var dt: Dictionary = dark_tier()
+	if dt.has("strike_pct"):
+		H.dark_hit_t -= delta
+		if H.dark_hit_t <= 0.0:
+			H.dark_hit_t = float(dt.strike_every)
+			add_text(hero_pos + Vector2(0, -34), "тень", Color(0.7, 0.45, 1.0))
+			hero_take_damage(d.max_hp * float(dt.strike_pct))
+			if hero_dead > 0.0:
+				return
+	else:
+		H.dark_hit_t = 1.0  # первый удар тени — через секунду после порога
+
+	# Регенерация; в свете Маяка и у Колокола лечит сильнее, во тьме своя регенерация гаснет
 	var zm: Array = abil.hero_zone_mods()
-	var regen: float = d.regen + d.max_hp * zm[1]
+	var regen: float = (0.0 if dt.get("no_regen", false) else d.regen) + d.max_hp * zm[1]
 	if hero_pos.distance_to(LH) < ISLAND_R:
 		regen += d.max_hp * float(C_hero.light_regen_pct)
 	hero_hp = min(hero_hp + regen * delta, d.max_hp)
@@ -1102,7 +1149,7 @@ func hero_take_damage(amount: float) -> void:
 	var zm: Array = abil.hero_zone_mods()
 	if zm[2]:
 		return  # зона неуязвимости: урон не проходит
-	var dealt := amount * (1.0 - armor_reduction(d.armor + zm[3]))
+	var dealt := amount * (1.0 - armor_reduction(d.armor + zm[3])) * (1.0 + float(dark_tier().get("dmg_taken", 0.0)))
 	if hero_shield > 0.0:
 		var ab: float = min(hero_shield, dealt)
 		hero_shield -= ab
@@ -1112,6 +1159,7 @@ func hero_take_damage(amount: float) -> void:
 		hero_hp = 0.0
 		deaths += 1
 		hero_dead = float(C_hero.respawn_base) + float(C_hero.respawn_per_level) * level
+		H.dark = 0.0  # возрождается у Маяка без Тьмы
 		var who: String = "Смотритель" if n_players() == 1 else String(C_hero.get("name", "Смотритель"))
 		announce("%s пал. Возрождение у Маяка через %d с" % [who, int(ceil(hero_dead))])
 

@@ -6,7 +6,7 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 1
+const VERSION := 2
 const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone"]
 const STATES := ["play", "win", "lose"]
 
@@ -76,6 +76,7 @@ func encode(g) -> PackedByteArray:
 			b.put_u8(max(item_ids(g).find(id), 0))
 		b.put_u8(1 if h.online else 0)
 		b.put_u8((1 if h.stealth_t > 0.0 else 0) | (2 if h.buff_t > 0.0 else 0))
+		b.put_u8(int(round(h.dark)))
 	# твари
 	b.put_u16(g.enemies.size())
 	for u in g.enemies:
@@ -185,6 +186,7 @@ func apply(g, data: PackedByteArray) -> void:
 			its.append(ids[ii] if ii < ids.size() else ids[0])
 		var online := b.get_u8() == 1
 		var hf := b.get_u8()
+		var dark := float(b.get_u8())
 		if h == null:
 			continue
 		var stats_changed: bool = h.level != level or h.stats.hash() != st.hash()
@@ -205,6 +207,7 @@ func apply(g, data: PackedByteArray) -> void:
 		h.online = online
 		h.stealth_t = 1.0 if hf & 1 else 0.0
 		h.buff_t = 1.0 if hf & 2 else 0.0
+		h.dark = dark
 		for k in min(cds.size(), h.abil.list.size()):
 			h.abil.cd_left[h.abil.list[k].id] = cds[k]
 		h.abil.points = pts
