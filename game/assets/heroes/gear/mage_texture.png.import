@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bakppawt2itt3"
-path="res://.godot/imported/mage_texture.png-5ce643f16e4de9569e7ba1fa8e44bb4e.ctex"
+uid="uid://q65o7tsuf26n"
+path="res://.godot/imported/mage_texture.png-2f74c116818170aa9a076d69874ba4b0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/mage_texture.png"
-dest_files=["res://.godot/imported/mage_texture.png-5ce643f16e4de9569e7ba1fa8e44bb4e.ctex"]
+source_file="res://assets/heroes/gear/mage_texture.png"
+dest_files=["res://.godot/imported/mage_texture.png-2f74c116818170aa9a076d69874ba4b0.ctex"]
 
 [params]
 

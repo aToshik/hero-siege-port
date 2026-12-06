@@ -24,7 +24,7 @@ const CREATURES := {
 	"wave": {"scene": "res://assets/creatures/Skeleton_Warrior.glb", "weapon": "res://assets/creatures/Skeleton_Axe.gltf", "shield": "res://assets/creatures/Skeleton_Shield_Small_A.gltf", "attack": "Chop", "scale": 1.15, "move": "Run"},
 	"herald": {"scene": "res://assets/creatures/Skeleton_Mage.glb", "weapon": "res://assets/creatures/Skeleton_Staff.gltf", "attack": "Cast", "scale": 1.45, "move": "Walk"},
 	# призывы Смотрителей: двойник Мглореза — его модель в цвете Мглы; псы и орёл собраны кодом (make_beast)
-	"clone": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["Knife", "Knife_Offhand"], "attack": "DualChop", "scale": 1.15, "move": "Run", "tint": Color(0.6, 0.68, 1.0), "texture": "res://assets/heroes/rogue_mist_texture.png"},
+	"clone": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "attach": [[HeroModels.GEAR + "dagger.gltf", "handslot.r"], [HeroModels.GEAR + "dagger.gltf", "handslot.l"]], "attack": "DualChop", "scale": 1.15, "move": "Run", "tint": Color(0.6, 0.68, 1.0), "texture": "res://assets/heroes/rogue_mist_texture.png"},
 	"hound": {"beast": "hound", "attack": "Chop", "scale": 1.0, "move": "Run"},
 	"eagle": {"beast": "eagle", "attack": "Chop", "scale": 1.0, "move": "Run"},
 }
@@ -973,16 +973,16 @@ func merge_static() -> void:
 
 # ======================= Герой и твари =======================
 
-func make_character(path: String, keep: Array, scl: float) -> Node3D:
+func make_character(path: String, keep: Array, scl: float, hide: Array = []) -> Node3D:
 	var n := scene(path)
 	n.scale = Vector3.ONE * scl
 	var all_keep := keep
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		var nm: String = mi.name
 		var is_gear := nm.begins_with("1H_") or nm.begins_with("2H_") or nm.contains("Shield") or nm in ["Mug", "Knife", "Knife_Offhand", "Throwable", "Spellbook", "Spellbook_open", "Barbarian_Hat"]
-		if is_gear and not (nm in all_keep):
+		if (is_gear and not (nm in all_keep)) or nm in hide:
 			mi.visible = false
-	merge_skinned(n, path)
+	merge_skinned(n, path + ",".join(hide))
 	add_child(n)
 	return n
 
@@ -1210,7 +1210,7 @@ func spawn_unit_visual(u) -> Dictionary:
 	if c.has("beast"):
 		n = make_beast(String(c.beast))
 	else:
-		n = make_character(c.scene, c.get("keep", []), c.scale)
+		n = make_character(c.scene, c.get("keep", []), c.scale, c.get("hide", []))
 		if c.has("weapon"):
 			attach(n, c.weapon, "handslot.r")
 		if c.has("shield"):
@@ -1250,7 +1250,7 @@ func spawn_unit_visual(u) -> Dictionary:
 func shadow_cfg(u) -> Dictionary:
 	var oh = game.hero_by_slot.get(u.bridge, game.heroes[0])
 	var hc: Dictionary = HeroModels.get_cfg(oh.key)
-	return {"scene": hc.scene, "keep": hc.get("keep", []), "attach": hc.get("attach", []), "attack": hc.attack,
+	return {"scene": hc.scene, "keep": hc.get("keep", []), "hide": hc.get("hide", []), "attach": hc.get("attach", []), "attack": hc.attack,
 		"scale": float(hc.scale) * 1.3, "move": "Run", "tint": Color(0.3, 0.2, 0.45)}
 
 
@@ -1595,7 +1595,10 @@ func consume_fx() -> void:
 			var hv: Dictionary = hero_vis.get(hs.slot, {}) if hs != null else {}
 			if not hv.is_empty() and not hv.dead_shown:
 				var cs: Dictionary = hv.cfg.get("casts", {})
-				hero_act(hv, cs.get(f.get("id", ""), hv.cfg.get("cast", "Cast")), 0.9, 1.3, true)
+				var ca: String = cs.get(f.get("id", ""), hv.cfg.get("cast", "Cast"))
+				# Длинные клипы (призыв, взмах руками) играем дольше, но не дольше 1,5 с
+				var cl: float = hv.anim.get_animation(ca).length if hv.anim and hv.anim.has_animation(ca) else 0.9
+				hero_act(hv, ca, clampf(cl / 1.8, 0.9, 1.5), 1.3, true)
 			spellfx.on_cast(String(f.get("id", "")), to3(f.p), to3(f.get("to", f.p)), float(f.get("r", 100.0)))
 		elif f.type == "impact":
 			spellfx.on_impact(to3(f.p), float(f.get("k", 0.4)))

@@ -21,7 +21,7 @@
     "materials" : [
         {
             "doubleSided" : true,
-            "name" : "rogue_texture",
+            "name" : "rogue",
             "pbrMetallicRoughness" : {
                 "baseColorTexture" : {
                     "index" : 0
@@ -33,7 +33,7 @@
     ],
     "meshes" : [
         {
-            "name" : "Cube.002",
+            "name" : "crossbow_2handed",
             "primitives" : [
                 {
                     "attributes" : {

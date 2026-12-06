@@ -1,24 +1,41 @@
 class_name HeroModels
 extends RefCounted
-## Модели Смотрителей (KayKit Adventurers, CC0): какую сцену брать, какое оружие оставить,
-## какой анимацией бить, цвет снаряда. tint — оттенок поверх текстуры, texture — своя перекраска текстуры (Мглорез). Используют world3d.gd и portrait.gd.
+## Модели Смотрителей (KayKit Adventurers 2.0 + Character Animations, CC0): какую сцену брать, какое оружие
+## повесить на кисти (attach: [сцена, кость]), что спрятать (hide), какой анимацией бить, цвет снаряда.
+## tint — оттенок поверх текстуры, texture — своя перекраска текстуры (Мглорез, Громоотводчица). Используют world3d.gd и portrait.gd.
 ## attacks — замахи по очереди на автоатаке; cast — анимация умения по умолчанию, casts — своя для умения (id).
-## Имена анимаций — из tools/strip_glb.py (см. assets/CREDITS.md): Chop, Slice, SliceH, Bash, Chop2H, Slice2H, Spin,
-## Shoot, ShootFast, Throw, Cast, CastLong, Raise.
+## Имена анимаций — из tools/kaykit2_build.py (см. assets/CREDITS.md):
+##   ближний бой: Chop, Slice, SliceH, Stab, JumpChop (прыжок с ударом), Bash (удар щитом), Taunt (рёв),
+##   Chop2H, Slice2H, Stab2H, Spin, Spinning (быстрый волчок), DualChop, DualSlice, DualStab, Dodge;
+##   стрельба: Shoot, Reload, Shoot2H, Volley2H, Throw;
+##   магия: Cast, Spell (короткий взмах), CastLong, Raise, Summon (призыв, двумя руками вверх); прочее: Wave.
+## Какие клипы есть у какой модели — HEROES в tools/kaykit2_build.py.
+
+const GEAR := "res://assets/heroes/gear/"
+const R := "handslot.r"
+const L := "handslot.l"
 
 const ALL := {
-	"signal": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["1H_Crossbow"], "attack": "Shoot", "attacks": ["Shoot"], "cast": "Throw", "casts": {"charge": "Raise", "beam": "Raise"}, "scale": 1.2, "bolt": Color(1.0, 0.7, 0.3)},
-	"smith": {"scene": "res://assets/heroes/Rogue.glb", "keep": [], "attack": "Chop", "attacks": ["Chop", "Slice", "Chop", "SliceH"], "cast": "SliceH", "casts": {"throw": "Bash", "avatar": "Chop2H"}, "scale": 1.25, "melee": true,
-		"attach": [["res://assets/heroes/gear/sword_1handed.gltf", "handslot.r"], ["res://assets/heroes/gear/shield_round_color.gltf", "handslot.l"]], "tint": Color(1.0, 0.86, 0.78)},
-	"weaver": {"scene": "res://assets/heroes/Mage.glb", "keep": ["2H_Staff", "Mage_Hat"], "attack": "Cast", "attacks": ["Cast"], "cast": "CastLong", "casts": {"calm": "Raise"}, "scale": 1.2, "bolt": Color(0.55, 0.75, 1.0), "tint": Color(0.75, 0.85, 1.0)},
-	"bellringer": {"scene": "res://assets/heroes/Knight.glb", "keep": ["1H_Sword", "Badge_Shield"], "attack": "Chop", "attacks": ["Chop", "Slice"], "cast": "Raise", "casts": {"soundwave": "SliceH", "alarm": "Chop2H"}, "scale": 1.25, "bolt": Color(1.0, 0.92, 0.55), "tint": Color(1.0, 0.92, 0.75)},
-	"harpooner": {"scene": "res://assets/heroes/Barbarian.glb", "keep": ["2H_Axe"], "hide": ["Barbarian_Hat"], "attack": "Chop2H", "attacks": ["Slice2H", "Chop2H"], "cast": "Throw", "casts": {"cleave": "Spin", "final": "Chop2H"}, "scale": 1.25, "melee": true},
-	"ashbearer": {"scene": "res://assets/heroes/Mage.glb", "keep": ["1H_Wand"], "hide": ["Mage_Hat"], "attack": "Cast", "attacks": ["Cast"], "cast": "CastLong", "casts": {"ash_shell": "Cast", "chain_fire": "Throw"}, "scale": 1.2, "bolt": Color(1.0, 0.45, 0.15), "tint": Color(1.0, 0.72, 0.62)},
-	"mistblade": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["Knife", "Knife_Offhand"], "attack": "DualChop", "attacks": ["DualChop", "DualSlice", "DualStab"], "cast": "Dodge", "casts": {"whirl": "Spin", "twins": "Raise"}, "scale": 1.2, "melee": true, "texture": "res://assets/heroes/rogue_mist_texture.png"},
-	"houndmaster": {"scene": "res://assets/heroes/Barbarian.glb", "keep": ["1H_Axe", "1H_Axe_Offhand"], "attack": "Chop", "attacks": ["Chop", "Chop2H"], "cast": "Raise", "casts": {"roar": "Cheer", "eagle": "Raise"}, "scale": 1.25, "melee": true, "tint": Color(0.85, 0.78, 0.62)},
-	"stormcaller": {"scene": "res://assets/heroes/Mage.glb", "keep": ["1H_Wand", "Spellbook_open"], "hide": ["Mage_Hat"], "attack": "Cast", "attacks": ["Cast"], "cast": "CastLong", "casts": {"strike": "Raise", "rod": "CastLong"}, "scale": 1.2, "bolt": Color(0.65, 0.85, 1.0), "texture": "res://assets/heroes/mage_storm_texture.png"},
-	"gunner": {"scene": "res://assets/heroes/Knight.glb", "keep": [], "hide": ["Knight_Helmet", "Knight_Cape"], "attack": "Shoot2H", "attacks": ["Shoot2H"], "cast": "Shoot2H", "casts": {"grapeshot": "Throw", "barrage": "Raise"}, "scale": 1.25, "bolt": Color(0.35, 0.32, 0.3),
-		"attach": [["res://assets/heroes/gear/crossbow_2handed.gltf", "handslot.r"]], "tint": Color(0.72, 0.76, 0.86)},
+	"signal": {"scene": "res://assets/heroes/Ranger.glb", "attach": [[GEAR + "crossbow_1handed.gltf", R]],
+		"attack": "Shoot", "attacks": ["Shoot"], "cast": "Shoot", "casts": {"charge": "Reload", "beam": "Raise"}, "scale": 1.2, "bolt": Color(1.0, 0.7, 0.3)},
+	"smith": {"scene": "res://assets/heroes/Rogue.glb", "attach": [[GEAR + "sword_1handed.gltf", R], [GEAR + "shield_round_color.gltf", L]],
+		"attack": "Chop", "attacks": ["Chop", "Slice", "Bash", "SliceH"], "cast": "JumpChop", "casts": {"throw": "Throw", "avatar": "Taunt"}, "scale": 1.25, "melee": true, "tint": Color(1.0, 0.86, 0.78)},
+	"weaver": {"scene": "res://assets/heroes/Mage.glb", "attach": [[GEAR + "staff.gltf", R]],
+		"attack": "Cast", "attacks": ["Cast"], "cast": "CastLong", "casts": {"thrall": "Summon", "calm": "Raise"}, "scale": 1.2, "bolt": Color(0.55, 0.75, 1.0), "tint": Color(0.75, 0.85, 1.0)},
+	"bellringer": {"scene": "res://assets/heroes/Knight.glb", "attach": [[GEAR + "sword_1handed.gltf", R], [GEAR + "shield_badge_color.gltf", L]],
+		"attack": "Chop", "attacks": ["Chop", "Slice", "Stab"], "cast": "Raise", "casts": {"soundwave": "Bash", "alarm": "JumpChop"}, "scale": 1.25, "bolt": Color(1.0, 0.92, 0.55), "tint": Color(1.0, 0.92, 0.75)},
+	"harpooner": {"scene": "res://assets/heroes/Barbarian.glb", "attach": [[GEAR + "axe_2handed.gltf", R]], "hide": ["Barbarian_BearHat"],
+		"attack": "Chop2H", "attacks": ["Slice2H", "Chop2H", "Stab2H"], "cast": "Throw", "casts": {"cleave": "Spin", "final": "Chop2H"}, "scale": 1.25, "melee": true},
+	"ashbearer": {"scene": "res://assets/heroes/Mage.glb", "attach": [[GEAR + "wand.gltf", R]], "hide": ["Mage_Hat"],
+		"attack": "Cast", "attacks": ["Cast", "Spell"], "cast": "CastLong", "casts": {"ash_shell": "Spell", "chain_fire": "Throw", "ash_rain": "Summon"}, "scale": 1.2, "bolt": Color(1.0, 0.45, 0.15), "tint": Color(1.0, 0.72, 0.62)},
+	"mistblade": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "attach": [[GEAR + "dagger.gltf", R], [GEAR + "dagger.gltf", L]],
+		"attack": "DualChop", "attacks": ["DualChop", "DualSlice", "DualStab"], "cast": "Dodge", "casts": {"whirl": "Spinning", "twins": "Summon"}, "scale": 1.2, "melee": true, "texture": "res://assets/heroes/rogue_mist_texture.png"},
+	"houndmaster": {"scene": "res://assets/heroes/Barbarian.glb", "attach": [[GEAR + "axe_1handed.gltf", R], [GEAR + "axe_1handed.gltf", L]],
+		"attack": "DualChop", "attacks": ["DualChop", "DualSlice"], "cast": "Wave", "casts": {"roar": "Taunt", "eagle": "Raise"}, "scale": 1.25, "melee": true, "tint": Color(0.85, 0.78, 0.62)},
+	"stormcaller": {"scene": "res://assets/heroes/Mage.glb", "attach": [[GEAR + "wand.gltf", R], [GEAR + "spellbook_open.gltf", L]], "hide": ["Mage_Hat"],
+		"attack": "Cast", "attacks": ["Cast"], "cast": "Spell", "casts": {"strike": "Raise", "rod": "CastLong"}, "scale": 1.2, "bolt": Color(0.65, 0.85, 1.0), "texture": "res://assets/heroes/mage_storm_texture.png"},
+	"gunner": {"scene": "res://assets/heroes/Knight.glb", "attach": [[GEAR + "crossbow_2handed.gltf", R]], "hide": ["Knight_Helmet", "Knight_HelmetVisor", "Knight_Cape"],
+		"attack": "Shoot2H", "attacks": ["Shoot2H"], "cast": "Shoot2H", "casts": {"grapeshot": "Volley2H", "barrage": "Raise"}, "scale": 1.25, "bolt": Color(0.35, 0.32, 0.3), "tint": Color(0.72, 0.76, 0.86)},
 }
 
 static func get_cfg(key: String) -> Dictionary:
