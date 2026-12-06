@@ -680,6 +680,10 @@ func spawn_wing_pack(b: int, at: float, n: int) -> void:
 		u.xp = int(tdata.xp)
 		u.wing = true
 		u.aggro = true
+		var pm: float = float(C_wing.get("power_mult", 1.0))  # натиск крыла сильнее обычного потока
+		u.max_hp *= pm
+		u.hp = u.max_hp
+		u.damage *= pm
 		u.pos = bridge_point(b, min(at + randf_range(-40, 40), wing_end() - u.size), randf_range(-1, 1) * (float(C_wing.half_width) - 25.0))
 		add_unit(u, b)
 
