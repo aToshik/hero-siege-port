@@ -219,6 +219,8 @@ class Hero:
 	var dark := 0.0           # Тьма 0–100: растёт вне света Маяка (config/darkness.json)
 	var dark_hit_t := 0.0     # до следующего удара тени
 	var checkpoint := Vector2.ZERO  # зажжённый огонь крыла: возрождение здесь (ZERO — у Маяка)
+	var in_ms := 0            # у хоста: когда пришёл этот ввод
+	var in_seq := 0           # у хоста: номер последнего ввода гостя (уходит в снимок, гость меряет пинг)
 	var fx_net: Array = []    # у гостя: эффекты героя из снимка хоста [[id, осталось с], …]
 
 
@@ -1333,8 +1335,7 @@ func update_hero(delta: float) -> void:
 	var mv: Vector2 = H.mv
 	if mv.length() > 0.05:
 		hero_dir = mv.normalized()
-		var spd_k: float = 1.0 + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
-		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * spd_k * delta, 16.0)
+		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * hero_speed_k() * delta, 16.0)
 
 	# Тьма: вне света копится, в свете спадает; на порогах — дебафы
 	var lit := in_light(hero_pos)
@@ -1387,6 +1388,11 @@ func update_hero(delta: float) -> void:
 			damage_target(target, dmg, false, "phys")
 
 
+## Множитель скорости текущего героя H (туман, рёв, зоны). Гость считает им шаг своего героя.
+func hero_speed_k() -> float:
+	return 1.0 + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
+
+
 ## Стик своего игрока: экранный стик HUD или клавиатура.
 func read_local_input() -> void:
 	var h = hero_by_slot.get(local_slot)
@@ -1402,10 +1408,13 @@ func read_local_input() -> void:
 
 
 ## Стик чужого игрока (хост получает по сети).
-func set_input(slot: int, mv: Vector2) -> void:
+func set_input(slot: int, mv: Vector2, seq := -1) -> void:
 	var h = hero_by_slot.get(slot)
 	if h:
 		h.mv = mv.limit_length(1.0)
+		if seq >= 0:
+			h.in_seq = seq
+			h.in_ms = Time.get_ticks_msec()
 
 
 ## Действие чужого игрока: делаем его героя текущим и жмём кнопку.

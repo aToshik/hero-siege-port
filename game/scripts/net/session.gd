@@ -6,7 +6,7 @@ extends Node
 signal changed                    # лобби или состояние связи изменились
 signal game_started(seed: int)    # пора строить забег (слоты уже в slots)
 signal snapshot(data: PackedByteArray)   # гость: пришёл снимок мира
-signal remote_input(slot: int, mv: Vector2)          # хост: стик гостя
+signal remote_input(slot: int, mv: Vector2, seq: int)  # хост: стик гостя и номер ввода
 signal remote_action(slot: int, act: String, arg)    # хост: кнопка гостя
 signal banner(text: String)       # гость: объявление хоста
 signal left(reason: String)       # сессия закончилась
@@ -18,7 +18,7 @@ const MAX_PLAYERS := 4
 const HELLO := 1     # гость → хост: [pid, прошлый pid в этой комнате или ""]
 const PICK := 2      # гость → хост: [hero_key]
 const READY := 3     # гость → хост: [bool]
-const INPUT := 4     # гость → хост: int8 x, int8 y
+const INPUT := 4     # гость → хост: int8 x, int8 y, u8 номер
 const ACT := 5       # гость → хост: [name, arg]
 const WELCOME := 20  # хост → гость: [slot]
 const LOBBY := 21    # хост → гость: [slots]
@@ -39,6 +39,7 @@ var seed_v := 0
 var status := ""              # для экрана лобби: connecting / open / error:<reason>
 var _last_mv := Vector2.ZERO
 var _mv_t := 0.0
+var _in_seq := 0
 
 
 func _init() -> void:
@@ -148,7 +149,7 @@ func _on_peer_left(id: int) -> void:
 	if in_game:
 		slots[i].online = false   # герой остаётся на мосту, слот ждёт возвращения
 		slots[i].peer = -1
-		remote_input.emit(i, Vector2.ZERO)
+		remote_input.emit(i, Vector2.ZERO, -1)
 	else:
 		slots[i] = {}
 	_broadcast_lobby()
@@ -223,7 +224,7 @@ func _host_input(from: int, data: PackedByteArray) -> void:
 	if i < 0 or data.size() < 3:
 		return
 	var mv := Vector2(data.decode_s8(1), data.decode_s8(2)) / 127.0
-	remote_input.emit(i, mv)
+	remote_input.emit(i, mv, int(data[3]) if data.size() >= 4 else -1)
 
 
 func can_start() -> bool:
@@ -304,20 +305,29 @@ func _guest_packet(t: int, body) -> void:
 			left.emit(reason)
 
 
-## Гость: стик. Шлём при изменении, но не чаще 20 раз в секунду, и раз в 0,5 с для надёжности.
-func send_input(mv: Vector2, delta: float) -> void:
+## Гость: стик. Шлём при изменении (не чаще 30 раз в секунду) и раз в 0,2 с — по эху номера
+## гость меряет пинг. Возвращает номер отправленного ввода или -1.
+func send_input(mv: Vector2, delta: float) -> int:
 	if is_host or not net or not net.connected:
-		return
+		return -1
 	_mv_t += delta
 	var q := (mv.limit_length(1.0) * 127.0).round()
 	var changed_mv := q != _last_mv
-	if (changed_mv and _mv_t >= 0.05) or _mv_t >= 0.5:
+	if (changed_mv and _mv_t >= 0.03) or _mv_t >= 0.2:
 		_mv_t = 0.0
 		_last_mv = q
-		var b := PackedByteArray([INPUT, 0, 0])
+		_in_seq = (_in_seq + 1) & 255
+		var b := PackedByteArray([INPUT, 0, 0, _in_seq])
 		b.encode_s8(1, int(q.x))
 		b.encode_s8(2, int(q.y))
 		net.send_host(b)
+		return _in_seq
+	return -1
+
+
+## Стик, который хост видит от нас сейчас (по нему гость предсказывает шаг своего героя).
+func sent_mv() -> Vector2:
+	return _last_mv / 127.0
 
 
 func send_action(act: String, arg = null) -> void:

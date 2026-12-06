@@ -147,7 +147,7 @@ func _ready() -> void:
 	add_child(session)
 	session.left.connect(_on_session_left)
 	session.game_started.connect(_on_coop_start)
-	session.remote_input.connect(func(slot, mv): if coop and game: game.set_input(slot, mv))
+	session.remote_input.connect(func(slot, mv, seq): if coop and game: game.set_input(slot, mv, seq))
 	session.remote_action.connect(func(slot, a, arg): if coop and game: game.act(slot, a, arg))
 	session.snapshot.connect(func(data): if coop and game and snap: snap.apply(game, data))
 	session.banner.connect(func(t): if hud: hud.show_banner(t))
@@ -343,6 +343,7 @@ func start(hk := "") -> void:
 		game.net_role = "host" if session.is_host else "guest"
 		snap = SnapshotScript.new()
 		snap.interval = 1.0 / float(Cfg.load_json("net").get("snapshot_hz", 15))
+		snap.interp_delay = float(Cfg.load_json("net").get("interp_delay", 0.1))
 		if session.is_host:
 			game.announced.connect(session.send_banner)
 		else:
@@ -434,10 +435,14 @@ func _process(_delta: float) -> void:
 				snap_t = fmod(snap_t, snap.interval)
 				session.send_snapshot(snap.encode(game))
 		else:
-			snap.tick(game, _delta)
+			game.read_local_input()
 			var lh = game.local_hero()
 			if lh:
-				session.send_input(lh.mv, _delta)
+				var sq: int = session.send_input(lh.mv, _delta)
+				if sq >= 0:
+					snap.sent_at[sq] = Time.get_ticks_usec() / 1e6
+			snap.pred_mv = session.sent_mv()
+			snap.tick(game, _delta)
 	if preview_level > 0 and game and game.state == "play" and not picking:
 		while game.level < preview_level and game.level < int(game.C_hero.max_level):
 			game.gain_xp(game.xp_needed() - game.xp)
