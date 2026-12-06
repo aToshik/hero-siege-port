@@ -159,7 +159,7 @@ func bot(h) -> void:
 	for u in g.enemies:
 		if not u.ally and u.bridge == b:
 			on_bridge += 1
-	var shopping: bool = want_shop.has(h.slot) and h.dead <= 0 \
+	var shopping: bool = want_shop.has(h.slot) and h.dead <= 0 and not g.wing_open[b] \
 		and (on_bridge < 3 or g.hero_pos.distance_to(g.hero_home()) < 220 or g.at_shop())
 	if shopping and g.at_shop():
 		# у лавки: докупает по сборке, остаток золота уйдёт в линзы на следующем круге
@@ -182,8 +182,16 @@ func bot(h) -> void:
 		var safe: float = float(tr.range) + float(ns.size) + 30.0
 		if target.distance_to(ns.pos) < safe:
 			target = ns.pos + (target - ns.pos).normalized() * safe
+	# Крыло за погашенным гнездом: к факелу, потом к костру и стоять, пока не разгорится
+	if g.wing_open[b] and not shopping:
+		if g.fire[b] >= 1.0:
+			target = g.fire_pos(b)
+		elif not g.torch_lit[b]:
+			target = g.torch_pos(b)
+		else:
+			target = g.fire_pos(b) - g.BRIDGE_DIRS[b] * 30.0
 	# Тьма: до Шторма отступает в свет, когда шкала подходит к ударам теней (в Шторм дожимает гнездо)
-	if h.dark >= 60.0 and not g.storm and not shopping:
+	if h.dark >= 60.0 and not g.storm and not shopping and not g.wing_open[b]:
 		retreat[h.slot] = true
 	if retreat.get(h.slot, false):
 		if h.dark <= 5.0 or g.storm:
