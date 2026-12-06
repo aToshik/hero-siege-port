@@ -1359,7 +1359,8 @@ func consume_fx() -> void:
 		f["seen"] = true
 		if f.type == "shot":
 			var shooter = game.nearest_hero(f.a, 4.0)
-			var hero_shot: bool = shooter != null
+			var hk: String = String(f.get("hk", ""))   # умение героя (отскок цепной молнии стартует не у героя)
+			var hero_shot: bool = shooter != null or hk != ""
 			var hc: Dictionary = HeroModels.get_cfg(shooter.key) if shooter != null else {}
 			var basic: bool = hero_shot and absf(float(f.max) - 0.12) < 0.005  # обычная атака героя
 			if basic and hc.get("melee", false):
@@ -1367,7 +1368,8 @@ func consume_fx() -> void:
 			elif basic:
 				bolt(f.a, f.b, hc.get("bolt", Color(1.0, 0.7, 0.3)), f.max)
 			elif hero_shot:
-				bolt(f.a, f.b, f.col, max(float(f.max), 0.2))  # снаряд умения
+				if hk == "" or not spellfx.skill_shot(hk, f.a, f.b, f.col, f.max):
+					bolt(f.a, f.b, f.col, max(float(f.max), 0.2))  # снаряд умения
 			else:
 				bolt(f.a, f.b, Color(0.75, 0.35, 1.0), f.max)
 		elif f.type == "cast":

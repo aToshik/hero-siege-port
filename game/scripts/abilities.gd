@@ -542,7 +542,7 @@ func do_line(a: Dictionary) -> bool:
 	var p0: Vector2 = g.hero_pos
 	var p1: Vector2 = p0 + dir * L
 	last_to = p1
-	g.fx.append({"type": "shot", "a": p0, "b": p1, "t": 0.3, "max": 0.3, "col": Color(1.0, 0.75, 0.35)})
+	g.fx.append({"type": "shot", "hk": g.H.key, "a": p0, "b": p1, "t": 0.3, "max": 0.3, "col": Color(1.0, 0.75, 0.35)})
 	for u in foes():
 		var q := Geometry2D.get_closest_point_to_segment(u.pos, p0, p1)
 		if q.distance_to(u.pos) <= w * 0.5 + u.size:
@@ -568,7 +568,7 @@ func do_chain(a: Dictionary) -> bool:
 	var hit := []
 	last_to = t.pos
 	for k in n:
-		g.fx.append({"type": "shot", "a": from, "b": t.pos, "t": 0.18, "max": 0.18, "col": Color(1.0, 0.85, 0.4)})
+		g.fx.append({"type": "shot", "hk": g.H.key, "a": from, "b": t.pos, "t": 0.18, "max": 0.18, "col": Color(1.0, 0.85, 0.4)})
 		hit.append(t)
 		from = t.pos
 		g.damage_target(t, dmg)
@@ -629,7 +629,7 @@ func do_cone(a: Dictionary) -> bool:
 	var dmg := power_of(a)
 	for k in 3:
 		var dd := dir.rotated((k - 1) * half * 0.7)
-		g.fx.append({"type": "shot", "a": g.hero_pos, "b": g.hero_pos + dd * R, "t": 0.25, "max": 0.25, "col": Color(1, 0.6, 0.3)})
+		g.fx.append({"type": "shot", "hk": g.H.key, "a": g.hero_pos, "b": g.hero_pos + dd * R, "t": 0.25, "max": 0.25, "col": Color(1, 0.6, 0.3)})
 	for u in foes():
 		var off: Vector2 = u.pos - g.hero_pos
 		if off.length() > R + u.size or abs(dir.angle_to(off)) > half:
@@ -708,7 +708,7 @@ func do_hook(a: Dictionary) -> bool:
 	if t == null:
 		return false
 	last_to = t.pos
-	g.fx.append({"type": "shot", "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(0.7, 0.85, 1.0)})
+	g.fx.append({"type": "shot", "hk": g.H.key, "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(0.7, 0.85, 1.0)})
 	var d: Vector2 = (g.hero_pos - t.pos)
 	t.pos = g.clamp_walk(g.hero_pos - d.normalized() * (t.size + 22.0), t.size)
 	stun(t, float(val(a, "stun", 1.0)))
@@ -735,7 +735,7 @@ func do_execute(a: Dictionary) -> bool:
 	if t == null:
 		return false
 	last_to = t.pos
-	g.fx.append({"type": "shot", "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(1, 0.3, 0.3)})
+	g.fx.append({"type": "shot", "hk": g.H.key, "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(1, 0.3, 0.3)})
 	g.fx.append({"type": "ring", "p": t.pos, "r": 50, "t": 0.5, "max": 0.5, "col": Color(1, 0.3, 0.3)})
 	g.damage_target(t, dmg + t.max_hp * pct)
 	return true
@@ -746,7 +746,7 @@ func do_bolt(a: Dictionary) -> bool:
 	var t = nearest(a.get("range", 200.0))
 	if t == null:
 		return false
-	g.fx.append({"type": "shot", "a": g.hero_pos, "b": t.pos, "t": 0.25, "max": 0.25, "col": Color(0.85, 0.9, 1.0)})
+	g.fx.append({"type": "shot", "hk": g.H.key, "a": g.hero_pos, "b": t.pos, "t": 0.25, "max": 0.25, "col": Color(0.85, 0.9, 1.0)})
 	g.fx.append({"type": "ring", "p": t.pos, "r": 34, "t": 0.35, "max": 0.35, "col": Color(0.85, 0.9, 1.0)})
 	stun(t, float(val(a, "stun", 1.0)))
 	t.aggro = true
@@ -917,13 +917,13 @@ func do_heavy_shot(a: Dictionary) -> bool:
 	if t == null:
 		if hit_nest_in(g.hero_pos, R):
 			last_to = g.nest.pos
-			g.fx.append({"type": "shot", "a": g.hero_pos, "b": g.nest.pos, "t": 0.3, "max": 0.3, "col": Color(0.35, 0.3, 0.3)})
+			g.fx.append({"type": "shot", "hk": g.H.key, "a": g.hero_pos, "b": g.nest.pos, "t": 0.3, "max": 0.3, "col": Color(0.35, 0.3, 0.3)})
 			g.damage_target(g.nest, power_of(a))
 			return true
 		return false
 	last_to = t.pos
 	g.hero_dir = (t.pos - g.hero_pos).normalized()
-	g.fx.append({"type": "shot", "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(0.35, 0.3, 0.3)})
+	g.fx.append({"type": "shot", "hk": g.H.key, "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(0.35, 0.3, 0.3)})
 	stun(t, float(val(a, "stun", 1.0)))
 	g.damage_target(t, power_of(a))
 	return true
@@ -1049,7 +1049,7 @@ func tick_storm(delta: float) -> void:
 	drain.fx -= delta
 	if drain.fx <= 0.0:
 		drain.fx = 0.2
-		g.fx.append({"type": "shot", "a": g.hero_pos, "b": u.pos, "t": 0.2, "max": 0.2, "col": Color(0.65, 0.8, 1.0)})
+		g.fx.append({"type": "shot", "hk": g.H.key, "a": g.hero_pos, "b": u.pos, "t": 0.2, "max": 0.2, "col": Color(0.65, 0.8, 1.0)})
 
 
 ## Ярость небес: молнии каждые every с в случайную тварь вокруг героя.
