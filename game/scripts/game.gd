@@ -348,6 +348,7 @@ func recalc() -> void:
 	d.regen += ar
 	if abil:
 		d.max_hp *= 1.0 + abil.hp_buff()  # Раскалённый доспех
+		d.armor += abil.seal_armor()  # Закалённый бастион
 		var au = abil.passive("aura")
 		if au != null:
 			d.armor += float(abil.val(au, "armor"))

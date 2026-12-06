@@ -1,7 +1,7 @@
 extends RefCounted
 ## Умения Смотрителей: данные из res://config/heroes.json, логика по типу умения.
-## Активные: line, chain, nova, cone, zone, wall, hook, execute, bolt, buff, stealth, summon, roar, heavy_shot, barrage.
-## Пассивные: crit, bash, frost, frost_aura, aura, hunter, chain_burn, thorns, acid.
+## Активные: line, chain, nova, cone, zone, wall, hook, execute, bolt, buff, stealth, summon, roar, heavy_shot, barrage, strike, drain.
+## Пассивные: crit, bash, frost, frost_aura, aura, hunter, chain_burn, thorns, acid, storm_aura.
 ## Печать 20-го уровня (ключ seal у умения): добавка к готовому умению, как уникальные умения 20 ур. в X Hero Siege.
 ## Эффекты для отрисовки идут в game.fx (shot/ring), постоянные зоны лежат в game.zones.
 
@@ -17,6 +17,7 @@ var points := 0             # свободные очки навыков
 var buffs := {}             # id -> {t, haste, speed, armor, dmg_mult, hp_pct, a}: баффы на самом герое
 var pending: Array = []     # отложенные срабатывания: {t, a, kind}
 var seal_cd := 0.0          # внутренняя перезарядка Печати (Благовест, Кокон)
+var drain := {}             # Громоотвод: {t, u, dps, heal, range, fx}
 var last_to := Vector2.ZERO # куда пришлось умение (для зрелищного эффекта в world3d/spellfx)
 ## Ручной прицел игрока (как в MOBA): смещение от героя до точки каста, в px мира.
 ## null — авто-прицел (быстрый тап, клавиша без мыши, бот). Задаётся только на время cast().
@@ -188,6 +189,7 @@ func tick(delta: float) -> void:
 			pending.erase(pd)
 			if g.hero_dead <= 0.0 and pd.kind == "nova":
 				do_nova(pd.a)
+	tick_storm(delta)
 	# Аура холода (Холодная роса): твари рядом медленнее ходят и бьют
 	var fa = passive("frost_aura")
 	if fa != null and g.hero_dead <= 0.0:
@@ -204,6 +206,9 @@ func tick(delta: float) -> void:
 		z.pulse -= delta
 		if z.has("shells"):
 			tick_barrage(z, delta)
+			continue
+		if z.has("strikes"):
+			tick_sky_fury(z, delta)
 			continue
 		if z.type == "wall":
 			if z.hp <= 0.0 or z.t <= 0.0:
@@ -250,7 +255,7 @@ func hero_zone_mods() -> Array:
 	var dmg := 1.0
 	var speed := 0.0
 	for z in g.zones:
-		if z.type == "wall" or z.has("shells") or g.hero_pos.distance_to(z.pos) > z.r:
+		if z.type == "wall" or z.has("shells") or z.has("strikes") or g.hero_pos.distance_to(z.pos) > z.r:
 			continue
 		haste = max(haste, z.haste)
 		heal = max(heal, z.heal_pct)
@@ -379,6 +384,8 @@ func cast(i: int, quiet := false, off = null) -> bool:
 		"roar": ok = do_roar(a)
 		"heavy_shot": ok = do_heavy_shot(a)
 		"barrage": ok = do_barrage(a)
+		"strike": ok = do_strike(a)
+		"drain": ok = do_drain(a)
 	aim_off = null
 	if ok:
 		cd_left[a.id] = cooldown(a)
@@ -471,9 +478,9 @@ func aim_kind(a: Dictionary) -> String:
 			return "dir"
 		"zone":
 			return "" if a.get("target", "enemy") == "self" else "point"
-		"barrage":
+		"barrage", "strike":
 			return "point"
-		"chain", "hook", "execute", "heavy_shot":
+		"chain", "hook", "execute", "heavy_shot", "drain":
 			return "unit"
 	return ""
 
@@ -800,6 +807,23 @@ func apply_seal(a: Dictionary) -> void:
 				seal_cd = float(s.cd)
 				stun(best, float(s.stun))
 				g.fx.append({"type": "ring", "p": best.pos, "r": best.size + 14, "t": 0.8, "max": 0.8, "col": Color(0.7, 0.85, 1.0)})
+		"true_shadow":  # Истинная тень: туман держится до удара, удар сильнее
+			g.H.stealth_t = float(s.dur)
+			g.H.stealth_dmg *= float(s.mult)
+		"beast":  # Зверь внутри
+			if seal_cd > 0.0:
+				return
+			seal_cd = float(s.cd)
+			buffs["seal"] = {"t": float(s.dur), "haste": float(s.haste), "speed": float(s.speed), "dmg_mult": float(s.mult)}
+			g.fx.append({"type": "ring", "p": g.hero_pos, "r": 60, "t": 0.6, "max": 0.6, "col": Color(1.0, 0.6, 0.3)})
+		"sky_fury":  # Ярость небес: молнии вокруг и броня
+			if seal_cd > 0.0:
+				return
+			seal_cd = float(s.cd)
+			buffs["seal"] = {"t": float(s.dur), "armor": float(s.armor)}
+			var rad: float = g.eff_stats().get("radiance", 0)
+			g.zones.append({"type": "sky_fury", "pos": g.hero_pos, "r": float(s.radius), "t": float(s.dur), "pulse": 0.0, "col": Color(0.65, 0.8, 1.0), "own": g.H.slot,
+				"strikes": true, "every": float(s.every), "next": 0.0, "dmg": (float(s.dmg) + float(s.dmg_coef) * rad) * g.d.spell_amp})
 		"guardian":  # Пепельный страж
 			var rad: float = g.eff_stats().get("radiance", 0)
 			g.spawn_guardian(g.hero_pos + g.hero_dir * 30.0, float(s.hp) + float(s.hp_coef) * rad, float(s.dmg) + float(s.dmg_coef) * rad, float(s.dur))
@@ -953,3 +977,100 @@ func thorns_dmg(th) -> float:
 	if th.pos.distance_to(g.hero_pos) > float(a.get("radius", 220.0)):
 		return 0.0
 	return power_of(a)
+
+
+# ================= Громоотводчица и печати новых ролей =================
+
+## Удар молнии: в точку прицела или в гущу тварей, урон по площади и оглушение.
+func do_strike(a: Dictionary) -> bool:
+	var R: float = a.get("range", 230.0)
+	var rad: float = a.get("radius", 76.0)
+	var p: Vector2
+	var manual = aim_point(R)
+	if manual != null:
+		p = manual
+	else:
+		var t = densest(R, rad)
+		if t != null:
+			p = t.pos
+		elif hit_nest_in(g.hero_pos, R):
+			p = g.nest.pos
+		else:
+			return false
+	last_to = p
+	var dmg := power_of(a)
+	g.fx.append({"type": "bolt_strike", "p": p, "r": rad, "t": 0.1, "max": 0.1, "col": Color.WHITE})
+	g.fx.append({"type": "ring", "p": p, "r": rad, "t": 0.4, "max": 0.4, "col": Color(0.7, 0.85, 1.0)})
+	for u in foes():
+		if u.pos.distance_to(p) <= rad + u.size:
+			stun(u, float(val(a, "stun", 1.0)))
+			g.damage_target(u, dmg)
+	if hit_nest_in(p, rad):
+		g.damage_target(g.nest, dmg)
+	return true
+
+
+## Громоотвод: dur секунд тянет здоровье из крупной цели, лечит себя долей урона.
+func do_drain(a: Dictionary) -> bool:
+	var R: float = a.get("range", 230.0)
+	var t = aim_unit(R, biggest(R) if aim_off == null else null)
+	if t == null:
+		return false
+	last_to = t.pos
+	drain = {"t": float(val(a, "dur", 10.0)), "u": t, "dps": power_of(a, "dps"), "heal": float(a.get("heal", 0.5)), "range": R * 1.5, "fx": 0.0}
+	return true
+
+
+## Поле грозы и Громоотвод: каждый кадр.
+func tick_storm(delta: float) -> void:
+	var sa = passive("storm_aura")
+	if sa != null and g.hero_dead <= 0.0:
+		var R: float = float(sa.get("radius", 140.0))
+		var dps := power_of(sa, "dps")
+		for u in foes():
+			if u.pos.distance_to(g.hero_pos) <= R + u.size:
+				g.damage_target(u, dps * delta, true)
+	if drain.is_empty():
+		return
+	drain.t -= delta
+	var u = drain.u
+	if drain.t <= 0.0 or g.hero_dead > 0.0 or u.hp <= 0.0 or not g.enemies.has(u) or u.pos.distance_to(g.hero_pos) > drain.range:
+		# цель пала — молния перескакивает на следующую крупную
+		var nxt = biggest(drain.range / 1.5) if drain.t > 0.0 and g.hero_dead <= 0.0 else null
+		if nxt == null:
+			drain = {}
+			return
+		drain.u = nxt
+		u = nxt
+	var dd: float = drain.dps * delta
+	g.damage_target(u, dd)
+	g.hero_hp = min(g.hero_hp + dd * drain.heal, g.d.max_hp)
+	drain.fx -= delta
+	if drain.fx <= 0.0:
+		drain.fx = 0.2
+		g.fx.append({"type": "shot", "a": g.hero_pos, "b": u.pos, "t": 0.2, "max": 0.2, "col": Color(0.65, 0.8, 1.0)})
+
+
+## Ярость небес: молнии каждые every с в случайную тварь вокруг героя.
+func tick_sky_fury(z: Dictionary, delta: float) -> void:
+	z.pos = g.hero_pos
+	z.next -= delta
+	if z.next <= 0.0:
+		z.next += z.every
+		var near: Array = foes().filter(func(o): return o.pos.distance_to(g.hero_pos) <= z.r + o.size)
+		if near.size() > 0:
+			var u = near[randi() % near.size()]
+			g.fx.append({"type": "bolt_strike", "p": u.pos, "r": 30.0, "t": 0.1, "max": 0.1, "col": Color.WHITE})
+			stun(u, 0.2)
+			g.damage_target(u, z.dmg)
+	if z.t <= 0.0:
+		g.zones.erase(z)
+
+
+## Закалённый бастион: броня от Печати пассивки.
+func seal_armor() -> float:
+	var v := 0.0
+	for a in list:
+		if a.slot == "passive" and rank(a) > 0 and sealed(a) and String(a.seal.get("kind", "")) == "armor":
+			v += float(a.seal.get("armor", 0.0))
+	return v

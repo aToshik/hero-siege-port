@@ -3,7 +3,7 @@
   "_comment_abilities": "slot: q/w (активные), passive, ult. Ранги игрок берёт очками навыков (см. hero.json, _comment_ranks): q/w/passive до 4, ульта до 2. Массивы по рангам. Урон = (dmg[ранг] + coef × стат scale) × сила умений (Магия).",
   "_comment_melee": "Ближники (Ковальщица, Гарпунёр): base_armor и cleave — удар задевает соседей цели на pct урона в радиусе radius, как у героев ближнего боя оригинала с раскалывающим ударом.",
   "_comment_playable": "playable=false: героя нет в меню (ещё нет 3D-модели), но бот гоняет его через --hero=ключ.",
-  "order": ["signal", "smith", "weaver", "bellringer", "harpooner", "ashbearer", "mistblade", "houndmaster", "gunner"],
+  "order": ["signal", "smith", "weaver", "bellringer", "harpooner", "ashbearer", "mistblade", "houndmaster", "gunner", "stormcaller"],
   "heroes": {
     "signal": {
       "name": "Сигнальщик",
@@ -204,13 +204,14 @@
       "abilities": [
         {"id": "whirl", "slot": "q", "name": "Вихрь лезвий", "icon": "whirl", "type": "zone",
          "desc": "5 с вращается: урон каждую секунду всем вокруг",
-         "cd": 7, "target": "self", "follow": true, "radius": 85, "dur": [5, 5, 5, 5],
-         "dps": [25, 50, 75, 100], "scale": "agility", "coef": 0.5,
+         "cd": 7, "target": "self", "follow": true, "radius": 100, "dur": [5, 5, 5, 5],
+         "dps": [25, 50, 75, 100], "scale": "agility", "coef": 0.8,
          "ref": "Стальной вихрь: 250/500/750/1000 в с, радиус 250, КД 12"},
         {"id": "mist_step", "slot": "w", "name": "Шаг в туман", "icon": "mist_step", "type": "stealth",
          "desc": "Невидим и быстрее на 50% до 6 с; первый удар из тумана сильнее",
          "cd": 6, "dur": 6, "speed": 0.5,
          "dmg": [80, 160, 320, 640], "scale": "agility", "coef": 1.0,
+         "seal": {"name": "Истинная тень", "desc": "Туман не спадает со временем, только от удара; удар из тумана в 1,5 раза сильнее", "kind": "true_shadow", "dur": 60, "mult": 1.5, "ref": "Истинный ассасин (Страж): невидимость, пока не атакует"},
          "ref": "Походка ветра: невидимость, +50% скорости, +бонус к удару, КД 10"},
         {"id": "last_cut", "slot": "passive", "name": "Последний удар", "icon": "last_cut", "type": "crit",
          "desc": "Шанс крита у атак: множитель растёт с рангом",
@@ -253,6 +254,7 @@
          "cd": 60, "unit": "eagle", "count": [1, 1], "dur": [45, 90],
          "hp": [2500, 2500], "dmg": [250, 250], "scale": "power", "coef": 0.3,
          "attack_cd": 1.6, "range": 60, "speed": 320, "size": 16,
+         "seal": {"name": "Зверь внутри", "desc": "С орлом Псарь сам звереет на 30 с: темп +60%, скорость +30%, урон ×1,3 (раз в 120 с)", "kind": "beast", "dur": 30, "haste": 0.6, "speed": 0.3, "mult": 1.3, "cd": 120, "ref": "Сущность зверя: превращение в волка на 30 с, КД 120"},
          "ref": "Сокол: 2500 здоровья, 500 урона ×0,5, КД 120"}
       ]
     },
@@ -279,12 +281,45 @@
         {"id": "tar", "slot": "passive", "name": "Едкая смола", "icon": "tar", "type": "acid",
          "desc": "Каждый 4-й выстрел обливает тварей смолой: они получают больше урона",
          "every": 4, "radius": 60, "mark": [0.1, 0.15, 0.2, 0.25], "mark_dur": 15,
+         "seal": {"name": "Закалённый бастион", "desc": "+10 брони навсегда", "kind": "armor", "armor": 10, "ref": "Закалённая броня (Десантник): +10 брони"},
          "ref": "Кислота: снижение брони в радиусе на 15 с"},
         {"id": "barrage", "slot": "ult", "name": "Огненный вал", "icon": "barrage", "type": "barrage",
          "desc": "20 ядер падают туда, где тварей больше всего, и коротко оглушают",
          "cd": 60, "range": 320, "radius": 140, "shells": 20, "time": 2.0, "hit_r": 45,
          "dmg": [10, 20], "scale": "power", "coef": 0.3, "stun": 0.3,
          "ref": "Ракетный удар: 20 ракет по 100/200, КД 120"}
+      ]
+    },
+    "stormcaller": {
+      "name": "Громоотводчица", "role": "Молнии", "playable": true,
+      "blurb": "Молнии · цепная молния и удар,\nполе грозы, громоотвод",
+      "ref": "Королева Молний: цепная молния, удар молнии, сила молний, ярость небес",
+      "main_stat": "radiance",
+      "start": {"power": 20, "agility": 22, "radiance": 38},
+      "per_level": {"power": 5, "agility": 7, "radiance": 13},
+      "base_hp": 100, "attack_range": 170, "base_attack_cd": 1.1,
+      "abilities": [
+        {"id": "chain_lightning", "slot": "q", "name": "Цепная молния", "icon": "chain", "type": "chain", "sfx": "ricochet",
+         "desc": "Молния скачет между тварями, теряя 8% урона за скачок",
+         "cd": 3.6, "range": 200, "jump": 140,
+         "dmg": [35, 70, 120, 185], "scale": "radiance", "coef": 0.3,
+         "bounces": [8, 10, 12, 14], "falloff": 0.08,
+         "ref": "Цепная молния: 350/700/1200/1850, 8–14 целей; бывший Рикошет Сигнальщика"},
+        {"id": "strike", "slot": "w", "name": "Удар молнии", "icon": "strike", "type": "strike", "sfx": "hammer",
+         "desc": "Молния бьёт в гущу тварей: урон по площади и оглушение 1 с",
+         "cd": 6.6, "range": 230, "radius": 76,
+         "dmg": [50, 100, 170, 260], "scale": "radiance", "coef": 0.6, "stun": 1.0,
+         "ref": "Удар молнии: 500/1000/1700/2600, радиус 270, оглушение 1 с, КД 11"},
+        {"id": "storm_field", "slot": "passive", "name": "Поле грозы", "icon": "storm_field", "type": "storm_aura",
+         "desc": "Аура: твари рядом каждую секунду получают урон молнией",
+         "radius": 140, "dps": [10, 20, 30, 40], "scale": "radiance", "coef": 0.05,
+         "ref": "Сила молний: 100/200/300/400 в с, радиус 500"},
+        {"id": "rod", "slot": "ult", "name": "Громоотвод", "icon": "rod", "type": "drain", "sfx": "beam",
+         "desc": "10 с тянет молнией здоровье из самой крупной твари и лечит себя",
+         "cd": 22, "range": 230, "dur": 10,
+         "dps": [30, 60], "scale": "radiance", "coef": 0.3, "heal": 0.5,
+         "ref": "Электрический шок: 300/600 в с ÷10, 10 с, КД 45 × 0,5",
+         "seal": {"name": "Ярость небес", "desc": "20 с молнии бьют тварей вокруг каждые 0,5 с, +10 брони (раз в 90 с)", "kind": "sky_fury", "dur": 20, "every": 0.5, "radius": 220, "dmg": 120, "dmg_coef": 0.15, "armor": 10, "cd": 90, "ref": "Ярость небес: 20 с, 1200 урона, +10 брони, КД 90"}}
       ]
     }
   },

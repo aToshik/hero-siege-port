@@ -41,6 +41,9 @@
 | `grapeshot.svg` | cannon-shot | Lorc |
 | `tar.svg` | dripping-goo | Lorc |
 | `barrage.svg` | missile-swarm | Lorc |
+| `strike.svg` | focused-lightning | Lorc |
+| `storm_field.svg` | lightning-frequency | Lorc |
+| `rod.svg` | lightning-arc | Lorc |
 | `recall.svg` | lighthouse | Delapouite |
 | `stat_power.svg` | muscle-up | Lorc |
 | `stat_agility.svg` | sprint | Lorc |

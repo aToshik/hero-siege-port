@@ -523,6 +523,19 @@ func on_cast(id: String, p: Vector3, to: Vector3, r: float) -> void:
 			burst("motes", p + Vector3(0, 2.5, 0), Color(1.0, 0.9, 0.7), 1.6, 1.0)
 			shake(0.35, p)
 			punch(3.0, p)
+		# --- Громоотводчица ---
+		"chain_lightning":
+			sprite("lightning", to + Vector3(0, 1.1, 0), 0.8, 2.4, Color(0.7, 0.85, 1.0), 0.3, {"spin": 4.0, "boost": 1.6})
+			burst("sparks", to + Vector3(0, 1.0, 0), Color(0.75, 0.85, 1.0), 0.6)
+		"strike":
+			sprite("rays", to + Vector3(0, 1.0, 0), 0.6, 3.0, Color(0.7, 0.85, 1.0), 0.35)
+		"rod":
+			# ульта: громоотвод — дуга к цели, вспышка
+			beam(p, to, Color(0.6, 0.8, 1.0), 0.8, 0.6)
+			sprite("lightning", p + Vector3(0, 2.4, 0), 1.0, 4.0, Color(0.75, 0.85, 1.0), 0.5, {"boost": 2.0})
+			shake(0.3, p)
+			punch(3.0, p)
+			screen_flash(Color(0.55, 0.7, 1.0), 0.12, p)
 		# --- Пушкарь бастиона ---
 		"shell":
 			beam(p, to, Color(0.9, 0.55, 0.25), 0.5, 0.3)
@@ -539,6 +552,14 @@ func on_cast(id: String, p: Vector3, to: Vector3, r: float) -> void:
 			sprite("rune", to + Vector3(0, 0.1, 0), R * 0.6, R * 2.2, Color(1.0, 0.5, 0.2), 2.2, {"flat": true, "spin": 0.5, "hold": 0.6})
 			burst("smoke", p + Vector3(0, 1.4, 0), Color(0.5, 0.48, 0.45), 1.2, 0.5)
 			punch(3.0, p)
+
+
+## Молния с неба (Удар молнии, Ярость небес): столб, вспышка, искры.
+func on_bolt_strike(p: Vector3, R: float) -> void:
+	sprite("lightning", p + Vector3(0, 2.2, 0), 2.0, 4.5, Color(0.75, 0.85, 1.0), 0.3, {"boost": 2.0})
+	sprite("halo", p + Vector3(0, 0.1, 0), 0.5, max(R * 2.4, 1.5), Color(0.65, 0.8, 1.0), 0.35, {"flat": true, "boost": 0.8})
+	burst("sparks", p + Vector3(0, 0.6, 0), Color(0.75, 0.85, 1.0), 0.6, 0.4)
+	shake(0.1 + R * 0.05, p)
 
 
 ## Огненный вал: одно ядро упало.
