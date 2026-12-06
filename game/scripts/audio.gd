@@ -55,9 +55,8 @@ const GROUPS := {
 # голос героя: пол набора и поправка высоты (ниже — крупнее)
 const VOICES := {"signal": ["m", 1.0], "smith": ["f", 1.0], "weaver": ["m", 1.1], "bellringer": ["m", 0.92], "harpooner": ["m", 0.78], "ashbearer": ["m", 1.04],
 	"mistblade": ["m", 1.12], "houndmaster": ["m", 0.82], "gunner": ["m", 0.9], "stormcaller": ["f", 1.08]}
-# умения новых героев пока звучат готовыми звуками похожих умений
-const SPELL_ALIAS := {"whirl": "cleave", "mist_step": "veil", "twins": "thrall", "pack": "thrall", "roar": "alarm",
-	"eagle": "harpoon", "shell": "harpoon", "grapeshot": "ash_shell", "barrage": "ash_rain"}
+# умение без своего файла звучит готовым звуком похожего умения (сейчас у всех 10 героев свои)
+const SPELL_ALIAS := {}
 # как громко и насколько прижать музыку на ультах (slot == "ult")
 const ULT_DUCK := 0.35
 
@@ -149,8 +148,10 @@ func _ready() -> void:
 
 
 static func _spell_ids() -> Array:
-	return ["flare", "ricochet", "beam", "hammer", "wall", "anvil", "veil", "thrall", "calm", "soundwave", "bell",
-		"alarm", "harpoon", "cleave", "final", "puddle", "ash_shell", "ash_rain"]
+	return ["flare", "charge", "ricochet", "beam", "hammer", "throw", "wall", "anvil", "avatar", "veil", "thrall", "calm",
+		"soundwave", "bell", "alarm", "harpoon", "cleave", "final", "puddle", "ash_shell", "ash_rain",
+		"whirl", "mist_step", "twins", "pack", "roar", "eagle", "shell", "grapeshot", "barrage",
+		"chain_lightning", "strike", "rod"]
 
 
 func _load(n: String):
