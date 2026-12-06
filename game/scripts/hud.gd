@@ -483,9 +483,11 @@ func press(id: String) -> void:
 				else:
 					game.sell_item(slot_sel)
 					slot_sel = -1
-		"buy_power": game.facet("power")
-		"buy_agility": game.facet("agility")
-		"buy_radiance": game.facet("radiance")
+		"buy_power", "buy_agility", "buy_radiance":
+			if not game.at_shop():
+				show_banner(game.SHOP_FAR)
+			else:
+				game.facet(id.substr(4))
 		"menu":
 			menu_open = not menu_open
 			confirm_id = ""
@@ -1278,20 +1280,24 @@ func shop_row(r: Rect2, st: String, is_main: bool) -> void:
 	fit_text(Vector2(x0, r.position.y + 54), lines[0], 14, Color(INK, 0.75), tw)
 	fit_text(Vector2(x0, r.position.y + 77), lines[1], 14, Color(0.62, 1.0, 0.62) if pv[0] > 0 else Color(INK, 0.45), tw)
 	# кнопка покупки
-	var ok: bool = pv[0] > 0
+	var near: bool = game.at_shop()
+	var ok: bool = pv[0] > 0 and near
 	var br := Rect2(r.end.x - 142, r.position.y + 12, 130, r.size.y - 24)
 	buttons.append({"id": "buy_" + st, "rect": br})
 	panel(br, 12, GOLD_HI if ok else Color(GOLD, 0.3), Color(0.55, 0.38, 0.12, 0.97) if ok else Color(0, 0, 0, 0.3), 2)
 	var cost: int = int(pv[1])
 	if ok:
 		text_c(Vector2(br.get_center().x, br.position.y + 31), "+%d" % pv[0], 24, INK)
+	elif pv[0] > 0:
+		text_c(Vector2(br.get_center().x, br.position.y + 24), "+%d" % pv[0], 20, Color(INK, 0.5))
+		text_c(Vector2(br.get_center().x, br.position.y + 44), "к лавке", 13, Color(1.0, 0.6, 0.5, 0.9))
 	else:
 		text_c(Vector2(br.get_center().x, br.position.y + 28), "мало золота", 14, Color(INK, 0.5))
 	var ct := str(cost)
 	var cw := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	var cx := br.get_center().x - (cw + 22) / 2
 	coin_small(Vector2(cx + 8, br.end.y - 16))
-	text(Vector2(cx + 22, br.end.y - 10), ct, 16, GOLD_HI if ok else Color(1.0, 0.6, 0.5, 0.8))
+	text(Vector2(cx + 22, br.end.y - 10), ct, 16, GOLD_HI if pv[0] > 0 else Color(1.0, 0.6, 0.5, 0.8))
 
 
 func coin_small(c: Vector2) -> void:
