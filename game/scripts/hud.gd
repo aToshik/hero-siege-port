@@ -780,19 +780,21 @@ func _draw_p() -> void:
 	var me = game.local_hero()
 	if me and me.dark >= 1.0:
 		var dx: float = L + nsl * 44 + (74 if game.amber > 0 else 10)
-		var dr := Rect2(dx, T + 112, 200, 34)
-		panel(dr, 10, MIST)
 		var lvl: int = game.dark_level(me)
-		draw_circle(dr.position + Vector2(17, 17), 10, Color(0.75, 0.6, 1.0))
-		draw_circle(dr.position + Vector2(22, 13), 9, Color(0.05, 0.03, 0.09))
-		gem_bar(Rect2(dr.position.x + 34, T + 117, 156, 12), me.dark / 100.0, Color(0.55, 0.3, 0.95))
 		var dt: Dictionary = game.dark_tier(me)
 		var tip := "Тьма · вернись в свет"
 		if dt.has("strike_pct"):
 			tip = "тени бьют, умения −%d%%" % int(round((1.0 - float(dt.get("spell_mult", 1.0))) * 100))
 		elif lvl > 0:
 			tip = "урон по тебе +%d%%" % int(round(float(dt.get("dmg_taken", 0.0)) * 100))
-		text(Vector2(dr.position.x + 34, T + 142), tip, 13, Color(0.85, 0.78, 1.0) if lvl < 3 else Color(1.0, 0.6, 0.85))
+		# плашка по ширине подписи: текст не вылезает за рамку
+		var tw: float = font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		var dr := Rect2(dx, T + 110, max(170.0, 34.0 + tw + 14.0), 40)
+		panel(dr, 10, MIST)
+		draw_circle(dr.position + Vector2(17, 20), 10, Color(0.75, 0.6, 1.0))
+		draw_circle(dr.position + Vector2(22, 16), 9, Color(0.05, 0.03, 0.09))
+		gem_bar(Rect2(dr.position.x + 34, T + 116, dr.size.x - 46, 12), me.dark / 100.0, Color(0.55, 0.3, 0.95))
+		text(Vector2(dr.position.x + 34, T + 143), tip, 13, Color(0.85, 0.78, 1.0) if lvl < 3 else Color(1.0, 0.6, 0.85))
 
 	# --- Центр: Свет Маяка ---
 	var ratio: float = clamp(game.light / game.light_max, 0, 1)
