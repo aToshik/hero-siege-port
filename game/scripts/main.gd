@@ -63,6 +63,8 @@ var bot_players := []
 var cam_dist := 19.0     # tools/sim.gd: несколько героев без сети
 var snap                  # net/snapshot.gd
 var snap_t := 0.0
+var keyart_path := ""     # отрисовать ключевой арт (scripts/keyart.gd) и выйти: -- --keyart=out.png
+var keyart_heroes: Array = []
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -130,6 +132,11 @@ func _ready() -> void:
 			relay_arg = a.substr(8)
 		elif a.begins_with("--room="):
 			room_arg = a.substr(7)
+		elif a.begins_with("--keyart="):
+			keyart_path = a.substr(9)
+			picked_once = true
+		elif a.begins_with("--keyart-heroes="):
+			keyart_heroes = Array(a.substr(16).split(","))
 	if OS.has_feature("web"):
 		perf = bool(JavaScriptBridge.eval("location.search.indexOf('perf') >= 0", true))
 		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
@@ -161,7 +168,19 @@ func _ready() -> void:
 	audio.main = self
 	audio_layer.add_child(audio)
 	start()
-	show_lobby((picking and shot_path == "") or "--menu" in OS.get_cmdline_user_args())
+	if keyart_path != "":
+		var ka := Node.new()
+		ka.set_script(load("res://scripts/keyart.gd"))
+		ka.main = self
+		ka.out = keyart_path
+		if not keyart_heroes.is_empty():
+			ka.keys = keyart_heroes
+		add_child(ka)
+		lobby.visible = false
+		return
+	show_lobby((picking and shot_path == "") or "--menu" in OS.get_cmdline_user_args() or force_pick)
+	if force_pick:
+		lobby.open_pick("solo")
 	if room_arg != "":
 		session.join(relay_url(), room_arg)
 		lobby.screen = "lobby"
@@ -216,9 +235,10 @@ func relay_url() -> String:
 	return String(Cfg.load_json("net").get("relay", "ws://127.0.0.1:8787"))
 
 
-## Меню → «Играть одному»: старый экран выбора героя.
+## Меню → «Играть одному»: экран выбора героя (lobby.gd, тот же, что в комнате).
 func solo_pick() -> void:
-	show_lobby(false)
+	show_lobby(true)
+	lobby.open_pick("solo")
 
 
 ## «Выйти на главную» из меню или с экрана конца забега: покинуть комнату (кооп), новый фон, главное меню.
