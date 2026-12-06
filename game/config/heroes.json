@@ -246,7 +246,7 @@
          "hp": [500, 750, 1000, 1250], "dmg": [15, 20, 25, 30], "scale": "power", "coef": 0.4,
          "attack_cd": 0.9, "range": 24, "speed": 250, "size": 11,
          "ref": "Волки: 2 волка, 60 с; урон призывов ×0,5"},
-        {"id": "roar", "slot": "w", "name": "Боевой рёв", "icon": "roar", "type": "buff",
+        {"id": "roar", "slot": "w", "name": "Боевой рёв", "icon": "roar", "type": "roar",
          "desc": "Смотрители и звери рядом бьют чаще и бегут быстрее 10 с",
          "cd": 4, "radius": 220, "dur": 10,
          "haste": [0.4, 0.6, 0.8, 1.0], "speed": [0.1, 0.15, 0.2, 0.25],
@@ -273,7 +273,7 @@
       "base_hp": 140, "base_damage": 13, "attack_range": 170, "base_attack_cd": 1.03,
       "base_armor": 2, "cleave": {"pct": 0.35, "radius": 55},
       "abilities": [
-        {"id": "shell", "slot": "q", "name": "Тяжёлое ядро", "icon": "shell", "type": "bolt",
+        {"id": "shell", "slot": "q", "name": "Тяжёлое ядро", "icon": "shell", "type": "heavy_shot",
          "desc": "Ядро в самую крупную тварь: огромный урон и оглушение",
          "cd": 7.2, "range": 220,
          "dmg": [150, 300, 600, 1200], "scale": "power", "coef": 0.5, "stun": 2.5,
