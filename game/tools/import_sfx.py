@@ -9,8 +9,8 @@ assets/audio/s_<имя>.ogg. Имена не меняются, поэтому au
 окну 100 мс), чтобы баланс в audio.gd (SOUNDS, дБ) остался прежним. Пик ограничен -1 дБ.
 
     python3 tools/import_sfx.py <этап>... [--lib ПАПКА] [--out ПАПКА]
-    этапы: hits (удары и смерти тварей), spells (умения героев); all — все.
-    --lib: готовая папка library (по умолчанию клонируется в /tmp/sfx-library).
+    этапы: hits (удары и смерти тварей), spells (умения героев), ui (интерфейс, лут, джинглы); all — все.
+    --lib: готовая папка library (по умолчанию клонируется в /tmp/sfx-library); --lib2: папка Kenney Jingle sounds.
 
 Лицензии паков — в SOURCES ниже и в assets/CREDITS.md. Паки с NC/SA не брать: репозиторий публичный.
 """
@@ -25,6 +25,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "assets", "audio")
 MIRROR = "https://github.com/ChristopherOko96/2D-PixelDungeon.git"
 MIRROR_DIR = "assets/audio/library"
+# второе зеркало: полные паки Kenney (Music Jingles целиком); в STAGES пути с префиксом "@kenney/"
+MIRROR2 = "https://github.com/ismetcabbar9-oss/kenney-audio-assets.git"
+MIRROR2_DIR = "Audio (295 files)/Jingle sounds (85 sounds)"
 
 # папка зеркала -> (пак, автор, лицензия)
 SOURCES = {
@@ -50,6 +53,8 @@ SOURCES = {
     "fire_crackling": ("Fire Crackling", "AntumDeluge", "CC0 1.0"),
     "ice_shattering": ("Ice breaking/shattering", "IgnasD", "CC0 1.0"),
     "ghost_monster_moaning": ("Ghost Monster Voice Moaning & Growling", "qubodup", "CC0 1.0"),
+    "kenney_interface_sounds": ("Interface Sounds", "Kenney", "CC0 1.0"),
+    "@kenney": ("Music Jingles", "Kenney", "CC0 1.0"),
 }
 
 J = "jc_sounds_fantasy_vol1/single_"
@@ -132,6 +137,20 @@ STAGES = {
         "rod": {"layers": [(J + "electric_spell_buildup.ogg", -2, 0), ("jc_sounds_fantasy_vol1/loop_electric_spell_hold_loop.ogg", -4, 0.6),
                            ("leohpaz_8_heals_buffs/39_absorb_04.ogg", -5, 0.4)], "len": 2.4, "fade": 0.5, "ref": "calm"},
     },
+    # Этап 3: интерфейс, лут, лавка, джинглы. Победа/поражение, смерть героя и события забега — синтез (под музыку).
+    "ui": {
+        "coin": {"layers": [("rubberduck_80_rpg/item_coins_01.ogg", 0, 0)], "len": 0.35},
+        "amber": {"layers": [("rubberduck_80_rpg/item_gem_04.ogg", 0, 0), ("rubberduck_80_rpg/item_gem_01.ogg", -5, 0.08)], "len": 0.6},
+        "buy": {"layers": [("kenney_rpg/handlecoins2.ogg", 0, 0), ("kenney_interface_sounds/confirmation_001.ogg", -6, 0.12)], "len": 0.6},
+        "sell": {"layers": [("rubberduck_80_rpg/item_coins_04.ogg", 0, 0)], "len": 0.6},
+        "craft": {"layers": [("kenney_impact/impact_metal_medium_001.ogg", 0, 0), ("kenney_impact/impact_metal_light_002.ogg", -3, 0.16),
+                             ("rubberduck_80_rpg/item_gem_04.ogg", -3, 0.3)], "len": 0.95},
+        "ui": {"layers": [("kenney_interface_sounds/switch_001.ogg", 0, 0)], "len": 0.2},
+        "nocast": {"layers": [("kenney_interface_sounds/error_004.ogg", 0, 0)], "len": 0.15},
+        "levelup": {"layers": [("@kenney/jingles_HIT/jingles_HIT15.ogg", 0, 0), ("leohpaz_8_heals_buffs/48_speed_up_02.ogg", -7, 0.05)], "len": 1.4, "fade": 0.25},
+        "recall": {"layers": [("portal_sounds_4/1.ogg", 0, 0)], "len": 0.9, "fade": 0.25},
+        "respawn": {"layers": [("leohpaz_8_heals_buffs/30_revive_03.ogg", 0, 0)], "len": 1.6, "fade": 0.3},
+    },
 }
 
 
@@ -155,10 +174,11 @@ def trim_head(y: np.ndarray, thr=0.01) -> np.ndarray:
     return y[max(0, idx[0] - int(0.003 * SR)):] if len(idx) else y
 
 
-def build(spec: dict, lib: str) -> np.ndarray:
+def build(spec: dict, lib: str, lib2: str) -> np.ndarray:
     parts = []
     for f, db, delay in spec["layers"]:
-        y = trim_head(decode(os.path.join(lib, f)))
+        src = os.path.join(lib2, f[len("@kenney/"):]) if f.startswith("@kenney/") else os.path.join(lib, f)
+        y = trim_head(decode(src))
         y = y / (np.max(np.abs(y)) + 1e-9) * 10 ** (db / 20)
         parts.append(np.concatenate([np.zeros(int(delay * SR)), y]))
     n = max(len(p) for p in parts)
@@ -180,25 +200,28 @@ def write(y: np.ndarray, path: str) -> None:
                     "-c:a", "libvorbis", "-q:a", "3", path], input=y.astype(np.float64).tobytes(), check=True)
 
 
-def fetch_lib() -> str:
-    dst = "/tmp/sfx-library"
-    lib = os.path.join(dst, MIRROR_DIR)
+def fetch_lib(url=MIRROR, sub=MIRROR_DIR, dst="/tmp/sfx-library") -> str:
+    lib = os.path.join(dst, sub)
     if os.path.isdir(lib):
         return lib
-    subprocess.run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout", MIRROR, dst], check=True)
-    subprocess.run(["git", "-C", dst, "sparse-checkout", "set", "--no-cone", MIRROR_DIR], check=True)
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout", url, dst], check=True)
+    subprocess.run(["git", "-C", dst, "sparse-checkout", "set", "--no-cone", sub], check=True)
     subprocess.run(["git", "-C", dst, "checkout", "-q"], check=True)
     return lib
 
 
 def main(argv):
     lib = None
+    lib2 = None
     out = OUT
     stages = []
     i = 0
     while i < len(argv):
         if argv[i] == "--lib":
             lib = argv[i + 1]
+            i += 2
+        elif argv[i] == "--lib2":
+            lib2 = argv[i + 1]
             i += 2
         elif argv[i] == "--out":
             out = argv[i + 1]
@@ -209,10 +232,11 @@ def main(argv):
     if not stages or "all" in stages:
         stages = list(STAGES)
     lib = lib or fetch_lib()
+    lib2 = lib2 or fetch_lib(MIRROR2, MIRROR2_DIR, "/tmp/sfx-kenney")
     for st in stages:
         for name, spec in STAGES[st].items():
             path = os.path.join(out, "s_%s.ogg" % name)
-            y = build(spec, lib)
+            y = build(spec, lib, lib2)
             ref = os.path.join(OUT, "s_%s.ogg" % name)
             # громкость как у старого синтеза; эталон хранится рядом, чтобы повторный запуск не сдвигал баланс
             target = REF_LOUD.get(spec.get("ref", name)) or (loud(decode(ref)) if os.path.exists(ref) else 0.25)
@@ -231,6 +255,8 @@ REF_LOUD = {
     "spit": 0.224, "enemy_hit": 0.254, "hurt": 0.287,
     "flare": 0.296, "ricochet": 0.284, "hammer": 0.392, "anvil": 0.32, "veil": 0.268, "thrall": 0.33, "calm": 0.284,
     "harpoon": 0.252, "cleave": 0.27, "final": 0.248, "puddle": 0.268, "ash_shell": 0.342, "ash_rain": 0.282, "alarm": 0.272,
+    "coin": 0.229, "amber": 0.196, "buy": 0.235, "sell": 0.217, "craft": 0.185, "ui": 0.097, "nocast": 0.065,
+    "levelup": 0.224, "recall": 0.229, "respawn": 0.234,
 }
 
 if __name__ == "__main__":
