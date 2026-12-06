@@ -71,6 +71,8 @@ var wing_open: Array = [false, false, false, false]
 var torch_lit: Array = [false, false, false, false]
 var fire: Array = [0.0, 0.0, 0.0, 0.0]
 var wing_pack_t: Array = [0.0, 0.0, 0.0, 0.0]
+var shadow_state: Array = [0, 0, 0, 0]   # Тень крыла: 0 не встала, 1 бьётся, 2 побеждена
+var brazier_t: Array = [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]   # жаровни у костра: сколько ещё горят
 var nests: Array = []     # гнездо на конце каждого открытого моста
 var net_role := "solo"    # solo / host / guest
 var auto_learn := false   # бот: очки навыков тратятся сами
@@ -261,6 +263,11 @@ class Unit:
 	var haste_t := 0.0     # Боевой рёв на призыве
 	var haste_amt := 0.0
 	var wing := false      # тварь натиска в крыле: без героя рядом стоит во тьме, к Маяку не идёт
+	var nova_t := 0.0      # Тень: до тёмной волны
+	var wind_t := 0.0      # Тень: замах волны (>0 — волна вот-вот)
+	var dash_t := 0.0      # Тень: до шага сквозь тень
+	var rage := false      # Тень: ярость после ult_at HP
+	var nova_dmg := 0.0    # Тень: урон тёмной волны
 
 
 func _ready() -> void:
@@ -543,6 +550,9 @@ func in_light(p: Vector2) -> bool:
 			return true
 		if fire[b] >= 1.0 and p.distance_to(fire_pos(b)) < float(C_wing.fire_r):
 			return true
+		for k in 2:
+			if float(brazier_t[b][k]) > 0.0 and p.distance_to(brazier_pos(b, k)) < float(C_wing.shadow.brazier_r):
+				return true
 	return false
 
 
@@ -608,41 +618,38 @@ func update_wings(delta: float) -> void:
 					fx.append({"type": "ring", "p": torch_pos(b), "r": 60, "t": 0.5, "max": 0.5, "col": Color(1, 0.75, 0.35)})
 					add_text(torch_pos(b) + Vector2(0, -40), "Факел горит", Color(1, 0.8, 0.4))
 					break
-		# костёр: разжигают, стоя рядом; отошли — угли остывают
-		if fire[b] < 1.0:
-			var near := 0
+		# жаровни у костра: коснулся — горят brazier_time с, в их свете Тень без щита
+		var C_sh: Dictionary = C_wing.shadow
+		# brazier_t > 0 — горит; < 0 — остывает (нельзя зажечь), 0 — готова
+		for k in 2:
+			var bt: float = float(brazier_t[b][k])
+			if bt > 0.0:
+				bt = max(bt - delta, 0.0)
+				if bt <= 0.0:
+					bt = -float(C_sh.brazier_cool)
+			elif bt < 0.0:
+				bt = min(bt + delta, 0.0)
+			brazier_t[b][k] = bt
+			if bt == 0.0:
+				for h in inside:
+					if h.pos.distance_to(brazier_pos(b, k)) < float(C_sh.brazier_touch) + 16.0:
+						brazier_t[b][k] = float(C_sh.brazier_time)
+						fx.append({"type": "ring", "p": brazier_pos(b, k), "r": 50, "t": 0.4, "max": 0.4, "col": Color(1, 0.7, 0.3)})
+						add_text(brazier_pos(b, k) + Vector2(0, -40), "Жаровня", Color(1, 0.8, 0.4))
+						break
+		# холодный костёр: подошёл — из него встаёт Тень героя
+		if shadow_state[b] == 0:
 			for h in inside:
-				if h.pos.distance_to(fire_pos(b)) < float(C_wing.fire_touch):
-					near += 1
-			var was: float = fire[b]
-			if near > 0:
-				fire[b] = min(fire[b] + delta / float(C_wing.fire_time) * (1.0 + 0.25 * (near - 1)), 1.0)
-				if int(was * 5) != int(fire[b] * 5) and fire[b] < 1.0:
-					add_text(fire_pos(b) + Vector2(0, -50), "%d%%" % int(fire[b] * 100), Color(1, 0.75, 0.35))
-			else:
-				fire[b] = max(fire[b] - delta * float(C_wing.fire_decay), 0.0)
-			if fire[b] >= 1.0:
-				for hh in heroes:
-					if hh.slot == b or n_players() == 1:
-						hh.checkpoint = fire_pos(b) - BRIDGE_DIRS[b] * 60.0
-				fx.append({"type": "ring", "p": fire_pos(b), "r": 120, "t": 0.8, "max": 0.8, "col": Color(1, 0.7, 0.3)})
-				# твари натиска сгорают в свете костра
-				for u in enemies.duplicate():
-					if u.wing and u.bridge == b:
-						enemies.erase(u)
-						fx.append({"type": "ring", "p": u.pos, "r": 24, "t": 0.3, "max": 0.3, "col": Color(1, 0.6, 0.3)})
-				if fires_lit() >= n_players():
-					announce("Костёр зажжён!" if n_players() == 1 else "Все костры зажжены!")
-					finish("win", "Костёр в конце тёмного пути горит. Поход начался" if n_players() == 1 else "Костры всех крыльев горят. Поход начался")
-					return
-				announce("Костёр зажжён! Горит %d из %d" % [fires_lit(), n_players()])
+				if h.pos.distance_to(fire_pos(b)) < float(C_sh.spawn_r):
+					spawn_shadow(b)
+					break
 		# натиск: пока кто-то в крыле, из тьмы впереди лезут твари
-		if inside.is_empty() or fire[b] >= 1.0:
-			continue
+		if inside.is_empty() or fire[b] >= 1.0 or shadow_state[b] == 1:
+			continue  # пока Тень бьётся, натиск молчит: бой один на один
 		wing_pack_t[b] -= delta
 		if wing_pack_t[b] > 0.0:
 			continue
-		var at_fire: bool = fire[b] > 0.0
+		var at_fire: bool = false
 		wing_pack_t[b] = float(C_wing.pack_every_fire if at_fire else C_wing.pack_every)
 		var n_in := 0
 		for u in enemies:
@@ -654,6 +661,153 @@ func update_wings(delta: float) -> void:
 		for h in inside:
 			far = max(far, along(h.pos, b))
 		spawn_wing_pack(b, min(far + float(C_wing.pack_ahead), wing_end() - 30.0), int(C_wing.pack_size) + (1 if at_fire else 0))
+
+
+func brazier_pos(b: int, k: int) -> Vector2:
+	var side := Vector2(-BRIDGE_DIRS[b].y, BRIDGE_DIRS[b].x) * (1.0 if k == 0 else -1.0)
+	return fire_pos(b) - BRIDGE_DIRS[b] * 130.0 + side * (float(C_wing.half_width) - 25.0)
+
+
+## Тень на свету жаровни (или костра/факела) — без щита.
+func shadow_exposed(u: Unit) -> bool:
+	return in_light(u.pos)   # жаровни, костёр, факел и Маяк
+
+
+func spawn_shadow(b: int) -> void:
+	var C_sh: Dictionary = C_wing.shadow
+	var oh = hero_by_slot.get(b, heroes[0])
+	var prev = H
+	use_hero(oh)
+	var u := Unit.new()
+	u.kind = "shadow"
+	u.boss = true
+	u.tier = tier
+	var dps: float = d.damage / max(d.attack_cd, 0.1)
+	u.max_hp = d.max_hp * float(C_sh.hp_hero_mult) + dps * float(C_sh.hp_dps_sec)
+	u.hp = u.max_hp
+	u.reduction = 0.2
+	u.mres = 0.2
+	u.damage = d.max_hp * float(C_sh.dps_hp_frac) * d.attack_cd   # урон в секунду — доля HP героя: бой длится, а не кончается за пару ударов
+	u.nova_dmg = d.max_hp * float(C_sh.nova_hp_frac)
+	u.range = float(C_hero.attack_range)
+	u.attack_cd = d.attack_cd
+	u.speed = float(C_sh.speed)
+	u.size = float(C_sh.size)
+	u.gold = 0
+	u.xp = 0
+	u.aggro = true
+	u.nova_t = 4.0
+	u.dash_t = float(C_sh.dash_every)
+	u.pos = fire_pos(b)
+	use_hero(prev)
+	add_unit(u, b)
+	shadow_state[b] = 1
+	fx.append({"type": "ring", "p": u.pos, "r": 90, "t": 0.8, "max": 0.8, "col": Color(0.6, 0.2, 1)})
+	announce("Из костра встаёт твоя Тень! Зажигай жаровни: в их свете у неё нет щита" if n_players() == 1 else "Из костра встаёт Тень! Жаровни снимают с неё щит")
+
+
+func update_shadow(u: Unit, delta: float) -> void:
+	var C_sh: Dictionary = C_wing.shadow
+	var b: int = u.bridge
+	var th = null
+	var oh = hero_by_slot.get(b)
+	if oh and oh.dead <= 0.0 and oh.pos.distance_to(u.pos) < float(C_sh.leash):
+		th = oh
+	if th == null:
+		th = nearest_hero(u.pos, float(C_sh.leash))
+	var haste: float = 1.0 + (float(C_sh.ult_haste) if u.rage else 0.0)
+	# ярость на половине HP: зовёт тварей и бьёт чаще
+	if not u.rage and u.hp <= u.max_hp * float(C_sh.ult_at):
+		u.rage = true
+		u.nova_t = min(u.nova_t, 1.0)
+		spawn_wing_pack(b, along(u.pos, b) + 120.0, int(C_sh.ult_minions))
+		fx.append({"type": "ring", "p": u.pos, "r": 140, "t": 0.6, "max": 0.6, "col": Color(0.7, 0.2, 1)})
+		announce("Тень в ярости!")
+	# тёмная волна: замах (виден кругом), потом удар по всем героям в круге
+	if u.wind_t > 0.0:
+		u.wind_t -= delta
+		if u.wind_t <= 0.0:
+			fx.append({"type": "ring", "p": u.pos, "r": float(C_sh.nova_r), "t": 0.35, "max": 0.35, "col": Color(0.55, 0.15, 0.9)})
+			for h in heroes:
+				if h.dead <= 0.0 and h.pos.distance_to(u.pos) < float(C_sh.nova_r) + 14.0:
+					var prev = H
+					use_hero(h)
+					hero_take_damage(u.nova_dmg)
+					use_hero(prev)
+		return  # в замахе стоит
+	u.nova_t -= delta * haste
+	u.dash_t -= delta
+	if th != null:
+		var dist: float = u.pos.distance_to(th.pos)
+		if u.nova_t <= 0.0 and dist < float(C_sh.nova_r) + 60.0:
+			u.nova_t = float(C_sh.nova_every)
+			u.wind_t = float(C_sh.nova_wind)
+			fx.append({"type": "ring", "p": u.pos, "r": float(C_sh.nova_r), "t": u.wind_t, "max": u.wind_t, "col": Color(0.9, 0.3, 1.0)})
+			return
+		if u.dash_t <= 0.0 and dist > float(C_sh.dash_min):
+			# шаг сквозь тень: возникает рядом с героем
+			u.dash_t = float(C_sh.dash_every)
+			fx.append({"type": "ring", "p": u.pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(0.5, 0.2, 0.8)})
+			u.pos = clamp_walk(th.pos + (u.pos - th.pos).normalized() * (u.range * 0.6 + 20.0), u.size)
+			fx.append({"type": "ring", "p": u.pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(0.5, 0.2, 0.8)})
+		var reach: float = min(u.range, 110.0) + 16.0 + u.size   # Тень подходит вплотную: так её можно завести в свет жаровни
+		if dist > reach * 0.9:
+			u.pos = clamp_walk(u.pos + (th.pos - u.pos).normalized() * u.speed * delta, u.size)
+		elif u.cd_left <= 0.0:
+			u.cd_left = u.attack_cd / haste
+			if u.range > 100.0:
+				fx.append({"type": "shot", "a": u.pos, "b": th.pos, "t": 0.15, "max": 0.15, "col": Color(0.6, 0.2, 0.9)})
+			var prev = H
+			use_hero(th)
+			hero_take_damage(u.damage)
+			use_hero(prev)
+		return
+	# героя рядом нет: Тень идёт гасить Маяк
+	var dl: float = u.pos.distance_to(LH) - LH_R - u.size
+	if dl > u.range:
+		u.pos = clamp_walk(u.pos + (LH - u.pos).normalized() * u.speed * delta, u.size)
+	elif u.cd_left <= 0.0:
+		u.cd_left = u.attack_cd
+		var ld: float = u.damage * float(C_sh.lh_dmg_mult)
+		light -= ld
+		light_dmg_by_kind["shadow"] = light_dmg_by_kind.get("shadow", 0.0) + ld
+		fx.append({"type": "ring", "p": LH, "r": LH_R + 6, "t": 0.15, "max": 0.15, "col": Color(0.6, 0.2, 1)})
+
+
+## Тень повержена: осколок Линзы хозяину крыла, костёр загорается.
+func shadow_down(u: Unit) -> void:
+	var b: int = u.bridge
+	shadow_state[b] = 2
+	var oh = hero_by_slot.get(b, H)
+	var prev = H
+	use_hero(oh)
+	var rs := int(C_wing.shadow.reward_stats)
+	for k in H.stats.keys():
+		H.stats[k] = int(H.stats[k]) + rs
+	recalc()
+	add_text(oh.pos + Vector2(0, -50), "Осколок Линзы: +%d ко всем статам" % rs, Color(0.75, 0.85, 1.0))
+	use_hero(prev)
+	light_fire(b)
+
+
+func light_fire(b: int) -> void:
+	if fire[b] >= 1.0:
+		return
+	fire[b] = 1.0
+	for hh in heroes:
+		if hh.slot == b or n_players() == 1:
+			hh.checkpoint = fire_pos(b) - BRIDGE_DIRS[b] * 60.0
+	fx.append({"type": "ring", "p": fire_pos(b), "r": 120, "t": 0.8, "max": 0.8, "col": Color(1, 0.7, 0.3)})
+	# твари натиска сгорают в свете костра
+	for e in enemies.duplicate():
+		if e.wing and e.bridge == b:
+			enemies.erase(e)
+			fx.append({"type": "ring", "p": e.pos, "r": 24, "t": 0.3, "max": 0.3, "col": Color(1, 0.6, 0.3)})
+	if fires_lit() >= n_players():
+		announce("Тень повержена, костёр горит!" if n_players() == 1 else "Все Тени повержены, костры горят!")
+		finish("win", "Тень повержена, костёр в конце тёмного пути горит" if n_players() == 1 else "Все Тени повержены, костры крыльев горят")
+		return
+	announce("Тень повержена! Костров горит: %d из %d" % [fires_lit(), n_players()])
 
 
 func spawn_wing_pack(b: int, at: float, n: int) -> void:
@@ -1317,6 +1471,8 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 			return
 		if target.mark_t > 0.0:
 			amount *= 1.0 + target.mark_amt
+		if target.kind == "shadow" and not shadow_exposed(target):
+			amount *= float(C_wing.shadow.dark_shield)  # во тьме Тень под щитом
 		var dealt: float = amount * (1.0 - (target.reduction if kind == "phys" else target.mres))
 		target.hp -= dealt
 		if kind == "magic" and d.get("spell_vamp", 0.0) > 0.0 and hero_dead <= 0.0:
@@ -1343,6 +1499,8 @@ func kill(u: Unit) -> void:
 	if not enemies.has(u):
 		return
 	enemies.erase(u)
+	if u.kind == "shadow":
+		shadow_down(u)
 	# золото и опыт — тому, кто ударил последним (горение, мороки и т.п. тоже его)
 	var prev = H
 	var killer = hero_by_slot.get(u.last_hit, H)
@@ -1765,6 +1923,9 @@ func update_enemies(delta: float) -> void:
 			update_ally(u, delta)
 			continue
 		if u.stun_t > 0.0:
+			continue
+		if u.kind == "shadow":
+			update_shadow(u, delta)
 			continue
 		var spd: float = u.speed * (1.0 - u.slow_amt if u.slow_t > 0.0 else 1.0)
 		if u.slow_t <= 0.0:

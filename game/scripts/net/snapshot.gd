@@ -6,8 +6,8 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 3
-const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone"]
+const VERSION := 4
+const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone", "shadow"]
 const STATES := ["play", "win", "lose"]
 
 var interval := 1.0 / 15.0     # как часто хост шлёт снимки (net.json → snapshot_hz)
@@ -46,6 +46,9 @@ func encode(g) -> PackedByteArray:
 	for wb in 4:
 		b.put_u8((1 if g.wing_open[wb] else 0) | (2 if g.torch_lit[wb] else 0))
 		b.put_u8(int(clamp(g.fire[wb], 0.0, 1.0) * 255.0))
+		b.put_u8(g.shadow_state[wb])
+		b.put_u8(int(ceil(max(g.brazier_t[wb][0], 0.0))))
+		b.put_u8(int(ceil(max(g.brazier_t[wb][1], 0.0))))
 	# герои
 	b.put_u8(g.heroes.size())
 	for h in g.heroes:
@@ -174,6 +177,9 @@ func apply(g, data: PackedByteArray) -> void:
 		g.torch_lit[wb] = wf & 2 != 0
 		var fv := b.get_u8()
 		g.fire[wb] = 1.0 if fv == 255 else fv / 255.0
+		g.shadow_state[wb] = b.get_u8()
+		g.brazier_t[wb][0] = float(b.get_u8())
+		g.brazier_t[wb][1] = float(b.get_u8())
 	var nh := b.get_u8()
 	for i in nh:
 		var slot := b.get_u8()
