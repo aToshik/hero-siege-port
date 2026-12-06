@@ -19,6 +19,7 @@ var attack_toggled := false
 var bound_game = null
 const HOLD_AUTO := 0.6     # столько секунд держать, чтобы переключить авто-атаку
 
+var shop_hint_done := false   # подсказка «Лавка рядом» уже была в этом забеге
 var shop_open := false   # окно «Улучшить» (открывается от бара с золотом)
 var shop_rect := Rect2()
 var shop_tab := "stats"  # stats / items
@@ -108,6 +109,12 @@ func _process(delta: float) -> void:
 		# новый забег: режим атаки из прошлого выбора игрока
 		bound_game = game
 		game.set_auto_attack(auto_attack)
+		shop_hint_done = false
+	# первый раз за забег у лавки — подсказка, как открыть витрину
+	if game != null and game.state == "play" and not shop_hint_done and game.at_shop() and game.hero_dead <= 0.0:
+		shop_hint_done = true
+		if not shop_open:
+			show_banner("Лавка рядом: тап по золоту → «Предметы»")
 	if not preview_aim.is_empty() and game != null and game.state == "play":
 		for b in buttons:
 			if b.id == "ab%d" % preview_aim[0] and b.has("c"):
@@ -451,11 +458,16 @@ func press(id: String) -> void:
 			apply_time()
 		"item_buy":
 			if item_sel != "":
+				if game.item_block(item_sel) == game.SHOP_FAR:
+					show_banner(game.SHOP_FAR)
 				game.buy_item(item_sel)
 		"item_sell":
 			if slot_sel >= 0:
-				game.sell_item(slot_sel)
-				slot_sel = -1
+				if game.sell_block(slot_sel) != "":
+					show_banner(game.sell_block(slot_sel))
+				else:
+					game.sell_item(slot_sel)
+					slot_sel = -1
 		"buy_power": game.facet("power")
 		"buy_agility": game.facet("agility")
 		"buy_radiance": game.facet("radiance")
@@ -1046,7 +1058,8 @@ func draw_items(r: Rect2) -> void:
 				continue
 			var tr := Rect2(xi, y, 58, 58)
 			buttons.append({"id": "it_" + id, "rect": tr})
-			var okb: bool = game.item_block(id) == ""
+			var bw: String = game.item_block(id)
+			var okb: bool = bw == "" or bw == game.SHOP_FAR   # вдали от лавки витрина показывает, что по карману
 			item_tile(tr, id, item_sel == id, okb)
 			var tp: Dictionary = game.item_plan(id)
 			text_c(Vector2(tr.get_center().x, tr.end.y + 14), str(int(tp.gold)), 13, GOLD_HI if okb else Color(INK, 0.45))
@@ -1060,13 +1073,19 @@ func draw_items(r: Rect2) -> void:
 		item_card(cr, sid)
 		var refund := int(game.item_full_price(sid) * float(CI.get("sell_share", 0.5)))
 		var sb := Rect2(cr.end.x - 172, cr.position.y + 14, 160, cr.size.y - 28)
+		var swhy: String = game.sell_block(slot_sel)
+		var sok := swhy == ""
 		buttons.append({"id": "item_sell", "rect": sb})
-		panel(sb, 12, Color(1.0, 0.6, 0.5), Color(0.4, 0.15, 0.12, 0.95), 2)
-		text_c(Vector2(sb.get_center().x, sb.position.y + 30), "Продать", 20, INK)
-		price_line(Vector2(sb.get_center().x, sb.position.y + 62), refund, 0, true)
+		panel(sb, 12, Color(1.0, 0.6, 0.5) if sok else Color(1.0, 0.6, 0.5, 0.3), Color(0.4, 0.15, 0.12, 0.95) if sok else Color(0, 0, 0, 0.3), 2)
+		text_c(Vector2(sb.get_center().x, sb.position.y + 30), "Продать", 20, INK if sok else Color(INK, 0.5))
+		price_line(Vector2(sb.get_center().x, sb.position.y + 62), refund, 0, sok)
+		if not sok:
+			fit_text(Vector2(sb.position.x + 10, sb.end.y - 12), swhy, 13, Color(1.0, 0.6, 0.5, 0.9), sb.size.x - 20)
 		return
 	if item_sel == "" or not CI.items.has(item_sel):
-		text_c(cr.get_center() + Vector2(0, 6), "Тап по вещи: что даёт и из чего собирается", 16, Color(INK, 0.55))
+		text_c(cr.get_center() + Vector2(0, -6 if not game.at_shop() else 6), "Тап по вещи: что даёт и из чего собирается", 16, Color(INK, 0.55))
+		if not game.at_shop():
+			text_c(cr.get_center() + Vector2(0, 20), "Купить и продать можно у лавки на площади Маяка", 15, Color(1.0, 0.8, 0.45, 0.85))
 		return
 	item_card(cr, item_sel)
 	var pl: Dictionary = game.item_plan(item_sel)

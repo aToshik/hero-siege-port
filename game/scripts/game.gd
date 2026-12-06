@@ -43,6 +43,14 @@ const PORTAL_SPOTS := [Vector2(205, 205), Vector2(-205, 205), Vector2(-205, -205
 const SPOT_R := 34.0     # радиус площадки под лавку
 const PORTAL_R := 48.0   # радиус круга портала
 
+# --- Лавки: где можно покупать и продавать вещи ---
+# Лавка — переиспользуемая точка: {pos, name, range, solid}. Сейчас одна, на площади Маяка
+# (место SHOP_SPOTS[SHOP_MAIN_SPOT]). Позже такие же ставятся у костров-чекпоинтов (add_shop).
+const SHOP_MAIN_SPOT := 0          # какое место площади занимает лавка
+const SHOP_USE_R := 135.0          # торговать можно, стоя ближе этого к центру лавки
+const SHOP_SOLID_R := 44.0         # сквозь здание не пройти
+const SHOP_FAR := "Подойдите к лавке"
+
 const AbilitiesScript = preload("res://scripts/abilities.gd")
 
 var hud  # ссылка на HUD (ставит main.gd)
@@ -58,6 +66,7 @@ var open_bridges: Array = [true, false, false, false]
 var nests: Array = []     # гнездо на конце каждого открытого моста
 var net_role := "solo"    # solo / host / guest
 var auto_learn := false   # бот: очки навыков тратятся сами
+var shops: Array = [{"pos": LH + SHOP_SPOTS[SHOP_MAIN_SPOT], "name": "Лавка", "range": SHOP_USE_R, "solid": SHOP_SOLID_R, "spot": SHOP_MAIN_SPOT}]
 var remote_act: Callable  # гость: отправить действие хосту
 var next_uid := 1
 signal announced(msg: String)
@@ -933,7 +942,46 @@ func _plan_parts(id: String, pool: Array, plan: Dictionary, top: bool) -> void:
 		_plan_parts(part, pool, plan, false)
 
 
-## Можно ли купить: "" — да, иначе причина.
+## Добавить лавку (для будущих костров-чекпоинтов). Статична: гостям не передаётся,
+## у всех строится одинаково.
+func add_shop(pos: Vector2, name := "Лавка", use_r := SHOP_USE_R) -> Dictionary:
+	var sh := {"pos": pos, "name": name, "range": use_r, "solid": SHOP_SOLID_R, "spot": -1}
+	shops.append(sh)
+	return sh
+
+
+## Ближайшая лавка к точке (без учёта дальности).
+func nearest_shop(p: Vector2) -> Dictionary:
+	var best := {}
+	for sh in shops:
+		if best.is_empty() or p.distance_to(sh.pos) < p.distance_to(best.pos):
+			best = sh
+	return best
+
+
+## Лавка, у которой стоит текущий герой ({} — ни у какой).
+func shop_here() -> Dictionary:
+	var sh := nearest_shop(hero_pos)
+	if not sh.is_empty() and hero_pos.distance_to(sh.pos) <= float(sh.range):
+		return sh
+	return {}
+
+
+func at_shop() -> bool:
+	return not shop_here().is_empty()
+
+
+## Можно ли продать: "" — да, иначе причина.
+func sell_block(slot_i: int) -> String:
+	if slot_i < 0 or slot_i >= items.size():
+		return "?"
+	if not at_shop():
+		return SHOP_FAR
+	return ""
+
+
+## Можно ли купить: "" — да, иначе причина. Дальность до лавки проверяется последней:
+## если не хватает золота, идти к лавке незачем.
 func item_block(id: String) -> String:
 	if not C_items.items.has(id):
 		return "?"
@@ -944,6 +992,8 @@ func item_block(id: String) -> String:
 		return "Нужно %d янтаря" % (int(pl.amber) - amber)
 	if gold < int(pl.gold):
 		return "Не хватает %d золота" % (int(pl.gold) - gold)
+	if not at_shop():
+		return SHOP_FAR
 	return ""
 
 
@@ -971,7 +1021,7 @@ func sell_item(slot_i: int) -> void:
 	if net_role == "guest":
 		remote_act.call("sell", slot_i)
 		return
-	if state != "play" or slot_i < 0 or slot_i >= items.size():
+	if state != "play" or sell_block(slot_i) != "":
 		return
 	var id: String = items[slot_i]
 	items.remove_at(slot_i)
@@ -1285,7 +1335,7 @@ func update_ally(u: Unit, delta: float) -> void:
 ## Держим точку на острове или на открытом мосту.
 func clamp_walk(p: Vector2, r: float) -> Vector2:
 	if p.distance_to(LH) <= ISLAND_R - r:
-		return p
+		return push_out_shops(p, r)
 	var b := bridge_at(p)
 	var dv: Vector2 = BRIDGE_DIRS[b]
 	var a := (p - LH).dot(dv)
@@ -1294,6 +1344,16 @@ func clamp_walk(p: Vector2, r: float) -> Vector2:
 		return bridge_point(b, clamp(a, BRIDGE_START + r, BRIDGE_END - r), c)
 	var q := LH + (p - LH).limit_length(ISLAND_R - r)
 	return q
+
+
+## Не даём пройти сквозь здания лавок (лавки стоят на площади, не у края, поэтому только внутри острова).
+func push_out_shops(p: Vector2, r: float) -> Vector2:
+	for sh in shops:
+		var v: Vector2 = p - sh.pos
+		var m: float = float(sh.solid) + r
+		if v.length() < m:
+			p = sh.pos + (v.normalized() if v.length() > 0.01 else Vector2.RIGHT) * m
+	return p
 
 
 # ================= Эффекты и текст =================
@@ -1343,6 +1403,12 @@ func _draw() -> void:
 			continue
 		var pts := PackedVector2Array([bridge_point(bi, BRIDGE_START, -BRIDGE_HW), bridge_point(bi, BRIDGE_END, -BRIDGE_HW), bridge_point(bi, BRIDGE_END, BRIDGE_HW), bridge_point(bi, BRIDGE_START, BRIDGE_HW)])
 		draw_colored_polygon(pts, Color(0.28, 0.27, 0.3))
+
+	# Лавки: здание и круг, в котором можно торговать
+	for sh in shops:
+		draw_arc(sh.pos, float(sh.range), 0, TAU, 48, Color(1, 0.85, 0.4, 0.35), 2)
+		draw_rect(Rect2(sh.pos - Vector2.ONE * sh.solid, Vector2.ONE * sh.solid * 2), Color(0.55, 0.4, 0.2))
+		draw_string(font, sh.pos + Vector2(-20, 5), "Лавка", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 0.9, 0.6))
 
 	# Гнёзда Мглы
 	for ns in nests:
