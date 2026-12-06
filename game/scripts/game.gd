@@ -66,6 +66,11 @@ var hero_by_slot := {}    # slot -> Hero
 var H                     # текущий герой
 var local_slot := 0       # чей герой у этого экрана
 var open_bridges: Array = [true, false, false, false]
+# Крыло за гнездом моста b (config/wing.json): открыто после гнезда; факел; костёр (0..1 разжигание, 1 — горит)
+var wing_open: Array = [false, false, false, false]
+var torch_lit: Array = [false, false, false, false]
+var fire: Array = [0.0, 0.0, 0.0, 0.0]
+var wing_pack_t: Array = [0.0, 0.0, 0.0, 0.0]
 var nests: Array = []     # гнездо на конце каждого открытого моста
 var net_role := "solo"    # solo / host / guest
 var auto_learn := false   # бот: очки навыков тратятся сами
@@ -82,6 +87,7 @@ var C_lens: Dictionary
 var C_items: Dictionary
 var C_lh: Dictionary
 var C_dark: Dictionary
+var C_wing: Dictionary
 var C_heroes: Dictionary
 
 # --- Состояние забега ---
@@ -210,6 +216,7 @@ class Hero:
 	var acid_n := 0           # Едкая смола: счётчик выстрелов
 	var dark := 0.0           # Тьма 0–100: растёт вне света Маяка (config/darkness.json)
 	var dark_hit_t := 0.0     # до следующего удара тени
+	var checkpoint := Vector2.ZERO  # зажжённый огонь крыла: возрождение здесь (ZERO — у Маяка)
 	var fx_net: Array = []    # у гостя: эффекты героя из снимка хоста [[id, осталось с], …]
 
 
@@ -253,6 +260,7 @@ class Unit:
 	var dmg_pct := 0.0     # двойник: доля урона хозяина
 	var haste_t := 0.0     # Боевой рёв на призыве
 	var haste_amt := 0.0
+	var wing := false      # тварь натиска в крыле: без героя рядом стоит во тьме, к Маяку не идёт
 
 
 func _ready() -> void:
@@ -265,6 +273,7 @@ func _ready() -> void:
 	C_items = Cfg.load_json("items")
 	C_lh = Cfg.load_json("lighthouse")
 	C_dark = Cfg.load_json("darkness")
+	C_wing = Cfg.load_json("wing")
 
 	light_max = float(C_lh.light)
 	light = light_max
@@ -444,7 +453,7 @@ func step(delta: float) -> void:
 		storm = true
 		next_wave_at = min(next_wave_at, time + float(C_tl.get("storm_wave_interval", C_tl.big_wave_interval)))
 		announce("ШТОРМ! Гнездо уязвимо. Погасите его до %s" % fmt_time(C_tl.storm_deadline))
-	if storm:
+	if storm and nests_alive() > 0:
 		light -= float(C_tl.storm_drain_per_sec) * delta
 		if time >= float(C_tl.storm_deadline) and nests_alive() > 0:
 			finish("lose", "Шторм поглотил Маяк: гнездо не погашено вовремя")
@@ -457,6 +466,8 @@ func step(delta: float) -> void:
 	for h in heroes:
 		use_hero(h)
 		update_hero(delta)
+	use_hero(local_hero())
+	update_wings(delta)
 	use_hero(local_hero())
 	update_enemies(delta)
 	use_hero(local_hero())
@@ -523,7 +534,161 @@ func light_radius() -> float:
 
 
 func in_light(p: Vector2) -> bool:
-	return p.distance_to(LH) < light_radius() * float(C_dark.get("lit_k", 0.9))
+	if p.distance_to(LH) < light_radius() * float(C_dark.get("lit_k", 0.9)):
+		return true
+	for b in 4:
+		if not wing_open[b]:
+			continue
+		if torch_lit[b] and p.distance_to(torch_pos(b)) < float(C_wing.torch_r):
+			return true
+		if fire[b] >= 1.0 and p.distance_to(fire_pos(b)) < float(C_wing.fire_r):
+			return true
+	return false
+
+
+# ================= Крыло за гнездом (config/wing.json) =================
+
+func wing_end() -> float:
+	return BRIDGE_END + float(C_wing.len)
+
+
+func torch_pos(b: int) -> Vector2:
+	return LH + BRIDGE_DIRS[b] * (BRIDGE_END + float(C_wing.len) * float(C_wing.torch_at)) + Vector2(-BRIDGE_DIRS[b].y, BRIDGE_DIRS[b].x) * (float(C_wing.half_width) - 30.0)
+
+
+func fire_pos(b: int) -> Vector2:
+	return LH + BRIDGE_DIRS[b] * (wing_end() - 90.0)
+
+
+## Мост ещё «горячий»: открыт и гнездо на нём живо — с него идут твари.
+func bridge_hot(b: int) -> bool:
+	return open_bridges[b] and not wing_open[b]
+
+
+func open_wing(b: int) -> void:
+	if wing_open[b]:
+		return
+	wing_open[b] = true
+	wing_pack_t[b] = 3.0
+	if nests_alive() == 0:
+		announce("Гнездо погашено! За ним путь во тьму: зажги костёр в конце" if nests.size() == 1 else "Все гнёзда погашены! Зажгите костры в конце крыльев")
+	else:
+		announce("Гнездо погашено! Осталось: %d. За ним путь к костру" % nests_alive())
+
+
+func wing_heroes(b: int) -> Array:
+	var r := []
+	for h in heroes:
+		if h.dead <= 0.0 and bridge_at(h.pos) == b and along(h.pos, b) > BRIDGE_END - 40.0:
+			r.append(h)
+	return r
+
+
+func fires_lit() -> int:
+	var n := 0
+	for b in 4:
+		if open_bridges[b] and fire[b] >= 1.0:
+			n += 1
+	return n
+
+
+func update_wings(delta: float) -> void:
+	for b in 4:
+		if not wing_open[b]:
+			continue
+		var inside := wing_heroes(b)
+		# факел: коснулся — горит, тут же точка возрождения
+		if not torch_lit[b]:
+			for h in inside:
+				if h.pos.distance_to(torch_pos(b)) < float(C_wing.torch_touch) + 20.0:
+					torch_lit[b] = true
+					for hh in heroes:
+						if hh.slot == b or n_players() == 1:
+							hh.checkpoint = torch_pos(b) - BRIDGE_DIRS[b] * 40.0
+					fx.append({"type": "ring", "p": torch_pos(b), "r": 60, "t": 0.5, "max": 0.5, "col": Color(1, 0.75, 0.35)})
+					add_text(torch_pos(b) + Vector2(0, -40), "Факел горит", Color(1, 0.8, 0.4))
+					break
+		# костёр: разжигают, стоя рядом; отошли — угли остывают
+		if fire[b] < 1.0:
+			var near := 0
+			for h in inside:
+				if h.pos.distance_to(fire_pos(b)) < float(C_wing.fire_touch):
+					near += 1
+			var was: float = fire[b]
+			if near > 0:
+				fire[b] = min(fire[b] + delta / float(C_wing.fire_time) * (1.0 + 0.25 * (near - 1)), 1.0)
+				if int(was * 5) != int(fire[b] * 5) and fire[b] < 1.0:
+					add_text(fire_pos(b) + Vector2(0, -50), "%d%%" % int(fire[b] * 100), Color(1, 0.75, 0.35))
+			else:
+				fire[b] = max(fire[b] - delta * float(C_wing.fire_decay), 0.0)
+			if fire[b] >= 1.0:
+				for hh in heroes:
+					if hh.slot == b or n_players() == 1:
+						hh.checkpoint = fire_pos(b) - BRIDGE_DIRS[b] * 60.0
+				fx.append({"type": "ring", "p": fire_pos(b), "r": 120, "t": 0.8, "max": 0.8, "col": Color(1, 0.7, 0.3)})
+				# твари натиска сгорают в свете костра
+				for u in enemies.duplicate():
+					if u.wing and u.bridge == b:
+						enemies.erase(u)
+						fx.append({"type": "ring", "p": u.pos, "r": 24, "t": 0.3, "max": 0.3, "col": Color(1, 0.6, 0.3)})
+				if fires_lit() >= n_players():
+					announce("Костёр зажжён!" if n_players() == 1 else "Все костры зажжены!")
+					finish("win", "Костёр в конце тёмного пути горит. Поход начался" if n_players() == 1 else "Костры всех крыльев горят. Поход начался")
+					return
+				announce("Костёр зажжён! Горит %d из %d" % [fires_lit(), n_players()])
+		# натиск: пока кто-то в крыле, из тьмы впереди лезут твари
+		if inside.is_empty() or fire[b] >= 1.0:
+			continue
+		wing_pack_t[b] -= delta
+		if wing_pack_t[b] > 0.0:
+			continue
+		var at_fire: bool = fire[b] > 0.0
+		wing_pack_t[b] = float(C_wing.pack_every_fire if at_fire else C_wing.pack_every)
+		var n_in := 0
+		for u in enemies:
+			if u.wing and u.bridge == b:
+				n_in += 1
+		if n_in >= int(C_wing.cap):
+			continue
+		var far := 0.0
+		for h in inside:
+			far = max(far, along(h.pos, b))
+		spawn_wing_pack(b, min(far + float(C_wing.pack_ahead), wing_end() - 30.0), int(C_wing.pack_size) + (1 if at_fire else 0))
+
+
+func spawn_wing_pack(b: int, at: float, n: int) -> void:
+	var tdata: Dictionary = C_en.tiers[clamp(tier, 1, C_en.tiers.size()) - 1]
+	var kinds := ["melee", "melee", "ranged"]
+	for i in n:
+		var kk: String = kinds[i % kinds.size()]
+		if not C_en.kinds.has(kk):
+			kk = C_en.kinds.keys()[0]
+		var kd: Dictionary = C_en.kinds[kk]
+		var u := Unit.new()
+		u.kind = kk
+		u.tier = tier
+		u.max_hp = tdata.hp * kd.hp_mult * float(C_en.get("hp_scale", 1.0))
+		u.hp = u.max_hp
+		u.reduction = tdata.reduction
+		u.mres = tdata.reduction
+		u.damage = tdata.damage * kd.damage_mult * float(C_en.get("damage_scale", 1.0))
+		u.range = kd.range
+		u.attack_cd = kd.attack_cd
+		u.speed = kd.speed * randf_range(0.9, 1.1)
+		u.size = kd.size
+		u.gold = int(tdata.gold)
+		u.xp = int(tdata.xp)
+		u.wing = true
+		u.aggro = true
+		u.pos = bridge_point(b, min(at + randf_range(-40, 40), wing_end() - u.size), randf_range(-1, 1) * (float(C_wing.half_width) - 25.0))
+		add_unit(u, b)
+
+
+## Отладка и плейтест финала: гнёзда сразу погашены (?wing в адресе, -- --wing).
+func debug_open_wings() -> void:
+	for ns in nests:
+		ns.hp = 0.0
+		open_wing(int(ns.bridge))
 
 
 ## Порог Тьмы текущего (или данного) героя: словарь дебафов из darkness.json, {} — без дебафов.
@@ -836,7 +1001,7 @@ func nearest_nest(p: Vector2) -> Dictionary:
 func spawn_stream() -> void:
 	var tdata: Dictionary = C_en.tiers[clamp(tier, 1, C_en.tiers.size()) - 1]
 	for b in 4:
-		if open_bridges[b]:
+		if bridge_hot(b):
 			spawn_stream_on(b, tdata)
 
 
@@ -884,8 +1049,10 @@ func apply_variant(u: Unit, kind: String, i: int, n: int) -> void:
 
 
 func spawn_herald() -> void:
+	if nests_alive() == 0:
+		return
 	for b in 4:
-		if open_bridges[b]:
+		if bridge_hot(b):
 			spawn_herald_on(b)
 	announce("Вестник Мглы на мосту" if n_players() == 1 else "Вестники Мглы на мостах")
 
@@ -917,8 +1084,10 @@ func spawn_wave(n: int) -> void:
 	var dmg: float = w.dmg_coef * pow(n, w.dmg_exp) * w.dmg_scale
 	var g: int = int(min(w.gold_per_wave * (n + 1), w.gold_cap))
 	var count: int = (int(w.count_base) + int(ceil(n / 2.0))) * int(C_tl.active_bridges)
+	if nests_alive() == 0:
+		return  # гнёзда погашены: волнам неоткуда идти
 	for b in 4:
-		if open_bridges[b]:
+		if bridge_hot(b):
 			spawn_wave_on(b, n, count, hp, dmg, g)
 			if n >= int(w.get("boss", {}).get("from_wave", 999)):
 				spawn_boss_on(b, n, hp, dmg, g)
@@ -987,7 +1156,7 @@ func update_hero(delta: float) -> void:
 		hero_dead -= delta
 		if hero_dead <= 0.0:
 			hero_dead = 0.0
-			hero_pos = hero_home()
+			hero_pos = H.checkpoint if H.checkpoint != Vector2.ZERO else hero_home()
 			hero_hp = d.max_hp
 		return
 
@@ -1152,11 +1321,7 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 		if ns.hp <= 0.0:
 			ns.hp = 0.0
 			fx.append({"type": "nest_die", "p": ns.pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})
-			if nests_alive() == 0:
-				announce("Гнездо погашено!" if nests.size() == 1 else "Все гнёзда погашены!")
-				finish("win", "Гнездо Мглы погашено, Маяк выстоял" if nests.size() == 1 else "Гнёзда Мглы погашены, Маяк выстоял")
-			else:
-				announce("Гнездо погашено! Осталось: %d" % nests_alive())
+			open_wing(int(ns.bridge))
 
 
 func kill(u: Unit) -> void:
@@ -1593,6 +1758,8 @@ func update_enemies(delta: float) -> void:
 		if th == null:
 			u.aggro = false
 		var to_hero: bool = th != null
+		if not to_hero and u.wing:
+			continue  # натиск крыла ждёт во тьме
 		var tpos: Vector2 = th.pos if to_hero else LH
 		var trad: float = 16.0 if to_hero else LH_R
 		var dist: float = u.pos.distance_to(tpos) - trad - u.size
@@ -1706,6 +1873,11 @@ func clamp_walk(p: Vector2, r: float) -> Vector2:
 		# поперёк моста уже стояла на острове: иначе она застревала на стыке моста и площади.
 		var rin := ISLAND_R - r
 		var a_min: float = min(BRIDGE_START + r, sqrt(max(rin * rin - (BRIDGE_HW - r) * (BRIDGE_HW - r), 0.0)) - 2.0)
+		if wing_open[b] and a > BRIDGE_END - 60.0:
+			# тёмный путь за гнездом: уже моста
+			var hw: float = float(C_wing.half_width)
+			c = clamp(c, -hw + r, hw - r) if a > BRIDGE_END + 40.0 else c
+			return bridge_point(b, clamp(a, a_min, wing_end() - r), c)
 		return bridge_point(b, clamp(a, a_min, BRIDGE_END - r), c)
 	var q := LH + (p - LH).limit_length(ISLAND_R - r)
 	return q
@@ -1768,6 +1940,11 @@ func _draw() -> void:
 			continue
 		var pts := PackedVector2Array([bridge_point(bi, BRIDGE_START, -BRIDGE_HW), bridge_point(bi, BRIDGE_END, -BRIDGE_HW), bridge_point(bi, BRIDGE_END, BRIDGE_HW), bridge_point(bi, BRIDGE_START, BRIDGE_HW)])
 		draw_colored_polygon(pts, Color(0.28, 0.27, 0.3))
+		if wing_open[bi]:
+			var hw: float = float(C_wing.half_width)
+			draw_colored_polygon(PackedVector2Array([bridge_point(bi, BRIDGE_END, -hw), bridge_point(bi, wing_end(), -hw), bridge_point(bi, wing_end(), hw), bridge_point(bi, BRIDGE_END, hw)]), Color(0.16, 0.14, 0.2))
+			draw_circle(torch_pos(bi), 10, Color(1, 0.7, 0.3) if torch_lit[bi] else Color(0.4, 0.3, 0.2))
+			draw_circle(fire_pos(bi), 22, Color(1, 0.6, 0.2).lerp(Color(0.3, 0.2, 0.15), 1.0 - fire[bi]))
 
 	# Лавки: здание и круг, в котором можно торговать
 	for sh in shops:

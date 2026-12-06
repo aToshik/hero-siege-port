@@ -5,6 +5,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled, 
 uniform sampler2D noise_tex : repeat_enable, filter_linear;
 uniform vec3 col : source_color = vec3(0.15, 0.09, 0.25);
 uniform float vignette = 0.0;   // затемнение краёв кадра: бесплатно, слой и так рисуется на весь экран
+uniform vec3 holes[4];          // x, z, радиус: Мгла расступается у своего героя во тьме и у зажжённых огней крыла
 uniform float dark = 0.0;       // Тьма своего героя 0..1: виньетка сужается и густеет
 uniform vec2 lh_pos = vec2(-14.4, 0.0);
 uniform float light_r = 18.0;
@@ -24,6 +25,10 @@ void fragment() {
 	float d = length(wxz - lh_pos);
 	float clear_k = smoothstep(light_r * 0.75, light_r * 1.15, d);
 	float nest_k = smoothstep(10.0, 3.0, length(wxz - nest_pos));
+	for (int i = 0; i < 4; i++) {
+		if (holes[i].z > 0.0)
+			clear_k *= smoothstep(holes[i].z * 0.55, holes[i].z * 1.2, length(wxz - holes[i].xy));
+	}
 	float a = smoothstep(0.42, 0.8, n) * density * clear_k + nest_k * 0.2 * n;
 	vec3 c = mix(col, col * 1.6 + vec3(0.06), smoothstep(0.6, 0.85, n));
 	vec2 sv = (SCREEN_UV - 0.5) * vec2(1.25, 1.6);

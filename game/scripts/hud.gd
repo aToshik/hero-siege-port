@@ -832,6 +832,16 @@ func _draw_p() -> void:
 	var sub := "%s · угроза %d · волна %d через %s" % [game.fmt_time(game.time), game.tier, game.wave_n + 1, game.fmt_time(ceil(to_wave))]
 	if game.storm:
 		sub = "ШТОРМ · погасите гнездо до %s" % game.fmt_time(game.C_tl.storm_deadline)
+	var wme = game.local_hero()
+	var wb: int = wme.slot if wme else 0
+	if game.wing_open[wb]:
+		# крыло открыто: цель — костёр в конце тёмного пути
+		if game.fire[wb] >= 1.0:
+			sub = "Костёр горит · ждём остальных"
+		elif game.fire[wb] > 0.0:
+			sub = "Разжигаем костёр · %d%%" % int(game.fire[wb] * 100)
+		else:
+			sub = "Тёмный путь · зажги костёр в конце" if not game.torch_lit[wb] else "Факел горит · дальше костёр"
 	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 58), sub, 16, MIST.lightened(0.4) if game.storm else INK)
 
 	# --- Справа сверху: золото и служебные кнопки ---
