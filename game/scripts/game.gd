@@ -543,10 +543,10 @@ func spawn_stream_on(b: int, tdata: Dictionary) -> void:
 			var u := Unit.new()
 			u.kind = g.kind
 			u.tier = tier
-			u.max_hp = tdata.hp * kd.hp_mult
+			u.max_hp = tdata.hp * kd.hp_mult * float(C_en.get("hp_scale", 1.0))
 			u.hp = u.max_hp
 			u.reduction = tdata.reduction
-			u.damage = tdata.damage * kd.damage_mult
+			u.damage = tdata.damage * kd.damage_mult * float(C_en.get("damage_scale", 1.0))
 			u.range = kd.range
 			u.attack_cd = kd.attack_cd
 			u.speed = kd.speed * randf_range(0.9, 1.1)
@@ -570,10 +570,10 @@ func spawn_herald_on(b: int) -> void:
 	var u := Unit.new()
 	u.kind = "herald"
 	u.tier = tier
-	u.max_hp = h.hp_base + stat * h.hp_per_stat
+	u.max_hp = (h.hp_base + stat * h.hp_per_stat) * float(C_en.get("hp_scale", 1.0))
 	u.hp = u.max_hp
 	u.reduction = h.reduction
-	u.damage = h.dmg_base + stat * h.dmg_per_stat
+	u.damage = (h.dmg_base + stat * h.dmg_per_stat) * float(C_en.get("damage_scale", 1.0))
 	u.range = h.range
 	u.attack_cd = h.attack_cd
 	u.speed = h.speed
