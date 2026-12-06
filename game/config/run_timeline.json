@@ -21,5 +21,7 @@
   "storm_spawn_mult": 0.5,
   "storm_wave_interval": 35,
   "_comment_gold": "gold_mult — множитель золота с тварей (подстройка темпа экономики без правки таблиц тварей).",
-  "gold_mult": 0.9
+  "gold_mult": 0.9,
+  "_comment_storm_gold": "storm_gold = false: в Шторм твари моста не дают золота, пока гнездо этого моста цело (опыт и янтарь дают). Погасили гнездо — мост снова платит.",
+  "storm_gold": false
 }
