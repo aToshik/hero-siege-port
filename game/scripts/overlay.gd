@@ -26,6 +26,8 @@ func _d() -> void:
 		return
 	var k: float = get_viewport_rect().size.y / 720.0
 	var tsec := Time.get_ticks_msec() / 1000.0
+	if main and main.hud and main.hud.has_method("aim_preview"):
+		draw_aim(main.hud.aim_preview(), k)
 	for u in game.enemies:
 		var h := 2.3 if u.kind != "herald" else 3.4
 		if u.kind == "wave":
@@ -103,6 +105,90 @@ func draw_perf() -> void:
 	draw_rect(r, Color(0, 0, 0, 0.6))
 	for i in lines.size():
 		draw_string(font, Vector2(20, 132 + i * 20), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.7, 1.0, 0.7))
+
+
+# ================= Индикатор прицела умения (на земле) =================
+
+## Окружность на земле: точки мира → экран.
+func ground_circle(c: Vector2, r: float, n := 48) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in n + 1:
+		var a := TAU * i / n
+		pts.append(world.screen_pos(c + Vector2(cos(a), sin(a)) * r, 0.05))
+	return pts
+
+
+func ground_poly(pts: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in pts:
+		out.append(world.screen_pos(p, 0.05))
+	return out
+
+
+func fill_outline(pts: PackedVector2Array, fill: Color, line: Color, w: float) -> void:
+	if pts.size() >= 3:
+		var poly := pts.duplicate()
+		if poly[0].is_equal_approx(poly[poly.size() - 1]):
+			poly.remove_at(poly.size() - 1)
+		if Geometry2D.triangulate_polygon(poly).size() > 0:
+			draw_colored_polygon(poly, fill)
+	var closed := pts.duplicate()
+	if not closed[0].is_equal_approx(closed[closed.size() - 1]):
+		closed.append(closed[0])
+	draw_polyline(closed, line, w, true)
+
+
+## pv из hud.aim_preview(): дальность кругом, а внутри — линия, конус, круг зоны или цель.
+func draw_aim(pv: Dictionary, k: float) -> void:
+	if pv.is_empty():
+		return
+	var a: Dictionary = pv.a
+	var ab = game.abil
+	var hp: Vector2 = game.hero_pos
+	var base := Color(0.55, 0.85, 1.0)
+	if pv.cancel:
+		base = Color(1.0, 0.3, 0.25)
+	elif not pv.ready:
+		base = Color(0.6, 0.6, 0.65)
+	var r: float = ab.aim_range(a)
+	var kind: String = pv.kind
+	if kind == "":
+		r = float(ab.val(a, "radius", r))   # умение вокруг себя: показываем радиус
+	fill_outline(ground_circle(hp, r), Color(base, 0.08), Color(base, 0.55), 2.0 * k)
+	if pv.off == null:
+		return
+	var off: Vector2 = pv.off
+	var fill := Color(base, 0.38)
+	var line := Color(base, 0.95)
+	match kind:
+		"dir":
+			var d := off.normalized()
+			var n := Vector2(-d.y, d.x)
+			if a.type == "cone":
+				var half := deg_to_rad(float(a.get("angle", 35.0)))
+				var pts := [hp]
+				for i in 17:
+					pts.append(hp + d.rotated(-half + 2.0 * half * i / 16.0) * r)
+				fill_outline(ground_poly(pts), fill, line, 2.5 * k)
+			else:
+				var w: float = float(ab.val(a, "width", 40.0)) * 0.5
+				var tip: Vector2 = hp + d * r
+				var body := tip - d * w * 1.6
+				fill_outline(ground_poly([hp + n * w, body + n * w, body + n * w * 1.6, tip, body - n * w * 1.6, body - n * w, hp - n * w]), fill, line, 2.5 * k)
+		"point":
+			var c: Vector2 = hp + off
+			draw_line(world.screen_pos(hp, 0.05), world.screen_pos(c, 0.05), Color(base, 0.5), 2.0 * k, true)
+			fill_outline(ground_circle(c, float(ab.val(a, "radius", 100.0)), 40), fill, line, 2.5 * k)
+		"unit":
+			var p: Vector2 = hp + off
+			var t = ab.unit_near(p, r)
+			var to: Vector2 = t.pos if t != null else p
+			draw_line(world.screen_pos(hp, 0.05), world.screen_pos(to, 0.05), line, 3.0 * k, true)
+			if t != null:
+				fill_outline(ground_circle(t.pos, t.size + 14.0, 28), fill, line, 3.0 * k)
+				crosshair(world.screen_pos(t.pos, 2.0), 10 * k, line)
+			else:
+				draw_polyline(ground_circle(p, 22.0, 20), Color(base, 0.6), 2.0 * k, true)
 
 
 func ellipse(c: Vector2, r: float, col: Color, w: float) -> void:

@@ -14,6 +14,10 @@ var ult_rank2 := 20
 var ranks := {}             # id -> выученный ранг (0 — не изучено)
 var points := 0             # свободные очки навыков
 var last_to := Vector2.ZERO # куда пришлось умение (для зрелищного эффекта в world3d/spellfx)
+## Ручной прицел игрока (как в MOBA): смещение от героя до точки каста, в px мира.
+## null — авто-прицел (быстрый тап, клавиша без мыши, бот). Задаётся только на время cast().
+## Новым типам умений: брать направление из aim_dir(), точку — из aim_point(), цель — из aim_unit().
+var aim_off = null
 
 const SLOT_ORDER := ["q", "w", "passive", "ult"]
 
@@ -255,7 +259,8 @@ func on_kill(u) -> void:
 # ================= Применение =================
 
 ## Нажатие кнопки умения i (0..2 среди активных: q, w, ult). Возвращает true, если сработало.
-func cast(i: int, quiet := false) -> bool:
+## off — ручной прицел (см. aim_off): смещение от героя до точки, куда игрок навёл умение.
+func cast(i: int, quiet := false, off = null) -> bool:
 	var acts := active_list()
 	if i < 0 or i >= acts.size():
 		return false
@@ -273,6 +278,7 @@ func cast(i: int, quiet := false) -> bool:
 		return false
 	var ok := false
 	last_to = g.hero_pos
+	aim_off = off if off is Vector2 and aim_kind(a) != "" else null
 	match a.type:
 		"line": ok = do_line(a)
 		"chain": ok = do_chain(a)
@@ -282,6 +288,7 @@ func cast(i: int, quiet := false) -> bool:
 		"wall": ok = do_wall(a)
 		"hook": ok = do_hook(a)
 		"execute": ok = do_execute(a)
+	aim_off = null
 	if ok:
 		cd_left[a.id] = cooldown(a)
 		# метка для звука (audio.gd) и анимации каста (world3d.gd): невидимый эффект; по сети доходит до гостей вместе с остальными
@@ -357,9 +364,74 @@ func hit_nest_in(p: Vector2, r: float) -> bool:
 	return g.storm and g.nest.hp > 0 and g.nest.pos.distance_to(p) <= r + g.nest.size
 
 
+# ================= Прицел =================
+
+## Как умение целится при перетаскивании кнопки:
+## dir — направление (линия, конус), point — точка на земле (зона), unit — цель рядом с точкой
+## (цепь, гарпун, казнь), "" — без прицела (вокруг себя, стенка), каст по отпусканию как тап.
+## Можно задать в heroes.json ключом "aim" у умения.
+func aim_kind(a: Dictionary) -> String:
+	if a.has("aim"):
+		return String(a.aim)
+	match a.type:
+		"line", "cone":
+			return "dir"
+		"zone":
+			return "" if a.get("target", "enemy") == "self" else "point"
+		"chain", "hook", "execute":
+			return "unit"
+	return ""
+
+
+## Дальность для индикатора и ограничения точки.
+func aim_range(a: Dictionary) -> float:
+	return float(val(a, "range", 250.0))
+
+
+## Направление: ручное, если игрок навёл, иначе на ближайшую тварь (ZERO — некуда).
+func aim_dir(r: float) -> Vector2:
+	if aim_off is Vector2 and aim_off.length() > 1.0:
+		var d: Vector2 = aim_off.normalized()
+		g.hero_dir = d
+		return d
+	return aim(r)
+
+
+## Точка зоны в пределах дальности r (null — авто).
+func aim_point(r: float):
+	if aim_off is Vector2:
+		return g.hero_pos + aim_off.limit_length(r)
+	return null
+
+
+## Тварь в пределах r от героя, ближайшая к точке прицела (null — никого).
+## Твари позади пальца не берутся: цель должна быть в секторе ±50° от направления прицела.
+func unit_near(p: Vector2, r: float):
+	var best = null
+	var bd := INF
+	var ad: Vector2 = p - g.hero_pos
+	for u in foes():
+		if g.hero_pos.distance_to(u.pos) - u.size > r:
+			continue
+		if ad.length() > 20.0 and u.pos.distance_to(p) > 60.0 and abs(ad.angle_to(u.pos - g.hero_pos)) > deg_to_rad(50.0):
+			continue
+		var dd: float = u.pos.distance_to(p)
+		if dd < bd:
+			bd = dd
+			best = u
+	return best
+
+
+## Цель для умения «по цели»: при ручном прицеле — ближайшая к точке, иначе fallback (как раньше).
+func aim_unit(r: float, fallback):
+	if aim_off is Vector2:
+		return unit_near(g.hero_pos + aim_off.limit_length(r), r)
+	return fallback
+
+
 func do_line(a: Dictionary) -> bool:
 	var L: float = a.get("range", 300.0)
-	var dir := aim(L)
+	var dir := aim_dir(L)
 	if dir == Vector2.ZERO:
 		return false
 	var w: float = a.get("width", 40.0)
@@ -382,7 +454,7 @@ func do_line(a: Dictionary) -> bool:
 
 
 func do_chain(a: Dictionary) -> bool:
-	var t = nearest(a.get("range", 200.0))
+	var t = aim_unit(a.get("range", 200.0), nearest(a.get("range", 200.0)) if aim_off == null else null)
 	if t == null:
 		return false
 	var dmg := power_of(a)
@@ -441,7 +513,7 @@ func do_nova(a: Dictionary) -> bool:
 
 func do_cone(a: Dictionary) -> bool:
 	var R: float = a.get("range", 200.0)
-	var dir := aim(R)
+	var dir := aim_dir(R)
 	if dir == Vector2.ZERO:
 		return false
 	var half: float = deg_to_rad(float(a.get("angle", 35.0)))
@@ -467,7 +539,10 @@ func do_cone(a: Dictionary) -> bool:
 
 func do_zone(a: Dictionary) -> bool:
 	var p: Vector2 = g.hero_pos
-	if a.get("target", "enemy") != "self":
+	var manual = aim_point(a.get("range", 250.0)) if a.get("target", "enemy") != "self" else null
+	if manual != null:
+		p = manual
+	elif a.get("target", "enemy") != "self":
 		var t = densest(a.get("range", 250.0), a.get("radius", 100.0))
 		if t != null:
 			p = t.pos
@@ -518,7 +593,7 @@ func do_wall(a: Dictionary) -> bool:
 
 
 func do_hook(a: Dictionary) -> bool:
-	var t = biggest(a.get("range", 280.0))
+	var t = aim_unit(a.get("range", 280.0), biggest(a.get("range", 280.0)) if aim_off == null else null)
 	if t == null:
 		return false
 	last_to = t.pos
@@ -533,10 +608,15 @@ func do_hook(a: Dictionary) -> bool:
 
 func do_execute(a: Dictionary) -> bool:
 	var r: float = a.get("range", 220.0)
-	var t = biggest(r)
+	var t = aim_unit(r, biggest(r) if aim_off == null else null)
 	var pct: float = float(val(a, "pct", 0.2))
 	var dmg := power_of(a)
-	if hit_nest_in(g.hero_pos, r) and (t == null or g.nest.max_hp > t.max_hp):
+	var nest_first: bool = t == null or g.nest.max_hp > t.max_hp
+	if aim_off is Vector2 and t != null:
+		# ручной прицел: гнездо, только если навели ближе к нему, чем к твари
+		var ap: Vector2 = g.hero_pos + aim_off.limit_length(r)
+		nest_first = ap.distance_to(g.nest.pos) - g.nest.size < ap.distance_to(t.pos)
+	if hit_nest_in(g.hero_pos, r) and nest_first:
 		last_to = g.nest.pos
 		g.fx.append({"type": "ring", "p": g.nest.pos, "r": 70, "t": 0.5, "max": 0.5, "col": Color(1, 0.3, 0.3)})
 		g.damage_target(g.nest, dmg + g.nest.max_hp * pct * float(a.get("pct_nest", 0.5)))

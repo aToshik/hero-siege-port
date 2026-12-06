@@ -719,7 +719,12 @@ func act(slot: int, name: String, arg = null) -> void:
 		return
 	use_hero(h)
 	match name:
-		"cast": abil.cast(int(arg))
+		"cast":
+			# arg: номер умения (авто-прицел) или [номер, x, y] — смещение прицела от героя
+			if arg is Array and arg.size() >= 3:
+				abil.cast(int(arg[0]), false, Vector2(float(arg[1]), float(arg[2])))
+			else:
+				abil.cast(int(arg))
 		"recall": recall()
 		"facet": facet(String(arg))
 		"learn": learn(int(arg))
@@ -1034,11 +1039,13 @@ func set_auto_attack(on: bool) -> void:
 
 
 ## Умение по кнопке: 0, 1 — активные, 2 — ульта (см. abilities.gd).
-func cast(i: int) -> bool:
+## off — ручной прицел (смещение от героя до точки в px мира), null — авто-прицел.
+## Хосту уходит смещение, а не точка: так прицел не съезжает из-за задержки сети.
+func cast(i: int, off = null) -> bool:
 	if net_role == "guest":
-		remote_act.call("cast", i)
+		remote_act.call("cast", [i, off.x, off.y] if off is Vector2 else i)
 		return true
-	return abil.cast(i)
+	return abil.cast(i, false, off)
 
 
 ## Поднять павшую тварь союзным мороком на dur секунд.
