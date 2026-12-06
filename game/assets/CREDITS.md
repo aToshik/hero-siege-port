@@ -4,14 +4,15 @@
 
 | Папка | Пак | Что взяли |
 |---|---|---|
-| `heroes/` | KayKit Character Pack: Adventurers 1.0 | Rogue_Hooded, Rogue, Knight, Mage, Barbarian (6 героев, см. `scripts/hero_models.gd`). Анимации урезаны до нужных (13–15 на модель: бег, удары, броски, касты) скриптом `tools/strip_glb.py`, общий набор `1H_Melee_Attack_Chop=Chop,1H_Ranged_Shoot=Shoot,2H_Melee_Attack_Chop=Chop2H,2H_Ranged_Shoot=Shoot2H,Cheer,Death_A=Death,Hit_A=Hit,Idle,Running_A=Run,Spellcast_Raise=Raise,Spellcast_Shoot=Cast,Throw` плюс Rogue/Knight: `1H_Melee_Attack_Slice_Diagonal=Slice,1H_Melee_Attack_Slice_Horizontal=SliceH` (Rogue ещё `Block_Attack=Bash`), Rogue_Hooded: `1H_Ranged_Shooting=ShootFast`, Mage: `Spellcast_Long=CastLong`, Barbarian: `2H_Melee_Attack_Slice=Slice2H,2H_Melee_Attack_Spin=Spin` |
+| `heroes/` | KayKit Character Pack: Adventurers 1.0 | Rogue_Hooded, Rogue, Knight, Mage, Barbarian (6 героев, см. `scripts/hero_models.gd`). Анимации урезаны до нужных (13–15 на модель: бег, удары, броски, касты) скриптом `tools/strip_glb.py`, общий набор `1H_Melee_Attack_Chop=Chop,1H_Ranged_Shoot=Shoot,2H_Melee_Attack_Chop=Chop2H,2H_Ranged_Shoot=Shoot2H,Cheer,Death_A=Death,Hit_A=Hit,Idle,Running_A=Run,Spellcast_Raise=Raise,Spellcast_Shoot=Cast,Throw` плюс Rogue/Knight: `1H_Melee_Attack_Slice_Diagonal=Slice,1H_Melee_Attack_Slice_Horizontal=SliceH` (Rogue ещё `Block_Attack=Bash`), Rogue_Hooded: `1H_Ranged_Shooting=ShootFast,Dualwield_Melee_Attack_Chop=DualChop,Dualwield_Melee_Attack_Slice=DualSlice,Dualwield_Melee_Attack_Stab=DualStab,2H_Melee_Attack_Spinning=Spin,Dodge_Forward=Dodge` (Мглорез), Mage: `Spellcast_Long=CastLong`, Barbarian: `2H_Melee_Attack_Slice=Slice2H,2H_Melee_Attack_Spin=Spin` |
+| `heroes/gear/` | KayKit Adventurers 1.0 | меч, щит, арбалет `crossbow_2handed` (Пушкарь). `heroes/rogue_mist_texture.png` — наша перекраска `rogue_texture.png` для Мглореза |
 | `creatures/` | KayKit Character Pack: Skeletons 1.0 | 4 скелета как твари Мглы, их оружие |
 | `env/` | KayKit Medieval Hexagon Pack 1.0 | плиты островов, скалы, деревья, горы, ящики, флаги |
 | `halloween/` | KayKit Halloween Bits 1.0 | мёртвые деревья, колонны, арка, фонари на мосту |
 
 Источники: github.com/KayKit-Game-Assets. Тексты лицензий лежат рядом (`LICENSE.txt` в каждой папке).
 
-Маяк, мост, гнездо, Мгла, эффекты и интерфейс сделаны в коде и шейдерах (`scripts/world3d.gd`, `shaders/`).
+Маяк, мост, гнездо, Мгла, псы и орёл Псаря (`world3d.make_beast`), эффекты и интерфейс сделаны в коде и шейдерах (`scripts/world3d.gd`, `shaders/`).
 
 ## Звук
 
@@ -22,4 +23,4 @@
 
 ## Эффекты умений
 
-`vfx/` — спрайты эффектов (128–256 px, ~180 КБ), лицензия **CC0 1.0**: Kenney Particle Pack 1.1 (Kenney Vleugels, kenney.nl; копия github.com/Calinou/kenney-particle-pack) и Godot-particle-and-vfx-textures (Raffaele Picca, github.com/RPicster). Перевод в белый с альфой и уменьшение: glow, rune, slash, trace, smoke, twirl, flame, fire, scorch, star, lightning, blood, halo, claws — Kenney; rays, swirl, flare — RPicster. Тексты лицензий рядом.
+`vfx/` — спрайты эффектов (128–256 px, ~180 КБ), лицензия **CC0 1.0**: Kenney Particle Pack 1.1 (Kenney Vleugels, kenney.nl; копия github.com/Calinou/kenney-particle-pack) и Godot-particle-and-vfx-textures (Raffaele Picca, github.com/RPicster). Перевод в белый с альфой и уменьшение: glow, rune, slash, trace, smoke, twirl, flame, fire, scorch, star, lightning, blood, halo, claws — Kenney; rays, swirl, flare — RPicster. `plus.png` (плюсик лечения) нарисован скриптом, CC0. Тексты лицензий рядом.

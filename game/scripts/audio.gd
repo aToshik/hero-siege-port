@@ -53,7 +53,11 @@ const GROUPS := {
 	"levelup": [1, 1.0], "facet": [2, 0.12], "ui": [1, 0.1], "nest_hit": [1, 0.3], "event": [2, 0.5], "spell": [4, 0.05],
 }
 # голос героя: пол набора и поправка высоты (ниже — крупнее)
-const VOICES := {"signal": ["m", 1.0], "smith": ["f", 1.0], "weaver": ["m", 1.1], "bellringer": ["m", 0.92], "harpooner": ["m", 0.78], "ashbearer": ["m", 1.04]}
+const VOICES := {"signal": ["m", 1.0], "smith": ["f", 1.0], "weaver": ["m", 1.1], "bellringer": ["m", 0.92], "harpooner": ["m", 0.78], "ashbearer": ["m", 1.04],
+	"mistblade": ["m", 1.12], "houndmaster": ["m", 0.82], "gunner": ["m", 0.9]}
+# умения новых героев пока звучат готовыми звуками похожих умений
+const SPELL_ALIAS := {"whirl": "cleave", "mist_step": "veil", "twins": "thrall", "pack": "thrall", "roar": "alarm",
+	"eagle": "harpoon", "shell": "harpoon", "grapeshot": "ash_shell", "barrage": "ash_rain"}
 # как громко и насколько прижать музыку на ультах (slot == "ult")
 const ULT_DUCK := 0.35
 
@@ -119,6 +123,8 @@ func _ready() -> void:
 			AudioServer.set_bus_send(i, "Master")
 	for n in (LITE_STEMS if lite else STEMS) + SOUNDS.keys() + _spell_ids():
 		_streams[n] = _load(n)
+	for n in SPELL_ALIAS.keys():
+		_streams[n] = _streams.get(SPELL_ALIAS[n])
 	var names: Array = LITE_STEMS if lite else STEMS
 	for i in names.size():
 		var p := AudioStreamPlayer.new()

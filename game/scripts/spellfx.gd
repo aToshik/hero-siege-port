@@ -10,7 +10,7 @@ var world          # world3d.gd: cam, cam_target, to3()
 var mobile := false
 
 const TEX := ["glow", "rune", "slash", "trace", "smoke", "twirl", "flame", "fire", "scorch", "star",
-	"lightning", "blood", "halo", "claws", "rays", "swirl", "flare"]
+	"lightning", "blood", "halo", "claws", "rays", "swirl", "flare", "plus"]
 var tex := {}
 var sprite_shader: Shader
 var quad: QuadMesh
@@ -156,6 +156,7 @@ const RECIPES := {
 	"debris": ["smoke", false, 12, 0.8, 3.0, 6.0, -12.0, 0.25, 0.55, 55.0, 1.0],
 	"smoke":  ["smoke", false, 8, 1.4, 0.6, 1.6, 0.5, 1.2, 2.2, 80.0, 0.9],
 	"motes":  ["glow", true, 16, 1.2, 0.5, 2.0, 0.8, 0.2, 0.45, 180.0, 0.7],
+	"heal":   ["glow", true, 12, 1.2, 1.0, 2.2, 1.4, 0.3, 0.6, 30.0, 0.3],
 	"blood":  ["blood", false, 10, 0.7, 2.5, 5.5, -11.0, 0.35, 0.8, 60.0, 1.0],
 }
 
@@ -491,6 +492,61 @@ func on_cast(id: String, p: Vector3, to: Vector3, r: float) -> void:
 			shake(0.5, to)
 			punch(4.0, to)
 			screen_flash(Color(1.0, 0.4, 0.1), 0.15, to)
+		# --- Мглорез ---
+		"whirl":
+			sprite("twirl", p + Vector3(0, 0.8, 0), R * 1.4, R * 2.4, Color(0.75, 0.8, 1.0), 0.6, {"flat": true, "spin": -16.0, "boost": 1.6, "hold": 0.3})
+			burst("sparks", p + Vector3(0, 0.9, 0), Color(0.8, 0.85, 1.0), 0.8, R * 0.5)
+			shake(0.15, p)
+		"mist_step":
+			sprite("smoke", p + Vector3(0, 0.9, 0), 1.0, 3.0, Color(0.55, 0.6, 0.85), 0.7)
+			burst("smoke", p + Vector3(0, 0.5, 0), Color(0.5, 0.55, 0.8), 1.0, 0.6)
+		"twins":
+			# ульта: три тени выходят из Мглы
+			sprite("swirl", p + Vector3(0, 0.1, 0), 1.0, 5.0, Color(0.5, 0.6, 1.0), 1.0, {"flat": true, "spin": 3.0, "hold": 0.3})
+			sprite("rays", p + Vector3(0, 1.2, 0), 1.0, 4.5, Color(0.6, 0.7, 1.0), 0.5)
+			burst("smoke", p + Vector3(0, 0.8, 0), Color(0.45, 0.5, 0.85), 1.8, 1.2)
+			shake(0.35, p)
+			punch(3.0, p)
+			screen_flash(Color(0.4, 0.45, 1.0), 0.12, p)
+		# --- Псарь Маяка ---
+		"pack":
+			sprite("rune", p + Vector3(0, 0.1, 0), 1.0, 3.6, Color(1.0, 0.8, 0.45), 0.9, {"flat": true, "spin": 1.5})
+			burst("debris", p + Vector3(0, 0.2, 0), Color(0.45, 0.4, 0.35), 0.8, 0.8)
+		"roar":
+			for k in 2:
+				sprite("halo", p + Vector3(0, 0.12, 0), 1.0, R * 2.2, Color(1.0, 0.55, 0.3), 0.6, {"flat": true, "boost": 0.7, "delay": k * 0.15})
+			sprite("rays", p + Vector3(0, 1.6, 0), 0.6, 3.0, Color(1.0, 0.6, 0.3), 0.4)
+		"eagle":
+			# ульта: орёл падает с неба
+			sprite("flare", p + Vector3(0, 4.0, 0), 1.0, 5.0, Color(1.0, 0.9, 0.7), 0.6)
+			sprite("halo", p + Vector3(0, 0.12, 0), 1.0, 7.0, Color(1.0, 0.85, 0.55), 0.8, {"flat": true, "boost": 0.7})
+			burst("motes", p + Vector3(0, 2.5, 0), Color(1.0, 0.9, 0.7), 1.6, 1.0)
+			shake(0.35, p)
+			punch(3.0, p)
+		# --- Пушкарь бастиона ---
+		"shell":
+			beam(p, to, Color(0.9, 0.55, 0.25), 0.5, 0.3)
+			sprite("fire", to + Vector3(0, 1.0, 0), 0.8, 3.0, Color(1.0, 0.55, 0.2), 0.45)
+			burst("debris", to + Vector3(0, 0.3, 0), Color(0.4, 0.36, 0.34), 1.0, 0.6)
+			burst("smoke", p + Vector3(0, 1.3, 0), Color(0.5, 0.48, 0.45), 0.6, 0.3)
+			shake(0.3, to)
+		"grapeshot":
+			ground_wave(p, R, Color(1.0, 0.6, 0.3))
+			burst("sparks", p + Vector3(0, 1.0, 0), Color(1.0, 0.7, 0.35), 1.4, R * 0.6)
+			burst("smoke", p + Vector3(0, 1.0, 0), Color(0.5, 0.48, 0.45), 0.8, 0.6)
+			shake(0.25, p)
+		"barrage":
+			sprite("rune", to + Vector3(0, 0.1, 0), R * 0.6, R * 2.2, Color(1.0, 0.5, 0.2), 2.2, {"flat": true, "spin": 0.5, "hold": 0.6})
+			burst("smoke", p + Vector3(0, 1.4, 0), Color(0.5, 0.48, 0.45), 1.2, 0.5)
+			punch(3.0, p)
+
+
+## Огненный вал: одно ядро упало.
+func on_shell(p: Vector3) -> void:
+	sprite("fire", p + Vector3(0, 0.6, 0), 0.6, 2.2, Color(1.0, 0.5, 0.15), 0.35)
+	sprite("scorch", p + Vector3(0, 0.06, 0), 0.8, 1.8, Color(0.3, 0.15, 0.08), 1.2, {"flat": true})
+	burst("debris", p + Vector3(0, 0.2, 0), Color(0.4, 0.35, 0.32), 0.5, 0.4)
+	shake(0.12, p)
 
 
 ## Луч: два спрайта вдоль линии (ядро и свечение) + вспышка у героя.
@@ -508,6 +564,19 @@ func beam(a: Vector3, b: Vector3, col: Color, width: float, life: float) -> void
 func ground_wave(p: Vector3, R: float, col: Color) -> void:
 	sprite("halo", p + Vector3(0, 0.1, 0), R * 0.4, R * 2.6, col, 0.55, {"flat": true, "boost": 0.7})
 	sprite("scorch", p + Vector3(0, 0.06, 0), R * 0.8, R * 1.8, col.darkened(0.2), 0.9, {"flat": true, "boost": 0.8})
+
+
+# ======================= Лечение у Маяка =======================
+
+## Пульс лечения раз в ~0,45 с: искры поднимаются от ног, мягкое кольцо на земле.
+## first — герой только вошёл в свет: кольцо ярче и шире. Без тряски и вспышек.
+func heal_pulse(p: Vector3, first: bool) -> void:
+	var c := Color(0.45, 1.0, 0.5)
+	burst("heal", p + Vector3(0, 0.4, 0), c.lerp(Color(1.0, 0.9, 0.5), randf() * 0.4), 1.0, 0.6)
+	sprite("halo", p + Vector3(0, 0.08, 0), 1.0, 3.2 if first else 2.4, c, 0.8, {"flat": true, "boost": 1.4 if first else 1.0})
+	# плюсики поднимаются над героем — читается как «лечит» даже мельком
+	for k in 2 if first else 1:
+		sprite("plus", p + Vector3(randf_range(-0.6, 0.6), 1.6 + k * 0.4, randf_range(-0.4, 0.4)), 0.5, 0.85, Color(0.5, 1.0, 0.55), 0.9, {"rise": 1.6, "hold": 0.45, "boost": 2.0, "delay": k * 0.15})
 
 
 # ======================= Враги и гнездо =======================
