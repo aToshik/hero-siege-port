@@ -99,6 +99,7 @@
       ]
     },
     "bellringer": {
+      "ability_cd_mult": 1.0,
       "name": "Звонарь",
       "role": "Поддержка",
       "playable": true,
@@ -163,6 +164,7 @@
       ]
     },
     "ashbearer": {
+      "ability_cd_mult": 1.0,
       "name": "Пеплоносец",
       "role": "Массовый урон",
       "playable": true,
@@ -177,10 +179,10 @@
       "abilities": [
         {"id": "puddle", "slot": "q", "name": "Горящая лужа", "icon": "puddle", "type": "zone",
           "desc": "Лужа огня у цели: урон каждую секунду и поджог", "cd": 7, "range": 260, "radius": 85, "dur": [4, 4, 4, 4],
-          "dps": [15, 25, 40, 55], "scale": "radiance", "coef": 0.15, "ignite": [5, 8, 12, 16], "ignite_dur": 3,
+          "dps": [20, 35, 55, 75], "scale": "radiance", "coef": 0.2, "ignite": [5, 8, 12, 16], "ignite_dur": 3,
           "ref": "Огненный дождь: КД 12, 5–8 волн по 140…500"},
         {"id": "ash_shell", "slot": "w", "name": "Пепельный залп", "icon": "cone", "type": "cone", "desc": "Конус огня вперёд с поджогом",
-          "cd": 9, "range": 190, "angle": 35, "dmg": [60, 110, 180, 270], "scale": "radiance", "coef": 0.6, "ignite": [5, 8, 12, 16],
+          "cd": 9, "range": 190, "angle": 35, "dmg": [60, 110, 180, 270], "scale": "radiance", "coef": 0.8, "ignite": [5, 8, 12, 16],
           "ignite_dur": 3, "ref": "Огненное дыхание: КД 15 → 9, 600/1100/1800/2700"},
         {"id": "chain_fire", "slot": "passive", "name": "Цепной поджог", "icon": "chain_fire", "type": "chain_burn",
           "desc": "Горящая тварь взрывается при смерти и поджигает соседей", "radius": 75, "dmg": [20, 30, 40, 50], "scale": "radiance",

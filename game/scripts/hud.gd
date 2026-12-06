@@ -1002,13 +1002,9 @@ func draw_menu(r: Rect2) -> void:
 		y += 62
 
 
-## Сколько золота стоит самая дешёвая линза стата.
+## Цена следующей линзы (растёт с каждой купленной).
 func lens_price(st: String) -> int:
-	var price := 0
-	for l in game.C_lens.lenses:
-		if not bool(l.get("all", false)):
-			price = int(l.price_radiance) if st == "radiance" else int(l.price)
-	return price
+	return game.lens_price(st)
 
 
 func can_upgrade() -> bool:
@@ -1067,7 +1063,7 @@ func draw_shop(r: Rect2, main_stat: String) -> void:
 	for st in ["power", "agility", "radiance"]:
 		shop_row(Rect2(r.position.x + 12, y, r.size.x - 24, 92), st, st == main_stat)
 		y += 100
-	text_c(Vector2(r.get_center().x, r.end.y - 14), "Тратится всё золото на линзы выбранного стата · Магия вдвое дешевле", 13, Color(INK, 0.55))
+	text_c(Vector2(r.get_center().x, r.end.y - 14), "Линза: +%d к стату (Магии +%d) · каждая следующая дороже · куплено %d" % [int(game.C_lens.amount), int(game.C_lens.amount_radiance), int(game.H.lenses)], 13, Color(INK, 0.55))
 
 
 ## Вкладка «Предметы»: свои 6 слотов и янтарь, витрина по ступеням, карточка выбранной вещи.
@@ -1286,7 +1282,7 @@ func shop_row(r: Rect2, st: String, is_main: bool) -> void:
 	var br := Rect2(r.end.x - 142, r.position.y + 12, 130, r.size.y - 24)
 	buttons.append({"id": "buy_" + st, "rect": br})
 	panel(br, 12, GOLD_HI if ok else Color(GOLD, 0.3), Color(0.55, 0.38, 0.12, 0.97) if ok else Color(0, 0, 0, 0.3), 2)
-	var cost: int = int(pv[1]) if ok else lens_price(st)
+	var cost: int = int(pv[1])
 	if ok:
 		text_c(Vector2(br.get_center().x, br.position.y + 31), "+%d" % pv[0], 24, INK)
 	else:
@@ -1395,7 +1391,7 @@ func draw_help(S: Vector2, main_stat: String) -> void:
 		"Основной стат героя (со звездой) ещё и усиливает автоатаку: +%s урона за каждое очко." % num(float(h.damage_per_main), 2),
 		"Статы растут сами с уровнем: +%s Силы, +%s Ловкости, +%s Магии." % [num(pl.power * plm, 1), num(pl.agility * plm, 1), num(pl.radiance * plm, 1)],
 		"За уровень очко навыка: тап по «+» на умении. На 25-м уровне Пробуждение.",
-		"Тап по золоту открывает «Улучшить»: всё золото уходит в выбранный стат. Магия вдвое дешевле.",
+		"Линзы статов дорожают с каждой покупкой: сначала соберите вещи, линзы — когда слоты заняты.",
 	]
 	for i in notes.size():
 		text(Vector2(r.position.x + 32, y + 22 + i * 26), notes[i], 16, Color(INK, 0.9))

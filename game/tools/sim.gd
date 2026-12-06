@@ -16,9 +16,9 @@ var want_shop := {}   # slot -> true: боту есть что купить, о�
 var shop_trips := 0
 ## Сборки бота по основному стату: вещи по порядку (сборка докупает недостающие части).
 const BUILDS := {
-	"power": ["vest", "cuirass", "gloves", "harpoon_blade", "ring", "gaff", "sail_cloak", "lh_armor", "gather_bell", "lh_heart"],
-	"agility": ["gloves", "cutlass", "harpoon_blade", "boots", "sail_cloak", "breakwater", "herald_fang", "cuirass", "lh_heart"],
-	"radiance": ["lamp", "storm_staff", "belt", "charm", "dawn_censer", "vest", "cuirass", "mist_eye", "lh_heart"],
+	"power": ["vest", "cuirass", "gloves", "harpoon_blade", "ring", "gaff", "sail_cloak", "lh_armor", "breakwater", "gather_bell", "lh_heart", "herald_fang"],
+	"agility": ["gloves", "cutlass", "harpoon_blade", "boots", "sail_cloak", "breakwater", "vest", "cuirass", "gaff", "herald_fang", "lh_heart", "mist_eye"],
+	"radiance": ["lamp", "storm_staff", "vest", "cuirass", "belt", "charm", "dawn_censer", "sail_cloak", "lh_armor", "mist_eye", "lh_heart", "gather_bell"],
 }
 
 func _initialize():
@@ -71,7 +71,9 @@ func _process(delta):
 			var second := "power" if main_stat != "power" else "agility"
 			if not no_items and bot_shop(main_stat):
 				continue  # копит на следующую вещь
-			g.facet(main_stat if (m / 30) % 3 != 2 else second)
+			# линзы дорожают: берёт, пока хватает (каждая третья — во второй стат)
+			while g.facet_preview(main_stat)[0] > 0:
+				g.facet(main_stat if g.H.lenses % 3 != 2 else second)
 		g.use_hero(g.local_hero())
 		if not quiet:
 			print("%s tier=%d wave=%d lvl=%d earned=%d gold=%d stats=%s want=%s pos=%s light=%d enemies=%d kills=%d deaths=%d hp=%d/%d dmg=%.1f amp=%.2f nest=%d" % [g.fmt_time(g.time), g.tier, g.wave_n, g.level, g.H.earned, g.gold, g.stats, want_shop, g.hero_pos.round(), g.light, g.enemies.size(), g.kills, g.deaths, g.hero_hp, g.d.max_hp, g.d.damage, g.d.spell_amp, g.nest.hp])
@@ -81,7 +83,7 @@ func _process(delta):
 		if g.heroes.size() > 1:
 			for h in g.heroes:
 				print("HERO slot=%d %s lvl=%d gold=%d deaths=%d stats=%s" % [h.slot, h.key, h.level, h.gold, h.deaths, h.stats])
-		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d earned=%d amber=%d items=%s shop_trips=%d casts=%s stats=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, g.H.earned, g.amber, g.items, shop_trips, casts, g.stats])
+		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d earned=%d amber=%d items=%s lenses=%d shop_trips=%d casts=%s stats=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, g.H.earned, g.amber, g.items, g.H.lenses, shop_trips, casts, g.stats])
 		return true
 	return false
 

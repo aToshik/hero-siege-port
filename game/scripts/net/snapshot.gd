@@ -70,6 +70,7 @@ func encode(g) -> PackedByteArray:
 		for a in h.abil.list:
 			b.put_u8(h.abil.rank(a))
 		b.put_u16(h.amber)
+		b.put_u16(h.lenses)
 		b.put_u8(h.items.size())
 		for id in h.items:
 			b.put_u8(max(item_ids(g).find(id), 0))
@@ -175,6 +176,7 @@ func apply(g, data: PackedByteArray) -> void:
 		for k in ncd:
 			rks.append(b.get_u8())
 		var amb := b.get_u16()
+		var lens_n := b.get_u16()
 		var nit := b.get_u8()
 		var its := []
 		for k in nit:
@@ -207,6 +209,7 @@ func apply(g, data: PackedByteArray) -> void:
 			h.abil.cd_left[h.abil.list[k].id] = cds[k]
 		h.abil.points = pts
 		h.amber = amb
+		h.lenses = lens_n
 		var items_changed: bool = h.items != its
 		h.items = its
 		var ranks_changed := false
