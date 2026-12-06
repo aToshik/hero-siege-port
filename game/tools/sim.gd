@@ -12,6 +12,8 @@ var quiet := false
 var casts := [0, 0, 0]
 var first_wave_clear := {}
 var no_items := false
+var want_shop := {}   # slot -> true: боту есть что купить, он идёт к лавке
+var shop_trips := 0
 ## Сборки бота по основному стату: вещи по порядку (сборка докупает недостающие части).
 const BUILDS := {
 	"power": ["vest", "cuirass", "gloves", "harpoon_blade", "ring", "gaff", "sail_cloak", "lh_armor", "gather_bell", "lh_heart"],
@@ -79,7 +81,7 @@ func _process(delta):
 		if g.heroes.size() > 1:
 			for h in g.heroes:
 				print("HERO slot=%d %s lvl=%d gold=%d deaths=%d stats=%s" % [h.slot, h.key, h.level, h.gold, h.deaths, h.stats])
-		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d earned=%d amber=%d items=%s casts=%s stats=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, g.H.earned, g.amber, g.items, casts, g.stats])
+		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d earned=%d amber=%d items=%s shop_trips=%d casts=%s stats=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, g.H.earned, g.amber, g.items, shop_trips, casts, g.stats])
 		return true
 	return false
 
@@ -93,6 +95,11 @@ func bot_shop(main_stat: String) -> bool:
 		if why == "":
 			g.buy_item(id)
 			continue
+		if why == g.SHOP_FAR:
+			if not want_shop.has(g.H.slot):
+				shop_trips += 1
+			want_shop[g.H.slot] = true   # денег хватает — идёт к лавке (см. bot)
+			return true
 		if why.begins_with("Нужно") or why.begins_with("Нет"):
 			continue  # реликвия без янтаря или слоты кончились — дальше по списку
 		return true
@@ -127,13 +134,24 @@ func bot(h) -> void:
 			if u.bridge == b and (best == null or g.along(u.pos, b) < g.along(best.pos, b)):
 				best = u
 	var melee: bool = float(g.C_hero.attack_range) < 100
-	if best != null:
+	var shopping: bool = want_shop.has(h.slot) and h.dead <= 0
+	if shopping and g.at_shop():
+		# у лавки: докупает по сборке, остаток золота уйдёт в линзы на следующем круге
+		want_shop.erase(h.slot)
+		bot_shop(String(g.C_hero.main_stat))
+		shopping = want_shop.has(h.slot)
+	if shopping:
+		var sh: Dictionary = g.nearest_shop(g.hero_pos)
+		target = sh.pos + (g.hero_pos - sh.pos).normalized() * float(sh.range) * 0.6
+		if g.hero_pos.distance_to(sh.pos) > 650:
+			g.recall()   # далеко (у гнезда в Шторм) — домой порталом, оттуда пешком
+	elif best != null:
 		target = best.pos - g.BRIDGE_DIRS[b] * (20 if melee else 60)
 	elif g.storm:
 		target = g.bridge_point(b, g.NEST_DIST - 105, 0)
 	# до Шторма не лезет под выстрелы гнезда (как живой игрок, которого гнездо отгоняет)
 	var tr: Dictionary = g.C_en.nest.get("turret", {})
-	if not g.storm and not tr.is_empty():
+	if not g.storm and not tr.is_empty() and not shopping:
 		var ns: Dictionary = g.nest
 		var safe: float = float(tr.range) + float(ns.size) + 30.0
 		if target.distance_to(ns.pos) < safe:

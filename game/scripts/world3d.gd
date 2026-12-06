@@ -47,6 +47,7 @@ var env: Environment
 var gore: Node3D          # кровь: брызги и лужи (gore.gd), выключается в меню
 var spellfx: Node3D       # эффекты умений, тряска экрана, вспышки (spellfx.gd)
 var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
+var shop_rings: Array = []    # [{mat, shop}] круг торговли у каждой лавки (ярче, когда свой герой внутри)
 
 var hero_node: Node3D   # свой герой (для совместимости)
 var hero_anim: AnimationPlayer
@@ -81,6 +82,7 @@ func _ready() -> void:
 	build_environment()
 	build_abyss()
 	build_lighthouse_island()
+	build_shops()
 	build_parent = self
 	build_bridge()
 	build_nest_island()
@@ -317,9 +319,13 @@ func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
 	var edge := StandardMaterial3D.new()
 	edge.albedo_color = Color(0.36, 0.33, 0.33)
 	edge.roughness = 0.95
-	for sp in game.SHOP_SPOTS:
+	var taken := {}
+	for sh in game.shops:
+		taken[int(sh.spot)] = true
+	for si in game.SHOP_SPOTS.size():
+		var sp: Vector2 = game.SHOP_SPOTS[si]
 		var p := lh + Vector3(sp.x / S, 0, sp.y / S)
-		var side: float = game.SPOT_R * 2.0 / S
+		var side: float = game.SPOT_R * 2.0 / S * (1.5 if taken.has(si) else 1.0)
 		var face := atan2(sp.x, sp.y)   # ровной стороной к Маяку
 		var rim := box(Vector3(side + 0.3, 0.16, side + 0.3), edge)
 		rim.position = p + Vector3(0, 0.06, 0)
@@ -329,6 +335,8 @@ func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
 		top.position = p + Vector3(0, 0.08, 0)
 		top.rotation.y = face
 		add_child(top)
+		if taken.has(si):
+			put("res://assets/env/building_market_yellow.gltf", p + Vector3(0, 0.18, 0), SHOP_SCALE, face + PI)
 	var rune := StandardMaterial3D.new()
 	rune.albedo_color = Color(0.24, 0.2, 0.3)
 	rune.roughness = 0.9
@@ -341,6 +349,31 @@ func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
 		for i in 6:
 			var a := TAU * i / 6.0 + rng.randf_range(-0.15, 0.15)
 			tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][i % 5], p + Vector3(cos(a), 0, sin(a)) * (pr + 0.25), rng.randf_range(2.2, 3.0), rng.randf() * TAU), ROCK)
+
+
+const SHOP_SCALE := 1.7
+
+
+## Круг торговли вокруг каждой лавки: тусклый, а когда свой герой внутри — ярче (update_world).
+## Лавки не на площади (будущие костры) получают здание здесь же.
+func build_shops() -> void:
+	for sh in game.shops:
+		if int(sh.spot) < 0:
+			put("res://assets/env/building_market_yellow.gltf", to3(sh.pos, 0.0), SHOP_SCALE, 0.0)
+		var disc := MeshInstance3D.new()
+		disc.mesh = ring_mesh_get()
+		var m := ShaderMaterial.new()
+		m.shader = ring_shader
+		m.set_shader_parameter("col", Color(1.0, 0.8, 0.35))
+		m.set_shader_parameter("fade", 0.1)
+		disc.material_override = m
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		disc.position = to3(sh.pos, 0.2)
+		var rr: float = float(sh.range) / S
+		disc.scale = Vector3(rr, 1, rr)
+		disc.add_to_group("dyn")
+		add_child(disc)
+		shop_rings.append({"mat": m, "shop": sh})
 
 
 func build_lighthouse(lh: Vector3) -> void:
@@ -1425,6 +1458,12 @@ func update_world(delta: float) -> void:
 	sun.light_energy = lerp(sun.light_energy, 0.4 if storm else SUN_E, delta)
 	sun.light_color = sun.light_color.lerp(Color(0.85, 0.5, 0.7) if storm else MOON, delta)
 	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.5, 0.22, 0.4) if storm else AMBIENT, delta)
+	# Лавки: круг ярче, когда свой герой может торговать
+	var me = game.local_hero()
+	for sr in shop_rings:
+		var inside: bool = me != null and me.dead <= 0 and me.pos.distance_to(sr.shop.pos) <= float(sr.shop.range)
+		var f: float = 0.3 + 0.08 * sin(Time.get_ticks_msec() * 0.004) if inside else 0.1
+		sr.mat.set_shader_parameter("fade", f)
 	# Гнездо
 	for nc in nest_cores:
 		var core: MeshInstance3D = nc.core
