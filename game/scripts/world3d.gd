@@ -1268,6 +1268,8 @@ func consume_fx() -> void:
 			spellfx.on_impact(to3(f.p), float(f.get("k", 0.4)))
 		elif f.type == "shell_hit":
 			spellfx.on_shell(to3(f.p))
+		elif f.type == "bolt_strike":
+			spellfx.on_bolt_strike(to3(f.p), float(f.get("r", 40.0)) / S)
 		elif f.type == "nest_die":
 			spellfx.on_nest_die(to3(f.p))
 		elif f.type == "ring":

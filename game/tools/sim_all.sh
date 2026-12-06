@@ -5,7 +5,7 @@ N=${1:-2}
 GODOT=${2:-godot}
 shift 2 2>/dev/null
 OUT=$(mktemp -d)
-for h in ${HEROES:-signal smith weaver bellringer harpooner ashbearer mistblade houndmaster gunner}; do
+for h in ${HEROES:-signal smith weaver bellringer harpooner ashbearer mistblade houndmaster gunner stormcaller}; do
   i=0
   while [ $i -lt $N ]; do
     "$GODOT" --headless --fixed-fps 30 -s res://tools/sim.gd -- --flat --quiet --hero=$h "$@" > "$OUT/$h.$i.txt" 2>&1 &

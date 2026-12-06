@@ -1448,12 +1448,13 @@ func draw_pick(S: Vector2) -> void:
 	var gx := 12.0
 	var gy := 16.0 * k
 	text_c(Vector2(S.x / 2, top - 46 * k), "Кто встанет на мост?", int(34 * max(k, 0.8)), GOLD_HI)
-	var x0 := S.x / 2 - (cols * (cw + gx) - gx) / 2
 	var y0: float = top
 	var tints := [Color(0.22, 0.32, 0.3), Color(0.35, 0.22, 0.16), Color(0.2, 0.25, 0.38), Color(0.38, 0.32, 0.16), Color(0.3, 0.22, 0.2), Color(0.38, 0.18, 0.12),
 		Color(0.24, 0.24, 0.38), Color(0.3, 0.28, 0.18), Color(0.26, 0.28, 0.32)]
 	for i in n:
-		var r := Rect2(x0 + (i % cols) * (cw + gx), y0 + (i / cols) * (ch + gy), cw, ch)
+		var in_row: int = min(cols, n - (i / cols) * cols)   # неполный последний ряд по центру
+		var rx: float = S.x / 2 - (in_row * (cw + gx) - gx) / 2
+		var r := Rect2(rx + (i % cols) * (cw + gx), y0 + (i / cols) * (ch + gy), cw, ch)
 		buttons.append({"id": "pick_" + cards[i][0], "rect": r})
 		panel(r, 16, GOLD, PANEL_HI, 3)
 		var c := r.position + Vector2(72 * k, ch / 2)
