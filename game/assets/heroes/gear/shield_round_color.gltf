@@ -21,7 +21,7 @@
     "materials" : [
         {
             "doubleSided" : true,
-            "name" : "knight_texture",
+            "name" : "knight",
             "pbrMetallicRoughness" : {
                 "baseColorTexture" : {
                     "index" : 0
@@ -33,7 +33,7 @@
     ],
     "meshes" : [
         {
-            "name" : "Cylinder.013",
+            "name" : "shield_round_color",
             "primitives" : [
                 {
                     "attributes" : {
