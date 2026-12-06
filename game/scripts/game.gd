@@ -66,6 +66,11 @@ var hero_by_slot := {}    # slot -> Hero
 var H                     # текущий герой
 var local_slot := 0       # чей герой у этого экрана
 var open_bridges: Array = [true, false, false, false]
+# Крыло за гнездом моста b (config/wing.json): открыто после гнезда; факел; костёр (0..1 разжигание, 1 — горит)
+var wing_open: Array = [false, false, false, false]
+var torch_lit: Array = [false, false, false, false]
+var fire: Array = [0.0, 0.0, 0.0, 0.0]
+var wing_pack_t: Array = [0.0, 0.0, 0.0, 0.0]
 var nests: Array = []     # гнездо на конце каждого открытого моста
 var net_role := "solo"    # solo / host / guest
 var auto_learn := false   # бот: очки навыков тратятся сами
@@ -82,6 +87,7 @@ var C_lens: Dictionary
 var C_items: Dictionary
 var C_lh: Dictionary
 var C_dark: Dictionary
+var C_wing: Dictionary
 var C_heroes: Dictionary
 
 # --- Состояние забега ---
@@ -210,6 +216,8 @@ class Hero:
 	var acid_n := 0           # Едкая смола: счётчик выстрелов
 	var dark := 0.0           # Тьма 0–100: растёт вне света Маяка (config/darkness.json)
 	var dark_hit_t := 0.0     # до следующего удара тени
+	var checkpoint := Vector2.ZERO  # зажжённый огонь крыла: возрождение здесь (ZERO — у Маяка)
+	var fx_net: Array = []    # у гостя: эффекты героя из снимка хоста [[id, осталось с], …]
 
 
 class Unit:
@@ -252,6 +260,7 @@ class Unit:
 	var dmg_pct := 0.0     # двойник: доля урона хозяина
 	var haste_t := 0.0     # Боевой рёв на призыве
 	var haste_amt := 0.0
+	var wing := false      # тварь натиска в крыле: без героя рядом стоит во тьме, к Маяку не идёт
 
 
 func _ready() -> void:
@@ -264,6 +273,7 @@ func _ready() -> void:
 	C_items = Cfg.load_json("items")
 	C_lh = Cfg.load_json("lighthouse")
 	C_dark = Cfg.load_json("darkness")
+	C_wing = Cfg.load_json("wing")
 
 	light_max = float(C_lh.light)
 	light = light_max
@@ -443,7 +453,7 @@ func step(delta: float) -> void:
 		storm = true
 		next_wave_at = min(next_wave_at, time + float(C_tl.get("storm_wave_interval", C_tl.big_wave_interval)))
 		announce(("ШТОРМ! Гнездо уязвимо. Погасите его до %s" if bool(C_tl.get("storm_gold", true)) else "ШТОРМ! Погасите гнездо до %s. Пока оно цело, твари не дают золота") % fmt_time(C_tl.storm_deadline))
-	if storm:
+	if storm and nests_alive() > 0:
 		light -= float(C_tl.storm_drain_per_sec) * delta
 		if time >= float(C_tl.storm_deadline) and nests_alive() > 0:
 			finish("lose", "Шторм поглотил Маяк: гнездо не погашено вовремя")
@@ -456,6 +466,8 @@ func step(delta: float) -> void:
 	for h in heroes:
 		use_hero(h)
 		update_hero(delta)
+	use_hero(local_hero())
+	update_wings(delta)
 	use_hero(local_hero())
 	update_enemies(delta)
 	use_hero(local_hero())
@@ -522,7 +534,161 @@ func light_radius() -> float:
 
 
 func in_light(p: Vector2) -> bool:
-	return p.distance_to(LH) < light_radius() * float(C_dark.get("lit_k", 0.9))
+	if p.distance_to(LH) < light_radius() * float(C_dark.get("lit_k", 0.9)):
+		return true
+	for b in 4:
+		if not wing_open[b]:
+			continue
+		if torch_lit[b] and p.distance_to(torch_pos(b)) < float(C_wing.torch_r):
+			return true
+		if fire[b] >= 1.0 and p.distance_to(fire_pos(b)) < float(C_wing.fire_r):
+			return true
+	return false
+
+
+# ================= Крыло за гнездом (config/wing.json) =================
+
+func wing_end() -> float:
+	return BRIDGE_END + float(C_wing.len)
+
+
+func torch_pos(b: int) -> Vector2:
+	return LH + BRIDGE_DIRS[b] * (BRIDGE_END + float(C_wing.len) * float(C_wing.torch_at)) + Vector2(-BRIDGE_DIRS[b].y, BRIDGE_DIRS[b].x) * (float(C_wing.half_width) - 30.0)
+
+
+func fire_pos(b: int) -> Vector2:
+	return LH + BRIDGE_DIRS[b] * (wing_end() - 90.0)
+
+
+## Мост ещё «горячий»: открыт и гнездо на нём живо — с него идут твари.
+func bridge_hot(b: int) -> bool:
+	return open_bridges[b] and not wing_open[b]
+
+
+func open_wing(b: int) -> void:
+	if wing_open[b]:
+		return
+	wing_open[b] = true
+	wing_pack_t[b] = 3.0
+	if nests_alive() == 0:
+		announce("Гнездо погашено! За ним путь во тьму: зажги костёр в конце" if nests.size() == 1 else "Все гнёзда погашены! Зажгите костры в конце крыльев")
+	else:
+		announce("Гнездо погашено! Осталось: %d. За ним путь к костру" % nests_alive())
+
+
+func wing_heroes(b: int) -> Array:
+	var r := []
+	for h in heroes:
+		if h.dead <= 0.0 and bridge_at(h.pos) == b and along(h.pos, b) > BRIDGE_END - 40.0:
+			r.append(h)
+	return r
+
+
+func fires_lit() -> int:
+	var n := 0
+	for b in 4:
+		if open_bridges[b] and fire[b] >= 1.0:
+			n += 1
+	return n
+
+
+func update_wings(delta: float) -> void:
+	for b in 4:
+		if not wing_open[b]:
+			continue
+		var inside := wing_heroes(b)
+		# факел: коснулся — горит, тут же точка возрождения
+		if not torch_lit[b]:
+			for h in inside:
+				if h.pos.distance_to(torch_pos(b)) < float(C_wing.torch_touch) + 20.0:
+					torch_lit[b] = true
+					for hh in heroes:
+						if hh.slot == b or n_players() == 1:
+							hh.checkpoint = torch_pos(b) - BRIDGE_DIRS[b] * 40.0
+					fx.append({"type": "ring", "p": torch_pos(b), "r": 60, "t": 0.5, "max": 0.5, "col": Color(1, 0.75, 0.35)})
+					add_text(torch_pos(b) + Vector2(0, -40), "Факел горит", Color(1, 0.8, 0.4))
+					break
+		# костёр: разжигают, стоя рядом; отошли — угли остывают
+		if fire[b] < 1.0:
+			var near := 0
+			for h in inside:
+				if h.pos.distance_to(fire_pos(b)) < float(C_wing.fire_touch):
+					near += 1
+			var was: float = fire[b]
+			if near > 0:
+				fire[b] = min(fire[b] + delta / float(C_wing.fire_time) * (1.0 + 0.25 * (near - 1)), 1.0)
+				if int(was * 5) != int(fire[b] * 5) and fire[b] < 1.0:
+					add_text(fire_pos(b) + Vector2(0, -50), "%d%%" % int(fire[b] * 100), Color(1, 0.75, 0.35))
+			else:
+				fire[b] = max(fire[b] - delta * float(C_wing.fire_decay), 0.0)
+			if fire[b] >= 1.0:
+				for hh in heroes:
+					if hh.slot == b or n_players() == 1:
+						hh.checkpoint = fire_pos(b) - BRIDGE_DIRS[b] * 60.0
+				fx.append({"type": "ring", "p": fire_pos(b), "r": 120, "t": 0.8, "max": 0.8, "col": Color(1, 0.7, 0.3)})
+				# твари натиска сгорают в свете костра
+				for u in enemies.duplicate():
+					if u.wing and u.bridge == b:
+						enemies.erase(u)
+						fx.append({"type": "ring", "p": u.pos, "r": 24, "t": 0.3, "max": 0.3, "col": Color(1, 0.6, 0.3)})
+				if fires_lit() >= n_players():
+					announce("Костёр зажжён!" if n_players() == 1 else "Все костры зажжены!")
+					finish("win", "Костёр в конце тёмного пути горит. Поход начался" if n_players() == 1 else "Костры всех крыльев горят. Поход начался")
+					return
+				announce("Костёр зажжён! Горит %d из %d" % [fires_lit(), n_players()])
+		# натиск: пока кто-то в крыле, из тьмы впереди лезут твари
+		if inside.is_empty() or fire[b] >= 1.0:
+			continue
+		wing_pack_t[b] -= delta
+		if wing_pack_t[b] > 0.0:
+			continue
+		var at_fire: bool = fire[b] > 0.0
+		wing_pack_t[b] = float(C_wing.pack_every_fire if at_fire else C_wing.pack_every)
+		var n_in := 0
+		for u in enemies:
+			if u.wing and u.bridge == b:
+				n_in += 1
+		if n_in >= int(C_wing.cap):
+			continue
+		var far := 0.0
+		for h in inside:
+			far = max(far, along(h.pos, b))
+		spawn_wing_pack(b, min(far + float(C_wing.pack_ahead), wing_end() - 30.0), int(C_wing.pack_size) + (1 if at_fire else 0))
+
+
+func spawn_wing_pack(b: int, at: float, n: int) -> void:
+	var tdata: Dictionary = C_en.tiers[clamp(tier, 1, C_en.tiers.size()) - 1]
+	var kinds := ["melee", "melee", "ranged"]
+	for i in n:
+		var kk: String = kinds[i % kinds.size()]
+		if not C_en.kinds.has(kk):
+			kk = C_en.kinds.keys()[0]
+		var kd: Dictionary = C_en.kinds[kk]
+		var u := Unit.new()
+		u.kind = kk
+		u.tier = tier
+		u.max_hp = tdata.hp * kd.hp_mult * float(C_en.get("hp_scale", 1.0))
+		u.hp = u.max_hp
+		u.reduction = tdata.reduction
+		u.mres = tdata.reduction
+		u.damage = tdata.damage * kd.damage_mult * float(C_en.get("damage_scale", 1.0))
+		u.range = kd.range
+		u.attack_cd = kd.attack_cd
+		u.speed = kd.speed * randf_range(0.9, 1.1)
+		u.size = kd.size
+		u.gold = int(tdata.gold)
+		u.xp = int(tdata.xp)
+		u.wing = true
+		u.aggro = true
+		u.pos = bridge_point(b, min(at + randf_range(-40, 40), wing_end() - u.size), randf_range(-1, 1) * (float(C_wing.half_width) - 25.0))
+		add_unit(u, b)
+
+
+## Отладка и плейтест финала: гнёзда сразу погашены (?wing в адресе, -- --wing).
+func debug_open_wings() -> void:
+	for ns in nests:
+		ns.hp = 0.0
+		open_wing(int(ns.bridge))
 
 
 ## Порог Тьмы текущего (или данного) героя: словарь дебафов из darkness.json, {} — без дебафов.
@@ -542,6 +708,247 @@ func dark_level(h = null) -> int:
 		if v >= float(t.at):
 			n += 1
 	return n
+
+
+# ================= Эффекты на герое (иконки у рамки героя) =================
+# id эффекта: "b:<умение>" бафф умения (b:seal — Печать), "z:<слот>:<умение>" зона союзника (Колокол),
+# stealth, roar, shield, drain, dark, light, aura, item_aura, awaken.
+# Время: секунды до конца или -1 — пока держится условие (стоишь в свете, аура, навсегда).
+
+## Активные эффекты героя: [[id, осталось с], …], дебафы первыми. Гость берёт список из снимка хоста.
+func hero_effects(h) -> Array:
+	if h == null:
+		return []
+	if net_role == "guest":
+		return h.fx_net
+	var out := []
+	if h.dead > 0.0:
+		return out
+	var ab = h.abil
+	if dark_level(h) > 0:
+		out.append(["dark", -1.0])
+	for k in ab.buffs.keys():
+		out.append(["b:" + String(k), float(ab.buffs[k].t)])
+	if h.stealth_t > 0.0:
+		out.append(["stealth", h.stealth_t])
+	if h.buff_t > 0.0:
+		out.append(["roar", h.buff_t])
+	if h.shield > 0.0 and h.shield_t > 0.0:
+		out.append(["shield", h.shield_t])
+	if not ab.drain.is_empty() and ab.drain.t > 0.0:
+		out.append(["drain", float(ab.drain.t)])
+	var zs := {}
+	for z in zones:
+		if z.type == "wall" or z.has("shells") or z.has("strikes") or h.pos.distance_to(z.pos) > z.r:
+			continue
+		if float(z.get("haste", 0.0)) > 0.0 or float(z.get("heal_pct", 0.0)) > 0.0 or z.get("invuln", false) or float(z.get("armor", 0.0)) > 0.0:
+			var zid := "z:%d:%s" % [int(z.get("own", 0)), z.type]
+			zs[zid] = max(float(zs.get(zid, 0.0)), float(z.t))
+	for zid in zs:
+		out.append([zid, zs[zid]])
+	if h.pos.distance_to(LH) < ISLAND_R:
+		out.append(["light", -1.0])
+	if ab.passive("aura") != null:
+		out.append(["aura", -1.0])
+	if not item_aura().is_empty():
+		out.append(["item_aura", -1.0])
+	if h.level >= int(h.C.get("max_level", 25)):
+		out.append(["awaken", -1.0])
+	return out
+
+
+## Лучшая аура вещей среди всех героев: {armor, regen, who, item} или {}.
+func item_aura() -> Dictionary:
+	var best := {}
+	for oh in heroes:
+		for id in oh.items:
+			var it: Dictionary = C_items.items.get(id, {})
+			var f: Dictionary = it.get("fx", {})
+			if f.has("aura_armor") or f.has("aura_regen"):
+				if best.is_empty() or float(f.get("aura_armor", 0.0)) > float(best.armor):
+					best = {"armor": float(f.get("aura_armor", 0.0)), "regen": float(f.get("aura_regen", 0.0)), "who": oh, "item": id}
+	return best
+
+
+## Умение по id у героя (или у любого героя, если h = null).
+func find_ability(h, id: String) -> Array:
+	for oh in ([h] if h else heroes):
+		if oh == null or oh.abil == null:
+			continue
+		for a in oh.abil.list:
+			if a.id == id:
+				return [oh, a]
+	return []
+
+
+## Описание эффекта для подсказки: {name, icon, col, kind (buff/debuff/aura), lines, until}.
+## Работает и у гостя: берёт ранги умений и предметы из снимка.
+func effect_info(h, id: String) -> Dictionary:
+	var BUFF := Color(0.55, 0.95, 0.55)
+	var info := {"name": id, "icon": "", "col": BUFF, "kind": "buff", "lines": [], "until": ""}
+	var L: Array = info.lines
+	if id.begins_with("b:"):
+		var bid := id.substr(2)
+		if bid == "seal":
+			for a in h.abil.list:
+				var sk := String(a.get("seal", {}).get("kind", ""))
+				if sk in ["overdrive", "rage", "beast", "sky_fury"]:
+					info.name = String(a.seal.name)
+					info.icon = String(a.get("icon", ""))
+					info.col = Color(1.0, 0.85, 0.4)
+					L.append("Печать умения «%s»" % String(a.name))
+					_fx_lines(L, a.seal, null, h)
+					break
+		else:
+			var fa: Array = find_ability(h, bid)
+			if not fa.is_empty():
+				var a: Dictionary = fa[1]
+				info.name = String(a.name)
+				info.icon = String(a.get("icon", ""))
+				info.col = Color(1.0, 0.7, 0.35)
+				_fx_lines(L, a, h.abil, h)
+	elif id.begins_with("z:"):
+		var parts := id.split(":")
+		var owner = hero_by_slot.get(int(parts[1]))
+		var fa: Array = find_ability(owner, parts[2]) if owner else []
+		if not fa.is_empty():
+			var a: Dictionary = fa[1]
+			info.name = String(a.name)
+			info.icon = String(a.get("icon", ""))
+			info.col = Color(1.0, 0.95, 0.6)
+			if owner != h:
+				L.append("От союзника: %s" % String(owner.C.get("name", "Смотритель")))
+			_fx_lines(L, a, owner.abil, h)
+			info.until = "Пока стоишь в круге"
+	else:
+		match id:
+			"stealth":
+				var fa: Array = find_ability(h, "mist_step")
+				info.name = String(fa[1].name) if not fa.is_empty() else "Туман"
+				info.icon = "mist_step"
+				info.col = Color(0.7, 0.75, 1.0)
+				L.append("Твари тебя не видят")
+				if not fa.is_empty():
+					L.append("Скорость +%d%%" % int(round(float(fa[1].get("speed", 0.5)) * 100)))
+				L.append("Первый удар из тумана сильнее и снимает туман")
+			"roar":
+				var fa: Array = find_ability(null, "roar")
+				info.name = "Боевой рёв"
+				info.icon = "roar"
+				info.col = Color(1.0, 0.6, 0.35)
+				var hs: float = h.buff_haste if h.buff_haste > 0.0 else (float(fa[0].abil.val(fa[1], "haste")) if not fa.is_empty() else 0.0)
+				var sp: float = h.buff_speed if h.buff_speed > 0.0 else (float(fa[0].abil.val(fa[1], "speed")) if not fa.is_empty() else 0.0)
+				if not fa.is_empty() and fa[0] != h:
+					L.append("От союзника: %s" % String(fa[0].C.get("name", "Смотритель")))
+				if hs > 0.0:
+					L.append("Темп атаки +%d%%" % int(round(hs * 100)))
+				if sp > 0.0:
+					L.append("Скорость +%d%%" % int(round(sp * 100)))
+			"shield":
+				info.name = "Щит"
+				info.icon = "fx_shield"
+				info.col = Color(0.6, 0.85, 1.0)
+				var fa: Array = find_ability(null, "alarm")
+				if not fa.is_empty():
+					L.append("От умения «%s»" % String(fa[1].name))
+				L.append("Поглотит ещё %d урона" % int(ceil(h.shield)))
+			"drain":
+				var fa: Array = find_ability(h, "rod")
+				info.name = String(fa[1].name) if not fa.is_empty() else "Громоотвод"
+				info.icon = "rod"
+				info.col = Color(0.65, 0.8, 1.0)
+				L.append("Тянет здоровье из крупной твари")
+				if not fa.is_empty():
+					L.append("Лечит на %d%% нанесённого урона" % int(round(float(fa[1].get("heal", 0.5)) * 100)))
+			"dark":
+				var t := dark_tier(h)
+				var lv := dark_level(h)
+				info.name = "Тьма %s" % ["", "I", "II", "III", "IV"][clamp(lv, 0, 4)]
+				info.icon = "fx_dark"
+				info.col = Color(0.8, 0.5, 1.0)
+				info.kind = "debuff"
+				if float(t.get("dmg_taken", 0.0)) > 0.0:
+					L.append("Урон по тебе +%d%%" % int(round(float(t.dmg_taken) * 100)))
+				if t.get("no_regen", false):
+					L.append("Своё восстановление здоровья не работает")
+				if t.has("spell_mult"):
+					L.append("Умения слабее на %d%%" % int(round((1.0 - float(t.spell_mult)) * 100)))
+				if t.has("strike_pct"):
+					L.append("Тени бьют: −%d%% здоровья каждые %s с" % [int(round(float(t.strike_pct) * 100)), _num(float(t.strike_every))])
+				if in_light(h.pos):
+					info.until = "В свете Маяка пройдёт за ~%d с" % int(ceil(h.dark / float(C_dark.decay_per_sec)))
+				else:
+					info.until = "Растёт вне света Маяка. Вернись в свет"
+			"light":
+				info.name = "Свет Маяка"
+				info.icon = "fx_light"
+				info.col = Color(1.0, 0.85, 0.45)
+				info.kind = "aura"
+				L.append("Лечит %s%% здоровья в секунду" % _num(float(h.C.get("light_regen_pct", 0.06)) * 100))
+				L.append("Тьма спадает")
+				info.until = "Пока стоишь на площади Маяка"
+			"aura":
+				var a = h.abil.passive("aura")
+				info.name = String(a.name) if a else "Аура"
+				info.icon = String(a.get("icon", "fx_aura")) if a else "fx_aura"
+				info.col = Color(1.0, 0.95, 0.6)
+				info.kind = "aura"
+				if a:
+					L.append("Броня +%s" % _num(float(h.abil.val(a, "armor"))))
+					L.append("Здоровье +%s в с" % _num(float(h.abil.val(a, "regen"))))
+				info.until = "Постоянно (пассивка)"
+			"item_aura":
+				var au := item_aura()
+				info.name = String(C_items.items.get(au.get("item", ""), {}).get("name", "Аура вещи"))
+				info.icon = String(C_items.items.get(au.get("item", ""), {}).get("icon", "fx_aura"))
+				info.col = Color(1.0, 0.8, 0.4)
+				info.kind = "aura"
+				if not au.is_empty() and au.who != h:
+					L.append("От союзника: %s" % String(au.who.C.get("name", "Смотритель")))
+				if float(au.get("armor", 0.0)) > 0.0:
+					L.append("Броня +%s" % _num(float(au.armor)))
+				if float(au.get("regen", 0.0)) > 0.0:
+					L.append("Здоровье +%s в с" % _num(float(au.regen)))
+				info.until = "Аура вещи, действует на всех"
+			"awaken":
+				var aw: Dictionary = h.C.get("awaken", {})
+				info.name = "Пробуждение"
+				info.icon = "fx_awaken"
+				info.col = Color(1.0, 0.88, 0.55)
+				info.kind = "aura"
+				L.append("Сила умений +%d%%" % int(round(float(aw.get("spell_amp", 0.3)) * 100)))
+				L.append("Перезарядка −%d%%" % int(round((1.0 - float(aw.get("cd_mult", 0.85))) * 100)))
+				info.until = "Навсегда (%d уровень)" % int(h.C.get("max_level", 25))
+	return info
+
+
+## Строки «Темп атаки +40%», «Броня +12»… из чисел умения (по рангу) или Печати.
+func _fx_lines(L: Array, a: Dictionary, ab, h) -> void:
+	var v := func(k: String) -> float:
+		return float(ab.val(a, k, 0.0)) if ab else float(a.get(k, 0.0))
+	var n0 := L.size()
+	if v.call("haste") > 0.0:
+		L.append("Темп атаки +%d%%" % int(round(v.call("haste") * 100)))
+	if v.call("speed") > 0.0 and v.call("speed") < 5.0:
+		L.append("Скорость +%d%%" % int(round(v.call("speed") * 100)))
+	if v.call("armor") > 0.0:
+		L.append("Броня +%s" % _num(v.call("armor")))
+	if v.call("hp_pct") > 0.0:
+		L.append("Здоровье +%d%%" % int(round(v.call("hp_pct") * 100)))
+	var dm: float = v.call("dmg_mult") if a.has("dmg_mult") else v.call("mult")
+	if dm > 1.0:
+		L.append("Удары ×%s" % _num(dm))
+	if v.call("heal_pct") > 0.0:
+		L.append("Лечит %s%% здоровья в с" % _num(v.call("heal_pct") * 100))
+	if a.get("invuln", false):
+		L.append("Неуязвим")
+	if L.size() == n0 and a.has("desc"):
+		L.append(String(a.desc))  # чисел нет — словами из описания умения
+
+
+func _num(x: float) -> String:
+	var s := ("%.1f" % x).replace(".", ",")
+	return s.trim_suffix(",0")
 
 
 ## Мост, на котором (или напротив которого) точка p.
@@ -605,7 +1012,7 @@ func nearest_nest(p: Vector2) -> Dictionary:
 func spawn_stream() -> void:
 	var tdata: Dictionary = C_en.tiers[clamp(tier, 1, C_en.tiers.size()) - 1]
 	for b in 4:
-		if open_bridges[b]:
+		if bridge_hot(b):
 			spawn_stream_on(b, tdata)
 
 
@@ -653,8 +1060,10 @@ func apply_variant(u: Unit, kind: String, i: int, n: int) -> void:
 
 
 func spawn_herald() -> void:
+	if nests_alive() == 0:
+		return
 	for b in 4:
-		if open_bridges[b]:
+		if bridge_hot(b):
 			spawn_herald_on(b)
 	announce("Вестник Мглы на мосту" if n_players() == 1 else "Вестники Мглы на мостах")
 
@@ -686,8 +1095,10 @@ func spawn_wave(n: int) -> void:
 	var dmg: float = w.dmg_coef * pow(n, w.dmg_exp) * w.dmg_scale
 	var g: int = int(min(w.gold_per_wave * (n + 1), w.gold_cap))
 	var count: int = (int(w.count_base) + int(ceil(n / 2.0))) * int(C_tl.active_bridges)
+	if nests_alive() == 0:
+		return  # гнёзда погашены: волнам неоткуда идти
 	for b in 4:
-		if open_bridges[b]:
+		if bridge_hot(b):
 			spawn_wave_on(b, n, count, hp, dmg, g)
 			if n >= int(w.get("boss", {}).get("from_wave", 999)):
 				spawn_boss_on(b, n, hp, dmg, g)
@@ -756,7 +1167,7 @@ func update_hero(delta: float) -> void:
 		hero_dead -= delta
 		if hero_dead <= 0.0:
 			hero_dead = 0.0
-			hero_pos = hero_home()
+			hero_pos = H.checkpoint if H.checkpoint != Vector2.ZERO else hero_home()
 			hero_hp = d.max_hp
 		return
 
@@ -921,11 +1332,7 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 		if ns.hp <= 0.0:
 			ns.hp = 0.0
 			fx.append({"type": "nest_die", "p": ns.pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})
-			if nests_alive() == 0:
-				announce("Гнездо погашено!" if nests.size() == 1 else "Все гнёзда погашены!")
-				finish("win", "Гнездо Мглы погашено, Маяк выстоял" if nests.size() == 1 else "Гнёзда Мглы погашены, Маяк выстоял")
-			else:
-				announce("Гнездо погашено! Осталось: %d" % nests_alive())
+			open_wing(int(ns.bridge))
 
 
 func kill(u: Unit) -> void:
@@ -1365,6 +1772,8 @@ func update_enemies(delta: float) -> void:
 		if th == null:
 			u.aggro = false
 		var to_hero: bool = th != null
+		if not to_hero and u.wing:
+			continue  # натиск крыла ждёт во тьме
 		var tpos: Vector2 = th.pos if to_hero else LH
 		var trad: float = 16.0 if to_hero else LH_R
 		var dist: float = u.pos.distance_to(tpos) - trad - u.size
@@ -1478,6 +1887,11 @@ func clamp_walk(p: Vector2, r: float) -> Vector2:
 		# поперёк моста уже стояла на острове: иначе она застревала на стыке моста и площади.
 		var rin := ISLAND_R - r
 		var a_min: float = min(BRIDGE_START + r, sqrt(max(rin * rin - (BRIDGE_HW - r) * (BRIDGE_HW - r), 0.0)) - 2.0)
+		if wing_open[b] and a > BRIDGE_END - 60.0:
+			# тёмный путь за гнездом: уже моста
+			var hw: float = float(C_wing.half_width)
+			c = clamp(c, -hw + r, hw - r) if a > BRIDGE_END + 40.0 else c
+			return bridge_point(b, clamp(a, a_min, wing_end() - r), c)
 		return bridge_point(b, clamp(a, a_min, BRIDGE_END - r), c)
 	var q := LH + (p - LH).limit_length(ISLAND_R - r)
 	return q
@@ -1540,6 +1954,11 @@ func _draw() -> void:
 			continue
 		var pts := PackedVector2Array([bridge_point(bi, BRIDGE_START, -BRIDGE_HW), bridge_point(bi, BRIDGE_END, -BRIDGE_HW), bridge_point(bi, BRIDGE_END, BRIDGE_HW), bridge_point(bi, BRIDGE_START, BRIDGE_HW)])
 		draw_colored_polygon(pts, Color(0.28, 0.27, 0.3))
+		if wing_open[bi]:
+			var hw: float = float(C_wing.half_width)
+			draw_colored_polygon(PackedVector2Array([bridge_point(bi, BRIDGE_END, -hw), bridge_point(bi, wing_end(), -hw), bridge_point(bi, wing_end(), hw), bridge_point(bi, BRIDGE_END, hw)]), Color(0.16, 0.14, 0.2))
+			draw_circle(torch_pos(bi), 10, Color(1, 0.7, 0.3) if torch_lit[bi] else Color(0.4, 0.3, 0.2))
+			draw_circle(fire_pos(bi), 22, Color(1, 0.6, 0.2).lerp(Color(0.3, 0.2, 0.15), 1.0 - fire[bi]))
 
 	# Лавки: здание и круг, в котором можно торговать
 	for sh in shops:

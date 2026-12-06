@@ -74,6 +74,8 @@ func _ready() -> void:
 			# превью прицела: --aim=N,dx,dy — палец зажал умение N и увёл на dx,dy (ед. HUD)
 			var v := a.substr(6).split(",")
 			preview_aim = [int(v[0]), Vector2(float(v[1]), float(v[2]))]
+		elif a.begins_with("--fx-tip="):
+			fx_preview = a.substr(9)   # превью подсказки эффекта: --fx-tip=b:avatar / shield / dark / +more
 		elif a == "--shop":
 			shop_open = true
 		elif a == "--game-menu":
@@ -180,6 +182,8 @@ func _input(event: InputEvent) -> void:
 			shop_drag = {"i": event.index, "y": event.position.y, "s": shop_scroll}
 		if event.pressed:
 			var id = hit(event.position)
+			if fx_sel != "" and not (id is String and id.begins_with("fx:")):
+				fx_sel = ""   # тап мимо иконок закрывает подсказку эффекта и работает как обычно
 			if id == "attack" and attack_index == -1 and game != null and game.state == "play" and not main.picking and not help_open:
 				# атака: держим, пока палец на кнопке; долгое нажатие переключает авто-атаку
 				attack_index = event.index
@@ -423,6 +427,11 @@ func press(id: String) -> void:
 		if OS.has_feature("web"):
 			JavaScriptBridge.eval("window.lmToggleFullscreen && window.lmToggleFullscreen()", true)
 		return
+	if id.begins_with("fx:"):
+		var e := id.substr(3)
+		fx_sel = "" if fx_sel == e else e
+		fx_sel_ms = Time.get_ticks_msec()
+		return
 	if id == "help":
 		help_page = "grow"
 		help_open = not help_open
@@ -661,6 +670,16 @@ const STAT_COL := {"power": Color(0.95, 0.45, 0.35), "agility": Color(0.45, 0.9,
 
 
 var fake_ins := {}
+var fx_sel := ""        # открытая подсказка эффекта (id) или "+more"
+var fx_preview := ""    # превью: --fx-tip=id
+var fx_sel_ms := 0      # когда открыли: сама закрывается через FX_TIP_MS
+var fx_max := {}        # id эффекта -> полная длительность (для кольца-таймера)
+var fx_last := {}       # id -> прошлый остаток (новый каст — длительность заново)
+var fx_icons := {}      # id -> центр иконки (подсказка встаёт под ней)
+var fx_hidden: Array = []  # не влезли в ряд: в подсказке «+N»
+const FX_CELL := 44.0
+const FX_R := 18.0
+const FX_TIP_MS := 6000
 var cd_prev := {}       # прошлый остаток кулдауна по кнопке: ловим момент готовности
 var ready_flash := {}   # кнопка -> мс, когда умение стало готово (вспышка)
 ## Масштаб всего HUD: на телефоне кнопки крупнее (по плейтесту «всё очень мелкое»). HUD рисуется
@@ -776,10 +795,13 @@ func _draw_p() -> void:
 	if game.amber > 0:
 		icon_tex("amber", Vector2(L + nsl * 44 + 14, T + 128), 24, Color(1.0, 0.65, 0.2))
 		text(Vector2(L + nsl * 44 + 28, T + 135), str(game.amber), 18, Color(1.0, 0.75, 0.35))
-	# Тьма своего героя: видна, только когда копится (вне света Маяка)
+	# Баффы и дебафы своего героя: иконки в ряд справа от вещей, тап — подсказка
 	var me = game.local_hero()
+	var fx_x: float = L + nsl * 44 + (74 if game.amber > 0 else 10)
+	fx_x = draw_effects(me, fx_x, T + 108, R - (420.0 if me and me.dark >= 1.0 else 60.0))
+	# Тьма своего героя: видна, только когда копится (вне света Маяка)
 	if me and me.dark >= 1.0:
-		var dx: float = L + nsl * 44 + (74 if game.amber > 0 else 10)
+		var dx: float = fx_x
 		var lvl: int = game.dark_level(me)
 		var dt: Dictionary = game.dark_tier(me)
 		var tip := "Тьма · вернись в свет"
@@ -810,6 +832,16 @@ func _draw_p() -> void:
 	var sub := "%s · угроза %d · волна %d через %s" % [game.fmt_time(game.time), game.tier, game.wave_n + 1, game.fmt_time(ceil(to_wave))]
 	if game.storm:
 		sub = "ШТОРМ · погасите гнездо до %s" % game.fmt_time(game.C_tl.storm_deadline)
+	var wme = game.local_hero()
+	var wb: int = wme.slot if wme else 0
+	if game.wing_open[wb]:
+		# крыло открыто: цель — костёр в конце тёмного пути
+		if game.fire[wb] >= 1.0:
+			sub = "Костёр горит · ждём остальных"
+		elif game.fire[wb] > 0.0:
+			sub = "Разжигаем костёр · %d%%" % int(game.fire[wb] * 100)
+		else:
+			sub = "Тёмный путь · зажги костёр в конце" if not game.torch_lit[wb] else "Факел горит · дальше костёр"
 	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 58), sub, 16, MIST.lightened(0.4) if game.storm else INK)
 
 	# --- Справа сверху: золото и служебные кнопки ---
@@ -876,6 +908,10 @@ func _draw_p() -> void:
 	cancel_c = C + Vector2(10, -270)
 	draw_aim_stick()
 
+	# --- Подсказка эффекта (тап по иконке баффа) ---
+	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
+	draw_effect_tip(me, S)
+
 	# --- Меню под кнопкой ---
 	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
 	if menu_open and game.state == "play" and not main.picking:
@@ -929,6 +965,130 @@ func _draw_p() -> void:
 		text_c(Vector2(S.x / 2, S.y / 2 + 14), "Время %s   Убийств %d   Уровень %d" % [game.fmt_time(game.time), game.kills, game.level], 18, Color(0.8, 0.78, 0.88))
 		big_btn("restart", Rect2(S.x / 2 - 250, S.y / 2 + 50, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
 		big_btn("end_home", Rect2(S.x / 2 + 10, S.y / 2 + 50, 240, 60), "На главную", false)
+
+
+# ================= Баффы и дебафы у рамки героя =================
+
+const FX_KIND_COL := {"buff": Color(0.5, 0.92, 0.5), "debuff": Color(1.0, 0.42, 0.62), "aura": Color(0.86, 0.69, 0.36)}
+
+## Ряд иконок эффектов с x0 вправо, не дальше x_max. Возвращает x, где ряд кончился.
+func draw_effects(h, x0: float, y: float, x_max: float) -> float:
+	fx_icons.clear()
+	fx_hidden.clear()
+	if h == null or game.state != "play":
+		fx_max.clear()
+		return x0
+	var list: Array = game.hero_effects(h)
+	var seen := {}
+	for e in list:
+		var id: String = e[0]
+		var t: float = e[1]
+		seen[id] = true
+		# полная длительность: самое большое время с появления; заново, если эффект обновили
+		if t > 0.0 and (not fx_max.has(id) or t > float(fx_last.get(id, 0.0)) + 0.3):
+			fx_max[id] = t
+		fx_last[id] = t
+	for k in fx_max.keys():
+		if not seen.has(k):
+			fx_max.erase(k)
+			fx_last.erase(k)
+	var fit: int = max(1, int((x_max - x0) / FX_CELL))
+	if list.size() > fit:
+		fit -= 1   # место под «+N»
+	var x := x0
+	for i in list.size():
+		var e: Array = list[i]
+		if i >= fit:
+			fx_hidden.append(e)
+			continue
+		var c := Vector2(x + FX_CELL / 2 - 2, y + 20)
+		fx_icon(h, String(e[0]), float(e[1]), c)
+		x += FX_CELL
+	if not fx_hidden.is_empty():
+		var c := Vector2(x + FX_CELL / 2 - 2, y + 20)
+		draw_circle(c, FX_R, Color(0.1, 0.08, 0.13, 0.92))
+		draw_arc(c, FX_R, 0, TAU, 32, GOLD, 2, true)
+		text_c(c + Vector2(0, 6), "+%d" % fx_hidden.size(), 16, INK)
+		buttons.append({"id": "fx:+more", "c": c, "r": FX_R + 4})
+		fx_icons["+more"] = c
+		x += FX_CELL
+	if fx_preview != "" and fx_icons.has(fx_preview):
+		fx_sel = fx_preview
+		fx_sel_ms = Time.get_ticks_msec()
+	if fx_sel != "" and (not fx_icons.has(fx_sel) or Time.get_ticks_msec() - fx_sel_ms > FX_TIP_MS):
+		fx_sel = ""   # эффект кончился или подсказка висит долго
+	return x + (6.0 if x > x0 else 0.0)
+
+
+func fx_icon(h, id: String, t: float, c: Vector2) -> void:
+	var info: Dictionary = game.effect_info(h, id)
+	var kc: Color = FX_KIND_COL.get(info.kind, GOLD)
+	var sel := fx_sel == id
+	draw_circle(c, FX_R + 2, Color(0.04, 0.03, 0.06, 0.95))
+	draw_circle(c, FX_R, Color(0.2, 0.08, 0.14, 0.95) if info.kind == "debuff" else Color(0.12, 0.1, 0.16, 0.95))
+	if not icon_tex(String(info.icon), c, FX_R * 1.3, info.col):
+		draw_circle(c, FX_R * 0.35, info.col)
+	if t > 0.0:
+		# кольцо-таймер: тает по часовой стрелке; последние 3 с мигает
+		var full: float = max(float(fx_max.get(id, t)), t)
+		var k: float = clamp(t / full, 0.0, 1.0)
+		draw_arc(c, FX_R, 0, TAU, 32, Color(kc, 0.25), 3, true)
+		var a := 1.0 if t > 3.0 else 0.55 + 0.45 * absf(sin(Time.get_ticks_msec() / 160.0))
+		draw_arc(c, FX_R, -PI / 2, -PI / 2 + TAU * k, 32, Color(kc, a), 3.5, true)
+		# секунды в уголке
+		var bc := c + Vector2(FX_R * 0.72, FX_R * 0.72)
+		draw_circle(bc, 9, Color(0.05, 0.04, 0.07, 0.95))
+		text_c(bc + Vector2(0, 4.5), str(int(ceil(t))), 12, INK)
+	else:
+		draw_arc(c, FX_R, 0, TAU, 32, kc, 2.5 if info.kind != "aura" else 1.5, true)
+	if sel:
+		draw_arc(c, FX_R + 4, 0, TAU, 32, GOLD_HI, 2, true)
+	buttons.append({"id": "fx:" + id, "c": c, "r": FX_R + 4})
+	fx_icons[id] = c
+
+
+## Подсказка под иконкой: что делает эффект и сколько ещё продлится.
+func draw_effect_tip(h, S: Vector2) -> void:
+	if fx_sel == "" or h == null or not fx_icons.has(fx_sel):
+		return
+	var c: Vector2 = fx_icons[fx_sel]
+	var W := 330.0
+	var rows: Array = []   # [текст, размер, цвет]
+	if fx_sel == "+more":
+		rows.append(["Ещё эффекты", 18, GOLD_HI])
+		for e in fx_hidden:
+			var inf: Dictionary = game.effect_info(h, String(e[0]))
+			rows.append([String(inf.name) + ("  · %s с" % int(ceil(e[1])) if e[1] > 0.0 else ""), 15, FX_KIND_COL.get(inf.kind, INK)])
+	else:
+		var t := -1.0
+		for e in game.hero_effects(h):
+			if e[0] == fx_sel:
+				t = e[1]
+		var info: Dictionary = game.effect_info(h, fx_sel)
+		var kc: Color = FX_KIND_COL.get(info.kind, GOLD)
+		rows.append([String(info.name), 19, info.col.lerp(INK, 0.25)])
+		rows.append([{"buff": "Бафф", "debuff": "Дебафф", "aura": "Аура"}[info.kind], 13, kc])
+		for ln in info.lines:
+			for w in wrap_lines(String(ln), 15, W - 28, 3):
+				rows.append([w, 15, INK])
+		if t > 0.0:
+			rows.append(["Осталось: %s с" % game._num(snappedf(t, 0.1) if t < 10.0 else ceil(t)), 16, GOLD_HI])
+		elif String(info.until) != "":
+			for w in wrap_lines(String(info.until), 14, W - 28, 2):
+				rows.append([w, 14, Color(0.8, 0.78, 0.88)])
+	var hgt := 16.0
+	for r in rows:
+		hgt += float(r[1]) + 7.0
+	var x: float = clamp(c.x - 30.0, 8.0, S.x - W - 8.0)
+	var tr := Rect2(x, c.y + FX_R + 10, W, hgt)
+	# хвостик к иконке
+	draw_colored_polygon(PackedVector2Array([Vector2(c.x - 9, tr.position.y + 1), Vector2(c.x + 9, tr.position.y + 1), Vector2(c.x, tr.position.y - 9)]), GOLD)
+	panel(tr, 12, FX_KIND_COL.get(game.effect_info(h, fx_sel).kind, GOLD) if fx_sel != "+more" else GOLD, Color(0.08, 0.06, 0.11, 0.96))
+	buttons.append({"id": "fx:" + fx_sel, "rect": tr})   # тап по подсказке закрывает её
+	var yy := tr.position.y + 8
+	for r in rows:
+		yy += float(r[1]) + 7.0
+		text(Vector2(x + 14, yy - 4), String(r[0]), int(r[1]), r[2])
 
 
 ## Меню: в одиночной игре «Продолжить» и скорость, дальше звук, экран, подсказка, «Заново»/«Выйти».
