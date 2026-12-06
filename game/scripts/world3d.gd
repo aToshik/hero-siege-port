@@ -133,6 +133,7 @@ func _ready() -> void:
 	spellfx.mobile = mobile
 	add_child(spellfx)
 	update_camera(1.0)
+	start_warmup()
 
 
 # ======================= Сборка мира =======================
@@ -1026,6 +1027,7 @@ func _process(delta: float) -> void:
 	var rd := delta  # реальное время кадра уже умножено на time_scale движком
 	prewarm_step()
 	prewarm_step()
+	warmup_step()
 	Prof.begin("w.hero"); sync_hero(rd); Prof.end("w.hero")
 	Prof.begin("w.units"); sync_units(rd); Prof.end("w.units")
 	Prof.begin("w.fx"); consume_fx(); update_effects(rd); sync_zones(rd); Prof.end("w.fx")
@@ -1118,6 +1120,79 @@ func release_visual(kind: String, v: Dictionary) -> void:
 	if not pools.has(kind):
 		pools[kind] = []
 	pools[kind].append(v)
+
+
+# ======================= Прогрев =======================
+## Первый показ каждого эффекта тормозил: браузер (на iPhone — особенно) компилирует шейдер
+## при первой отрисовке материала. Пока игрок в меню/выборе героя (3D закрыто интерфейсом),
+## рисуем у камеры по разу все эффекты умений, частицы, зоны, кровь и модели тварей, потом убираем.
+var warm_frames := -1
+var warm_zones: Array = []
+var warm_pps: Array = []
+
+func start_warmup() -> void:
+	if "fx" in off:
+		return
+	warm_frames = 4
+	var p: Vector3 = cam_target
+	var to := p + Vector3(3, 0, 0)
+	spellfx.quiet = true
+	var ids: Array = []
+	var hc: Dictionary = Cfg.load_json("heroes")
+	var hs: Dictionary = hc.get("heroes", hc)
+	for k in hs:
+		if hs[k] is Dictionary:
+			for a in hs[k].get("abilities", []):
+				ids.append(String(a.id))
+	for id in ids:
+		spellfx.on_cast(id, p, to, 120.0)
+	for rec in spellfx.RECIPES:
+		spellfx.burst(rec, p + Vector3(0, 1, 0), Color.WHITE)
+	spellfx.on_bolt_strike(p, 1.5)
+	spellfx.on_shell(p)
+	spellfx.on_impact(p, 0.5)
+	spellfx.heal_pulse(p, true)
+	spellfx.on_nest_die(p)
+	spellfx.quiet = false
+	for id in ids + ["wall"]:
+		var z := {"type": id, "pos": game.LH + Vector2(120, 0), "r": 90.0, "col": Color(1, 0.8, 0.5), "t": 5.0,
+			"hp": 100.0, "max_hp": 100.0, "x": game.LH.x + 120.0, "b": 0, "dir": Vector2(1, 0)}
+		var v := make_zone(z)
+		warm_zones.append(v.root)
+	if gore:
+		gore.hit(p + Vector3(0, 1, 0), Vector3(1, 0, 0), gore.VIOLET, 1.0)
+		gore.death(p, gore.RED, true)
+	# на выборе героя время стоит (time_scale = 0) — частицы сами не появятся, просчитаем их сразу
+	var pps: Array = []
+	for b in spellfx.bursts:
+		pps.append(b.node)
+	for r in warm_zones:
+		pps.append_array(r.find_children("*", "CPUParticles3D", true, false))
+	for pp in pps:
+		pp.preprocess = 0.3
+		pp.restart()
+	warm_pps = pps
+	for kind in CREATURES:
+		if not prewarm.has(kind):
+			prewarm[kind] = 1
+
+
+func warmup_step() -> void:
+	if warm_frames < 0:
+		return
+	warm_frames -= 1
+	if warm_frames >= 0:
+		return
+	for pp in warm_pps:
+		if is_instance_valid(pp):
+			pp.preprocess = 0.0
+	warm_pps.clear()
+	spellfx.flush()
+	for r in warm_zones:
+		r.queue_free()
+	warm_zones.clear()
+	if gore:
+		gore.clear()
 
 
 ## Заранее создаём модели тварей, по несколько за кадр, пока игрок выбирает героя.
