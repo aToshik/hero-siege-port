@@ -452,7 +452,7 @@ func step(delta: float) -> void:
 	if not storm and time >= float(C_tl.storm_start):
 		storm = true
 		next_wave_at = min(next_wave_at, time + float(C_tl.get("storm_wave_interval", C_tl.big_wave_interval)))
-		announce("ШТОРМ! Гнездо уязвимо. Погасите его до %s" % fmt_time(C_tl.storm_deadline))
+		announce(("ШТОРМ! Гнездо уязвимо. Погасите его до %s" if bool(C_tl.get("storm_gold", true)) else "ШТОРМ! Погасите гнездо до %s. Пока оно цело, твари не дают золота") % fmt_time(C_tl.storm_deadline))
 	if storm and nests_alive() > 0:
 		light -= float(C_tl.storm_drain_per_sec) * delta
 		if time >= float(C_tl.storm_deadline) and nests_alive() > 0:
@@ -988,6 +988,17 @@ func nests_alive() -> int:
 	return n
 
 
+## В Шторм золото за тварей не начисляется, пока цело гнездо моста, с которого они пришли
+## (run_timeline.storm_gold = false). Погасили гнездо — его мост снова платит.
+func storm_no_gold(b: int) -> bool:
+	if not storm or bool(C_tl.get("storm_gold", true)):
+		return false
+	for ns in nests:
+		if int(ns.bridge) == b:
+			return ns.hp > 0
+	return false
+
+
 func nearest_nest(p: Vector2) -> Dictionary:
 	var best: Dictionary = nests[0] if nests.size() > 0 else {}
 	var bd := INF
@@ -1335,10 +1346,13 @@ func kill(u: Unit) -> void:
 	abil.on_kill(u)
 	kills += 1
 	var gg := int(round(u.gold * float(C_tl.get("gold_mult", 1.0))))
+	if storm_no_gold(u.bridge):
+		gg = 0  # в Шторм твари не платят, пока гнездо их моста цело
 	gold += gg
 	H.earned += gg
 	gain_amber(u)
-	add_text(u.pos, "+%d" % gg, Color(1, 0.85, 0.3))
+	if gg > 0:
+		add_text(u.pos, "+%d" % gg, Color(1, 0.85, 0.3))
 	gain_xp(u.xp)
 	use_hero(prev)
 
