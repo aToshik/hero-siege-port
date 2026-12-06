@@ -235,26 +235,33 @@ func draw_lobby(S: Vector2) -> void:
 	# Выбор Смотрителя
 	var heroes: Array = SessionScript.playable_heroes()
 	var my: Dictionary = session.slots[session.my_slot] if session.my_slot >= 0 else {}
-	var hw := 210.0
-	var hx := S.x / 2 - (heroes.size() * hw + (heroes.size() - 1) * 12) / 2
+	# больше шести героев — два ряда карточек поменьше
+	var per_row: int = heroes.size() if heroes.size() <= 6 else int(ceil(heroes.size() / 2.0))
+	var two: bool = per_row < heroes.size()
+	var hw: float = 210.0 if not two else min(200.0, (S.x - 40 - (per_row - 1) * 10) / per_row)
+	var hh := 64.0 if not two else 52.0
+	var dy := 0.0 if not two else 50.0   # на сколько ниже уходит низ экрана
 	text_c(Vector2(S.x / 2, 418), "Твой Смотритель", 18, DIM)
 	for k in heroes.size():
 		var key: String = heroes[k]
-		var r := Rect2(hx + k * (hw + 12), 432, hw, 64)
+		var row := k / per_row
+		var in_row: int = min(per_row, heroes.size() - row * per_row)
+		var hx: float = S.x / 2 - (in_row * hw + (in_row - 1) * 10) / 2
+		var r := Rect2(hx + (k % per_row) * (hw + 10), 432 + row * (hh + 8), hw, hh)
 		var sel: bool = my.get("hero", "") == key
 		buttons.append({"id": "hero_" + key, "rect": r})
 		panel(r, 12, GOLD_HI if sel else Color(GOLD, 0.5), Color(0.45, 0.33, 0.12, 0.95) if sel else PANEL, 3 if sel else 2)
-		portrait(r.position + Vector2(34, 32), key, 0.75)
-		text(r.position + Vector2(66, 39), hero_name(key), 17, INK)
+		portrait(r.position + Vector2(hh / 2 + 2, hh / 2), key, 0.75 * hh / 64.0)
+		text(r.position + Vector2(hh + 2, hh / 2 + 7), hero_name(key), 17 if not two else 15, INK)
 
 	# Низ: мосты и кнопка
-	text_c(Vector2(S.x / 2, 532), "Откроется мостов: %d из 4. Остальные укроет Мгла." % n, 16, DIM)
+	text_c(Vector2(S.x / 2, 532 + dy), "Откроется мостов: %d из 4. Остальные укроет Мгла." % n, 16, DIM)
 	if session.is_host:
 		var ok: bool = session.can_start()
-		big_btn("start", Rect2(S.x / 2 - 150, 552, 300, 62), "В бой" if ok else "Ждём готовности", ok)
+		big_btn("start", Rect2(S.x / 2 - 150, 552 + dy, 300, 62), "В бой" if ok else "Ждём готовности", ok)
 	else:
 		var rd: bool = my.get("ready", false)
-		big_btn("ready", Rect2(S.x / 2 - 150, 552, 300, 62), "Не готов" if rd else "Готов", not rd)
+		big_btn("ready", Rect2(S.x / 2 - 150, 552 + dy, 300, 62), "Не готов" if rd else "Готов", not rd)
 
 
 func hero_name(key: String) -> String:

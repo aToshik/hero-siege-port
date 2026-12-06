@@ -41,6 +41,7 @@ var bench_t := 0.0
 var bench_frames := 0
 var force_pick := false
 var preview_pos := Vector2.ZERO
+var preview_hp := -1.0  # превью: --hero-hp=0.3 — доля здоровья героя на старте (видно лечение у Маяка)
 var picking := false   # экран выбора героя
 var picked_once := false
 var session          # кооп-сессия (net/session.gd), живёт дольше одного забега
@@ -72,6 +73,8 @@ func _ready() -> void:
 		elif a.begins_with("--hero-pos="):
 			var xy := a.substr(11).split(",")
 			preview_pos = Vector2(float(xy[0]), float(xy[1]))
+		elif a.begins_with("--hero-hp="):
+			preview_hp = float(a.substr(10))
 		elif a.begins_with("--off="):
 			off = a.substr(6).split(",")
 		elif a.begins_with("--ui-scale="):
@@ -344,6 +347,8 @@ func start(hk := "") -> void:
 	game.hud = hud
 	if preview_pos != Vector2.ZERO:
 		game.hero_pos = preview_pos
+	if preview_hp >= 0.0:
+		game.hero_hp = game.d.max_hp * preview_hp
 
 
 # --- Качество 3D: держим не больше ~1 Мп в 3D и снижаем, если кадров мало ---

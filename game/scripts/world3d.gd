@@ -22,6 +22,10 @@ const CREATURES := {
 	"ranged": {"scene": "res://assets/creatures/Skeleton_Rogue.glb", "weapon": "res://assets/creatures/Skeleton_Crossbow.gltf", "attack": "Shoot", "scale": 0.85, "move": "Walk"},
 	"wave": {"scene": "res://assets/creatures/Skeleton_Warrior.glb", "weapon": "res://assets/creatures/Skeleton_Axe.gltf", "shield": "res://assets/creatures/Skeleton_Shield_Small_A.gltf", "attack": "Chop", "scale": 1.15, "move": "Run"},
 	"herald": {"scene": "res://assets/creatures/Skeleton_Mage.glb", "weapon": "res://assets/creatures/Skeleton_Staff.gltf", "attack": "Cast", "scale": 1.45, "move": "Walk"},
+	# призывы Смотрителей: двойник Мглореза — его модель в цвете Мглы; псы и орёл собраны кодом (make_beast)
+	"clone": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["Knife", "Knife_Offhand"], "attack": "DualChop", "scale": 1.15, "move": "Run", "tint": Color(0.6, 0.68, 1.0), "texture": "res://assets/heroes/rogue_mist_texture.png"},
+	"hound": {"beast": "hound", "attack": "Chop", "scale": 1.0, "move": "Run"},
+	"eagle": {"beast": "eagle", "attack": "Chop", "scale": 1.0, "move": "Run"},
 }
 
 var game
@@ -948,11 +952,23 @@ func build_hero() -> void:
 
 func spawn_unit_visual(u) -> Dictionary:
 	var c: Dictionary = CREATURES.get(u.kind, CREATURES.melee)
-	var n := make_character(c.scene, [], c.scale)
-	attach(n, c.weapon, "handslot.r")
-	if c.has("shield"):
-		attach(n, c.shield, "handslot.l")
-	tint(n, BONE if u.kind != "herald" else Color(0.75, 0.5, 0.6))
+	var n: Node3D
+	if c.has("beast"):
+		n = make_beast(String(c.beast))
+	else:
+		n = make_character(c.scene, c.get("keep", []), c.scale)
+		if c.has("weapon"):
+			attach(n, c.weapon, "handslot.r")
+		if c.has("shield"):
+			attach(n, c.shield, "handslot.l")
+		tint(n, c.get("tint", BONE if u.kind != "herald" else Color(0.75, 0.5, 0.6)))
+		if c.has("texture"):
+			var tx: Texture2D = load(c.texture)
+			for mi in n.find_children("*", "MeshInstance3D", true, false):
+				for si in (mi as MeshInstance3D).mesh.get_surface_count():
+					var om = mi.get_surface_override_material(si)
+					if om is BaseMaterial3D:
+						om.albedo_texture = tx
 	var rim = null
 	var ap := anim_of(n)
 	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -1002,6 +1018,11 @@ func sync_hero(delta: float) -> void:
 			continue
 		var p: Vector2 = h.pos
 		v.node.position = to3(p)
+		var ghost: bool = h.stealth_t > 0.0
+		if ghost != v.get("ghost", false):
+			v["ghost"] = ghost
+			for mi in v.node.find_children("*", "MeshInstance3D", true, false):
+				(mi as GeometryInstance3D).transparency = 0.65 if ghost else 0.0
 		# ранили: красные брызги, не чаще раза в 0,25 с
 		var hp: float = h.hp
 		v["blood_cd"] = float(v.get("blood_cd", 0.0)) - delta
@@ -1011,6 +1032,14 @@ func sync_hero(delta: float) -> void:
 			var mhp: float = float(h.d.get("max_hp", 200.0)) if h.d is Dictionary else 200.0
 			gore.hit(to3(p, 1.0), hd, gore.RED, clamp((float(v.get("prev_hp", hp)) - hp) / max(mhp, 1.0) * 6.0, 0.2, 1.0))
 		v["prev_hp"] = hp
+		# лечение в свете Маяка: золотисто-зелёные искры и кольцо у ног, пока здоровье не полное
+		var mhp2: float = float(h.d.get("max_hp", 200.0)) if h.d is Dictionary else 200.0
+		v["heal_cd"] = float(v.get("heal_cd", 0.0)) - delta
+		var healing: bool = p.distance_to(game.LH) < game.ISLAND_R and hp < mhp2 - 0.5
+		if healing and v.heal_cd <= 0.0:
+			v.heal_cd = 0.45
+			spellfx.heal_pulse(to3(p), not v.get("was_healing", false))
+		v["was_healing"] = healing
 		var moved: bool = p.distance_to(v.last_pos) > 0.5
 		var face: Vector2 = h.dir
 		v.moving = moved
@@ -1095,10 +1124,13 @@ func sync_units(delta: float) -> void:
 		n.position = to3(u.pos)
 		var ap: AnimationPlayer = v.anim
 		var attacked: bool = u.cd_left > v.prev_cd + 0.01
+		v["ally"] = u.ally
 		if attacked:
-			# удар: смотрим на цель (герой рядом или Маяк)
+			# удар: смотрим на цель (герой рядом или Маяк; у призыва — ближайшая тварь)
 			var th = game.nearest_hero(u.pos, game.AGGRO_R * 1.8)
 			var tgt: Vector2 = th.pos if th != null else game.LH
+			if u.ally:
+				tgt = nearest_foe(u.pos, tgt)
 			var dir: Vector2 = tgt - u.pos
 			n.rotation.y = atan2(dir.x, dir.y)
 			play(ap, v.cfg.attack, 0.05, 1.4)
@@ -1134,6 +1166,12 @@ func sync_units(delta: float) -> void:
 	for u in units.keys():
 		if not alive.has(u):
 			var v: Dictionary = units[u]
+			if v.get("ally", false):
+				# призыв ушёл: дымка Мглы, без тела и крови
+				puff(v.prev, Color(0.55, 0.65, 1.0))
+				release_visual(v.kind, v)
+				units.erase(u)
+				continue
 			play(v.anim, "Death", 0.05, 1.3)
 			# с кровью тела лежат дольше; без неё — как раньше, сразу уходят в Мглу
 			corpses.append({"v": v, "t": CORPSE_T if Settings.gore else 1.6, "anim_t": 1.2})
@@ -1195,6 +1233,8 @@ func consume_fx() -> void:
 			spellfx.on_cast(String(f.get("id", "")), to3(f.p), to3(f.get("to", f.p)), float(f.get("r", 100.0)))
 		elif f.type == "impact":
 			spellfx.on_impact(to3(f.p), float(f.get("k", 0.4)))
+		elif f.type == "shell_hit":
+			spellfx.on_shell(to3(f.p))
 		elif f.type == "nest_die":
 			spellfx.on_nest_die(to3(f.p))
 		elif f.type == "ring":
@@ -1662,3 +1702,149 @@ func ground_at(sp: Vector2):
 
 func is_visible_at(p: Vector2, h: float) -> bool:
 	return not cam.is_position_behind(to3(p, h))
+
+
+## Ближайшая к p тварь (для поворота призыва при ударе); нет — def.
+func nearest_foe(p: Vector2, def: Vector2) -> Vector2:
+	var best := def
+	var bd := 300.0
+	for o in game.enemies:
+		if not o.ally:
+			var dd: float = o.pos.distance_to(p)
+			if dd < bd:
+				bd = dd
+				best = o.pos
+	return best
+
+
+var beast_mats := {}
+func beast_mat(c: Color, glow := false) -> StandardMaterial3D:
+	var key := [c, glow]
+	if not beast_mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.roughness = 0.85
+		if glow:
+			m.emission_enabled = true
+			m.emission = c
+			m.emission_energy_multiplier = 2.0
+		beast_mats[key] = m
+	return beast_mats[key]
+
+
+func part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, nm := "") -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if nm != "":
+		mi.name = nm
+	parent.add_child(mi)
+	return mi
+
+
+func pivot(parent: Node3D, pos: Vector3, nm: String) -> Node3D:
+	var n := Node3D.new()
+	n.name = nm
+	n.position = pos
+	parent.add_child(n)
+	return n
+
+
+func bx(x: float, y: float, z: float) -> BoxMesh:
+	var m := BoxMesh.new()
+	m.size = Vector3(x, y, z)
+	return m
+
+
+## Звери Псаря собраны из простых форм в духе low-poly KayKit, анимации — ключами по узлам
+## (Run, Idle, Chop — укус/пике, Death), чтобы sync_units вёл их как скелетов.
+func make_beast(kind: String) -> Node3D:
+	var root := Node3D.new()
+	var body := pivot(root, Vector3.ZERO, "Body")
+	var ap := AnimationPlayer.new()
+	ap.name = "AnimationPlayer"
+	root.add_child(ap)
+	var lib := AnimationLibrary.new()
+	if kind == "hound":
+		var fur := beast_mat(Color(0.33, 0.33, 0.4))
+		var dark := beast_mat(Color(0.18, 0.18, 0.24))
+		var eye := beast_mat(Color(1.0, 0.75, 0.3), true)
+		part(body, bx(0.42, 0.42, 0.95), fur, Vector3(0, 0.62, 0))
+		part(body, bx(0.46, 0.46, 0.4), dark, Vector3(0, 0.68, 0.3))   # загривок
+		var head := pivot(body, Vector3(0, 0.88, 0.55), "Head")
+		part(head, bx(0.34, 0.32, 0.34), fur, Vector3.ZERO)
+		part(head, bx(0.2, 0.16, 0.26), dark, Vector3(0, -0.06, 0.26))
+		for sx in [-1, 1]:
+			var ear := PrismMesh.new()
+			ear.size = Vector3(0.1, 0.18, 0.08)
+			part(head, ear, dark, Vector3(0.11 * sx, 0.24, -0.06))
+			part(head, bx(0.06, 0.05, 0.02), eye, Vector3(0.09 * sx, 0.05, 0.17))
+		var tail := pivot(body, Vector3(0, 0.75, -0.48), "Tail")
+		part(tail, bx(0.08, 0.08, 0.4), dark, Vector3(0, 0.08, -0.18)).rotation.x = -0.5
+		var legs := {"LegFL": Vector3(-0.14, 0.45, 0.34), "LegFR": Vector3(0.14, 0.45, 0.34), "LegBL": Vector3(-0.14, 0.45, -0.34), "LegBR": Vector3(0.14, 0.45, -0.34)}
+		for nm in legs:
+			var lg := pivot(body, legs[nm], nm)
+			part(lg, bx(0.12, 0.45, 0.12), dark, Vector3(0, -0.22, 0))
+		lib.add_animation("Run", beast_anim(0.42, true, [
+			["Body", "position:y", [0.0, 0.06, 0.0, 0.06, 0.0]],
+			["LegFL", "rotation:x", [0.7, -0.7, 0.7]], ["LegBR", "rotation:x", [0.7, -0.7, 0.7]],
+			["LegFR", "rotation:x", [-0.7, 0.7, -0.7]], ["LegBL", "rotation:x", [-0.7, 0.7, -0.7]],
+			["Tail", "rotation:y", [0.4, -0.4, 0.4]]]))
+		lib.add_animation("Idle", beast_anim(1.2, true, [["Head", "rotation:x", [0.0, 0.12, 0.0]], ["Tail", "rotation:y", [0.3, -0.3, 0.3]]]))
+		lib.add_animation("Chop", beast_anim(0.35, false, [["Body", "position:z", [0.0, 0.25, 0.0]], ["Head", "rotation:x", [0.0, 0.5, -0.2, 0.0]]]))
+		lib.add_animation("Death", beast_anim(0.6, false, [["Body", "rotation:z", [0.0, 1.5]], ["Body", "position:y", [0.0, -0.25]]]))
+	else:
+		var feather := beast_mat(Color(0.36, 0.28, 0.22))
+		var white := beast_mat(Color(0.92, 0.9, 0.85))
+		var beak := beast_mat(Color(1.0, 0.72, 0.2))
+		body.position.y = 2.4   # парит над полем
+		var sp := SphereMesh.new()
+		sp.radius = 0.3
+		sp.height = 0.6
+		sp.radial_segments = 8
+		sp.rings = 4
+		part(body, sp, feather, Vector3.ZERO).scale = Vector3(1.0, 0.8, 1.7)
+		var hs := SphereMesh.new()
+		hs.radius = 0.2
+		hs.height = 0.4
+		hs.radial_segments = 8
+		hs.rings = 4
+		part(body, hs, white, Vector3(0, 0.12, 0.5))
+		var bk := PrismMesh.new()
+		bk.size = Vector3(0.1, 0.18, 0.12)
+		part(body, bk, beak, Vector3(0, 0.08, 0.72)).rotation.x = PI / 2
+		part(body, bx(0.34, 0.05, 0.4), feather, Vector3(0, 0.0, -0.6))
+		for sx in [-1, 1]:
+			var w := pivot(body, Vector3(0.2 * sx, 0.05, 0.05), "WingL" if sx < 0 else "WingR")
+			part(w, bx(1.1, 0.05, 0.42), feather, Vector3(0.55 * sx, 0, 0))
+			part(w, bx(0.4, 0.04, 0.3), white, Vector3(1.0 * sx, 0, -0.04))
+		lib.add_animation("Run", beast_anim(0.5, true, [
+			["WingL", "rotation:z", [0.5, -0.6, 0.5]], ["WingR", "rotation:z", [-0.5, 0.6, -0.5]],
+			["Body", "position:y", [2.4, 2.25, 2.4]]]))
+		lib.add_animation("Idle", beast_anim(0.9, true, [
+			["WingL", "rotation:z", [0.3, -0.3, 0.3]], ["WingR", "rotation:z", [-0.3, 0.3, -0.3]]]))
+		# пике: падает к цели и взмывает
+		lib.add_animation("Chop", beast_anim(0.55, false, [
+			["Body", "position:y", [2.4, 0.7, 2.4]], ["Body", "position:z", [0.0, 0.6, 0.0]], ["Body", "rotation:x", [0.0, 0.7, 0.0]],
+			["WingL", "rotation:z", [0.9, 0.9, 0.0]], ["WingR", "rotation:z", [-0.9, -0.9, 0.0]]]))
+		lib.add_animation("Death", beast_anim(0.7, false, [["Body", "position:y", [2.4, 0.2]], ["Body", "rotation:z", [0.0, 2.0]]]))
+	ap.add_animation_library("", lib)
+	add_child(root)
+	return root
+
+
+## Анимация по ключам, равномерно по времени: tracks = [[узел, свойство, [значения]]].
+func beast_anim(len: float, loop: bool, tracks: Array) -> Animation:
+	var a := Animation.new()
+	a.length = len
+	a.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+	for tr in tracks:
+		var i := a.add_track(Animation.TYPE_VALUE)
+		var path: String = tr[0] if tr[0] == "Body" else "Body/" + tr[0]
+		a.track_set_path(i, NodePath("%s:%s" % [path, tr[1]]))
+		var vals: Array = tr[2]
+		for k in vals.size():
+			a.track_insert_key(i, len * k / max(vals.size() - 1, 1), vals[k])
+	return a

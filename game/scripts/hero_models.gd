@@ -1,7 +1,7 @@
 class_name HeroModels
 extends RefCounted
 ## Модели Смотрителей (KayKit Adventurers, CC0): какую сцену брать, какое оружие оставить,
-## какой анимацией бить, цвет снаряда. Используют world3d.gd и portrait.gd.
+## какой анимацией бить, цвет снаряда. tint — оттенок поверх текстуры, texture — своя перекраска текстуры (Мглорез). Используют world3d.gd и portrait.gd.
 ## attacks — замахи по очереди на автоатаке; cast — анимация умения по умолчанию, casts — своя для умения (id).
 ## Имена анимаций — из tools/strip_glb.py (см. assets/CREDITS.md): Chop, Slice, SliceH, Bash, Chop2H, Slice2H, Spin,
 ## Shoot, ShootFast, Throw, Cast, CastLong, Raise.
@@ -14,6 +14,10 @@ const ALL := {
 	"bellringer": {"scene": "res://assets/heroes/Knight.glb", "keep": ["1H_Sword", "Badge_Shield"], "attack": "Chop", "attacks": ["Chop", "Slice"], "cast": "Raise", "casts": {"soundwave": "SliceH", "alarm": "Chop2H"}, "scale": 1.25, "bolt": Color(1.0, 0.92, 0.55), "tint": Color(1.0, 0.92, 0.75)},
 	"harpooner": {"scene": "res://assets/heroes/Barbarian.glb", "keep": ["2H_Axe"], "hide": ["Barbarian_Hat"], "attack": "Chop2H", "attacks": ["Slice2H", "Chop2H"], "cast": "Throw", "casts": {"cleave": "Spin", "final": "Chop2H"}, "scale": 1.25, "melee": true},
 	"ashbearer": {"scene": "res://assets/heroes/Mage.glb", "keep": ["1H_Wand"], "hide": ["Mage_Hat"], "attack": "Cast", "attacks": ["Cast"], "cast": "CastLong", "casts": {"ash_shell": "Cast", "chain_fire": "Throw"}, "scale": 1.2, "bolt": Color(1.0, 0.45, 0.15), "tint": Color(1.0, 0.72, 0.62)},
+	"mistblade": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["Knife", "Knife_Offhand"], "attack": "DualChop", "attacks": ["DualChop", "DualSlice", "DualStab"], "cast": "Dodge", "casts": {"whirl": "Spin", "twins": "Raise"}, "scale": 1.2, "melee": true, "texture": "res://assets/heroes/rogue_mist_texture.png"},
+	"houndmaster": {"scene": "res://assets/heroes/Barbarian.glb", "keep": ["1H_Axe", "1H_Axe_Offhand"], "attack": "Chop", "attacks": ["Chop", "Chop2H"], "cast": "Raise", "casts": {"roar": "Cheer", "eagle": "Raise"}, "scale": 1.25, "melee": true, "tint": Color(0.85, 0.78, 0.62)},
+	"gunner": {"scene": "res://assets/heroes/Knight.glb", "keep": [], "hide": ["Knight_Helmet", "Knight_Cape"], "attack": "Shoot2H", "attacks": ["Shoot2H"], "cast": "Shoot2H", "casts": {"grapeshot": "Throw", "barrage": "Raise"}, "scale": 1.25, "bolt": Color(0.35, 0.32, 0.3),
+		"attach": [["res://assets/heroes/gear/crossbow_2handed.gltf", "handslot.r"]], "tint": Color(0.72, 0.76, 0.86)},
 }
 
 static func get_cfg(key: String) -> Dictionary:
@@ -39,11 +43,15 @@ static func dress(n: Node, cfg: Dictionary) -> void:
 			ba.bone_name = at[1]
 			sk.add_child(ba)
 			ba.add_child(load(at[0]).instantiate())
-	if cfg.has("tint"):
+	if cfg.has("tint") or cfg.has("texture"):
+		var tex: Texture2D = load(cfg.texture) if cfg.has("texture") else null
 		for mi in n.find_children("*", "MeshInstance3D", true, false):
 			for s in mi.mesh.get_surface_count():
 				var mat = mi.mesh.surface_get_material(s)
 				if mat is BaseMaterial3D:
 					var mm: BaseMaterial3D = mat.duplicate()
-					mm.albedo_color = cfg.tint
+					if cfg.has("tint"):
+						mm.albedo_color = cfg.tint
+					if tex:
+						mm.albedo_texture = tex
 					mi.set_surface_override_material(s, mm)
