@@ -1,7 +1,8 @@
 extends RefCounted
 ## Умения Смотрителей: данные из res://config/heroes.json, логика по типу умения.
-## Активные: line, chain, nova, cone, zone, wall, hook, execute, stealth, summon, roar, heavy_shot, barrage.
-## Пассивные: crit, bash, frost, aura, hunter, chain_burn, thorns, acid.
+## Активные: line, chain, nova, cone, zone, wall, hook, execute, bolt, buff, stealth, summon, roar, heavy_shot, barrage.
+## Пассивные: crit, bash, frost, frost_aura, aura, hunter, chain_burn, thorns, acid.
+## Печать 20-го уровня (ключ seal у умения): добавка к готовому умению, как уникальные умения 20 ур. в X Hero Siege.
 ## Эффекты для отрисовки идут в game.fx (shot/ring), постоянные зоны лежат в game.zones.
 
 var g  # game.gd
@@ -13,6 +14,9 @@ var rank_every := 2
 var ult_rank2 := 20
 var ranks := {}             # id -> выученный ранг (0 — не изучено)
 var points := 0             # свободные очки навыков
+var buffs := {}             # id -> {t, haste, speed, armor, dmg_mult, hp_pct, a}: баффы на самом герое
+var pending: Array = []     # отложенные срабатывания: {t, a, kind}
+var seal_cd := 0.0          # внутренняя перезарядка Печати (Благовест, Кокон)
 var last_to := Vector2.ZERO # куда пришлось умение (для зрелищного эффекта в world3d/spellfx)
 
 const SLOT_ORDER := ["q", "w", "passive", "ult"]
@@ -123,11 +127,26 @@ func power_of(a: Dictionary, key := "dmg") -> float:
 	var base: float = float(val(a, key, 0.0))
 	var stat: float = g.eff_stats().get(a.get("scale", "radiance"), 0)
 	var coef_key := "coef" if key in ["dmg", "dps", "hp"] else key + "_coef"
+	if key == "dps" and a.has("dps_coef"):
+		coef_key = "dps_coef"  # у зоны с ударом и уроном в секунду коэффициенты разные (Вязкая пелена)
 	return (base + float(a.get(coef_key, 0.0)) * stat) * g.d.spell_amp
 
 
 func cooldown(a: Dictionary) -> float:
 	return float(a.get("cd", 0.0)) * g.d.cd_mult
+
+
+## Печать 20-го уровня открыта (уровень героя ≥ seal_level из hero.json).
+func sealed(a: Dictionary) -> bool:
+	return a.has("seal") and g.level >= int(g.C_hero.get("seal_level", 20))
+
+
+## Доля здоровья сверху от баффов (Раскалённый доспех).
+func hp_buff() -> float:
+	var v := 0.0
+	for b in buffs.values():
+		v += float(b.get("hp_pct", 0.0))
+	return v
 
 
 func is_ready(a: Dictionary) -> bool:
@@ -150,6 +169,30 @@ func passive(type: String):
 func tick(delta: float) -> void:
 	for k in cd_left.keys():
 		cd_left[k] -= delta
+	seal_cd -= delta
+	var hp_changed := false
+	for k in buffs.keys():
+		buffs[k].t -= delta
+		if buffs[k].t <= 0.0:
+			hp_changed = hp_changed or float(buffs[k].get("hp_pct", 0.0)) > 0.0
+			buffs.erase(k)
+	if hp_changed:
+		g.recalc()
+	for pd in pending.duplicate():
+		pd.t -= delta
+		if pd.t <= 0.0:
+			pending.erase(pd)
+			if g.hero_dead <= 0.0 and pd.kind == "nova":
+				do_nova(pd.a)
+	# Аура холода (Холодная роса): твари рядом медленнее ходят и бьют
+	var fa = passive("frost_aura")
+	if fa != null and g.hero_dead <= 0.0:
+		var R: float = float(fa.get("radius", 140.0))
+		for u in foes():
+			if u.pos.distance_to(g.hero_pos) <= R + u.size:
+				u.slow_t = max(u.slow_t, 0.3)
+				u.slow_amt = max(u.slow_amt, float(val(fa, "slow")))
+				u.atk_slow = max(u.atk_slow, float(val(fa, "atk_slow")))
 	for z in g.zones.duplicate():
 		if int(z.get("own", 0)) != g.H.slot:
 			continue  # каждую зону ведёт умение её хозяина (в коопе героев несколько)
@@ -185,23 +228,36 @@ func tick(delta: float) -> void:
 			g.light = min(g.light + z.light_regen * delta, g.light_max)
 		if z.pulse <= 0.0:
 			z.pulse = 0.6
+			if float(z.get("pulse_stun", 0.0)) > 0.0:
+				for u in foes():
+					if u.pos.distance_to(z.pos) <= r + u.size:
+						stun(u, z.pulse_stun)
 			g.fx.append({"type": "ring", "p": z.pos, "r": r, "t": 0.45, "max": 0.45, "col": z.col})
 		if z.t <= 0.0:
 			g.zones.erase(z)
 
 
-## Бонусы зон для героя: [ускорение атаки, лечение % в с, неуязвим]
+## Бонусы зон и баффов для героя: [ускорение атаки, лечение % в с, неуязвим, броня, множитель урона атак, бонус скорости]
 func hero_zone_mods() -> Array:
 	var haste := 0.0
 	var heal := 0.0
 	var inv := false
+	var armor := 0.0
+	var dmg := 1.0
+	var speed := 0.0
 	for z in g.zones:
 		if z.type == "wall" or z.has("shells") or g.hero_pos.distance_to(z.pos) > z.r:
 			continue
 		haste = max(haste, z.haste)
 		heal = max(heal, z.heal_pct)
 		inv = inv or z.invuln
-	return [haste, heal, inv]
+		armor = max(armor, float(z.get("armor", 0.0)))
+	for b in buffs.values():
+		haste += float(b.get("haste", 0.0))
+		armor += float(b.get("armor", 0.0))
+		dmg *= float(b.get("dmg_mult", 1.0))
+		speed += float(b.get("speed", 0.0))
+	return [haste, heal, inv, armor, dmg, speed]
 
 
 # ================= Пассивки на атаке и смерти =================
@@ -217,6 +273,20 @@ func on_attack(target, dmg: float) -> float:
 		if a != null and randf() < float(val(a, "chance")):
 			dmg += power_of(a)
 			stun(target, float(a.get("stun", 0.5)))
+		a = passive("hunter")
+		if a != null and randf() < float(a.get("stun_chance", 0.0)):
+			stun(target, float(a.get("stun", 0.6)))
+		# Разрывной заряд: атака взрывается вокруг цели
+		var cb = buffs.get("charge")
+		if cb != null:
+			var ca: Dictionary = cb.a
+			var cr: float = float(ca.get("radius", 56.0))
+			var ex := power_of(ca)
+			g.fx.append({"type": "ring", "p": target.pos, "r": cr, "t": 0.25, "max": 0.25, "col": Color(1, 0.55, 0.2)})
+			for o in foes():
+				if o != target and o.pos.distance_to(target.pos) <= cr + o.size:
+					g.damage_target(o, ex)
+			dmg += ex
 		a = passive("acid")
 		if a != null:
 			g.H.acid_n += 1
@@ -296,6 +366,8 @@ func cast(i: int, quiet := false) -> bool:
 		"wall": ok = do_wall(a)
 		"hook": ok = do_hook(a)
 		"execute": ok = do_execute(a)
+		"bolt": ok = do_bolt(a)
+		"buff": ok = do_buff(a)
 		"stealth": ok = do_stealth(a)
 		"summon": ok = do_summon(a)
 		"roar": ok = do_roar(a)
@@ -303,8 +375,10 @@ func cast(i: int, quiet := false) -> bool:
 		"barrage": ok = do_barrage(a)
 	if ok:
 		cd_left[a.id] = cooldown(a)
+		if sealed(a):
+			apply_seal(a)
 		# метка для звука (audio.gd) и анимации каста (world3d.gd): невидимый эффект; по сети доходит до гостей вместе с остальными
-		g.fx.append({"type": "cast", "id": a.id, "slot": a.slot, "hero": int(g.H.slot), "p": g.hero_pos, "to": last_to, "r": float(val(a, "radius", a.get("range", 100.0))), "t": 0.1, "max": 0.1, "col": Color.WHITE})
+		g.fx.append({"type": "cast", "id": a.id, "slot": a.slot, "hero": int(g.H.slot), "p": g.hero_pos, "to": last_to, "r": float(val(a, "radius", a.get("range", 100.0))), "t": 0.1, "max": 0.1, "col": Color.WHITE, "snd": String(a.get("sfx", a.id))})
 	elif not quiet:
 		g.add_text(g.hero_pos + Vector2(0, -34), "нет цели", Color(0.8, 0.8, 0.9))
 	return ok
@@ -444,7 +518,8 @@ func do_nova(a: Dictionary) -> bool:
 		if a.has("stun"):
 			stun(u, float(val(a, "stun")))
 		if a.has("slow"):
-			u.slow_t = max(u.slow_t, float(a.get("slow_dur", 2.0)))
+			var sd: float = float(a.get("slow_dur", 2.0)) + (float(val(a, "stun")) if a.has("stun") else 0.0)
+			u.slow_t = max(u.slow_t, sd)
 			u.slow_amt = max(u.slow_amt, float(val(a, "slow")))
 		if a.has("taunt"):
 			u.taunt_t = max(u.taunt_t, float(a.taunt))
@@ -453,8 +528,12 @@ func do_nova(a: Dictionary) -> bool:
 	if hit_nest_in(g.hero_pos, r):
 		g.damage_target(g.nest, dmg)
 	if a.has("shield"):
-		g.hero_shield = power_of(a, "shield")
-		g.hero_shield_t = float(a.get("shield_dur", 6.0))
+		# щит всем Смотрителям в радиусе удара, не только себе
+		var sh := power_of(a, "shield")
+		for oh in g.heroes:
+			if oh.dead <= 0.0 and oh.pos.distance_to(g.hero_pos) <= r:
+				oh.shield = max(oh.shield, sh)
+				oh.shield_t = float(a.get("shield_dur", 6.0))
 	return true
 
 
@@ -498,7 +577,7 @@ func do_zone(a: Dictionary) -> bool:
 	var z := {"type": a.id, "pos": p, "r": float(a.get("radius", 100.0)), "t": float(val(a, "dur", 4.0)), "pulse": 0.0,
 		"dps": power_of(a, "dps") if a.has("dps") else 0.0,
 		"slow": float(val(a, "slow", 0.0)), "ignite": float(val(a, "ignite", 0.0)), "ignite_dur": float(a.get("ignite_dur", 3.0)),
-		"haste": float(val(a, "haste", 0.0)), "heal_pct": float(val(a, "heal_pct", 0.0)), "light_regen": float(val(a, "light_regen", 0.0)),
+		"haste": float(val(a, "haste", 0.0)), "heal_pct": float(val(a, "heal_pct", 0.0)), "armor": float(val(a, "armor", 0.0)), "pulse_stun": float(a.get("pulse_stun", 0.0)), "light_regen": float(val(a, "light_regen", 0.0)),
 		"invuln": bool(a.get("invuln", false)), "follow": bool(a.get("follow", false)), "raise": int(val(a, "raise", 0)), "raised": 0, "raise_dur": float(a.get("raise_dur", 10.0)),
 		"col": zone_color(a), "own": g.H.slot}
 	g.zones.append(z)
@@ -513,7 +592,8 @@ func do_zone(a: Dictionary) -> bool:
 
 func zone_color(a: Dictionary) -> Color:
 	match a.id:
-		"anvil": return Color(1.0, 0.8, 0.4)
+		"anvil", "avatar": return Color(1.0, 0.8, 0.4)
+		"charge": return Color(1.0, 0.55, 0.2)
 		"veil", "thrall": return Color(0.6, 0.75, 1.0)
 		"bell": return Color(1.0, 0.95, 0.6)
 		"puddle", "ash_rain": return Color(1.0, 0.45, 0.15)
@@ -569,6 +649,78 @@ func do_execute(a: Dictionary) -> bool:
 	g.fx.append({"type": "ring", "p": t.pos, "r": 50, "t": 0.5, "max": 0.5, "col": Color(1, 0.3, 0.3)})
 	g.damage_target(t, dmg + t.max_hp * pct)
 	return true
+
+
+## Брошенный молот: ближайшая тварь в радиусе, урон и оглушение.
+func do_bolt(a: Dictionary) -> bool:
+	var t = nearest(a.get("range", 200.0))
+	if t == null:
+		return false
+	g.fx.append({"type": "shot", "a": g.hero_pos, "b": t.pos, "t": 0.25, "max": 0.25, "col": Color(0.85, 0.9, 1.0)})
+	g.fx.append({"type": "ring", "p": t.pos, "r": 34, "t": 0.35, "max": 0.35, "col": Color(0.85, 0.9, 1.0)})
+	stun(t, float(val(a, "stun", 1.0)))
+	t.aggro = true
+	last_to = t.pos
+	g.damage_target(t, power_of(a))
+	return true
+
+
+## Бафф на героя (Разрывной заряд, Раскалённый доспех): только когда рядом есть бой.
+func do_buff(a: Dictionary) -> bool:
+	var near: float = float(g.C_hero.attack_range) + 80.0
+	if nearest(near) == null and not hit_nest_in(g.hero_pos, near):
+		return false
+	var b := {"t": float(val(a, "dur", 6.0)), "a": a, "haste": float(val(a, "haste", 0.0)), "speed": float(val(a, "speed", 0.0)),
+		"armor": float(val(a, "armor", 0.0)), "dmg_mult": float(val(a, "dmg_mult", 1.0)), "hp_pct": float(val(a, "hp_pct", 0.0))}
+	buffs[a.id] = b
+	last_to = g.hero_pos
+	if b.hp_pct > 0.0:
+		g.recalc()
+	g.fx.append({"type": "ring", "p": g.hero_pos, "r": 40, "t": 0.45, "max": 0.45, "col": zone_color(a)})
+	return true
+
+
+## Печать 20-го уровня: добавка после применения умения.
+func apply_seal(a: Dictionary) -> void:
+	var s: Dictionary = a.seal
+	match String(s.kind):
+		"overdrive":  # Полный накал: атаки сильнее на время
+			buffs["seal"] = {"t": float(s.dur), "dmg_mult": float(s.mult)}
+		"double":  # Кузнечное мастерство: второй удар и Кованая стенка
+			pending.append({"t": 0.5, "a": a, "kind": "nova"})
+			if g.along(g.hero_pos, g.bridge_at(g.hero_pos)) > g.BRIDGE_START:
+				do_wall(s.wall)
+		"rage":  # Ярость глубин
+			buffs["seal"] = {"t": float(s.dur), "haste": float(s.haste), "speed": float(s.speed)}
+		"reset":  # Благовест: перезарядки союзникам в радиусе
+			if seal_cd > 0.0:
+				return
+			seal_cd = float(s.cd)
+			for oh in g.heroes:
+				if oh.dead <= 0.0 and oh.pos.distance_to(g.hero_pos) <= float(s.radius):
+					for k in oh.abil.cd_left.keys():
+						if not (oh == g.H and k == a.id):
+							oh.abil.cd_left[k] = 0.0
+			g.fx.append({"type": "ring", "p": g.hero_pos, "r": float(s.radius), "t": 0.6, "max": 0.6, "col": Color(1, 0.95, 0.6)})
+		"cocoon":  # Кокон: самая крупная тварь в пелене замирает
+			if seal_cd > 0.0 or g.zones.is_empty():
+				return
+			var zp: Vector2 = g.zones.back().pos
+			var best = null
+			var bs := -1.0
+			for u in foes():
+				if u.pos.distance_to(zp) <= float(a.get("radius", 100.0)) + u.size:
+					var sc: float = u.max_hp * (3.0 if u.kind in ["wave", "herald"] else 1.0)
+					if sc > bs:
+						bs = sc
+						best = u
+			if best != null:
+				seal_cd = float(s.cd)
+				stun(best, float(s.stun))
+				g.fx.append({"type": "ring", "p": best.pos, "r": best.size + 14, "t": 0.8, "max": 0.8, "col": Color(0.7, 0.85, 1.0)})
+		"guardian":  # Пепельный страж
+			var rad: float = g.eff_stats().get("radiance", 0)
+			g.spawn_guardian(g.hero_pos + g.hero_dir * 30.0, float(s.hp) + float(s.hp_coef) * rad, float(s.dmg) + float(s.dmg_coef) * rad, float(s.dur))
 
 
 # ================= Состояния =================

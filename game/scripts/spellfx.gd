@@ -382,6 +382,10 @@ func on_cast(id: String, p: Vector3, to: Vector3, r: float) -> void:
 		"ricochet":
 			sprite("star", to + Vector3(0, 1.1, 0), 0.5, 2.0, Color(1.0, 0.85, 0.45), 0.3, {"spin": 6.0})
 			burst("sparks", to + Vector3(0, 1.0, 0), Color(1.0, 0.85, 0.4), 0.6)
+		"charge":
+			# Разрывной заряд: вспышка на арбалете и искры вокруг
+			sprite("flare", p + Vector3(0, 1.3, 0), 0.6, 2.4, Color(1.0, 0.55, 0.2), 0.45)
+			burst("embers", p + Vector3(0, 0.9, 0), Color(1.0, 0.55, 0.2), 0.8, 0.5)
 		"beam":
 			# ульта: широкий луч Маяка, след на земле, тряска и тёплая вспышка
 			beam(p, to, Color(1.0, 0.85, 0.45), 2.6, 0.9)
@@ -399,13 +403,14 @@ func on_cast(id: String, p: Vector3, to: Vector3, r: float) -> void:
 			burst("debris", p + Vector3(0, 0.2, 0), Color(0.45, 0.38, 0.35), 1.0, R * 0.5)
 			burst("sparks", p + Vector3(0, 0.6, 0), Color(1.0, 0.7, 0.3), 0.8, 0.4)
 			shake(0.3, p)
-		"wall":
+		"throw":
+			beam(p, to, Color(0.85, 0.9, 1.0), 0.5, 0.3)
 			burst("debris", to + Vector3(0, 0.3, 0), Color(0.5, 0.45, 0.45), 1.2, 1.2)
 			burst("sparks", to + Vector3(0, 1.2, 0), Color(1.0, 0.6, 0.25), 1.0, 1.0)
 			sprite("halo", to + Vector3(0, 0.1, 0), 1.0, 4.0, Color(1.0, 0.55, 0.2), 0.5, {"flat": true, "boost": 0.7})
 			shake(0.2, to)
-		"anvil":
-			# ульта: наковальня бьёт в землю — руна, ударная волна, искры, сильная тряска
+		"avatar":
+			# ульта: Раскалённый доспех — руна под ногами, ударная волна, искры, сильная тряска — руна, ударная волна, искры, сильная тряска
 			sprite("rune", p + Vector3(0, 0.1, 0), R * 2.4, R * 2.2, Color(1.0, 0.7, 0.3), 1.6, {"flat": true, "spin": 0.8, "hold": 0.5, "boost": 0.8})
 			ground_wave(p, R * 1.4, Color(1.0, 0.75, 0.4))
 			sprite("rays", p + Vector3(0, 1.0, 0), 1.0, 6.0, Color(1.0, 0.8, 0.45), 0.5)

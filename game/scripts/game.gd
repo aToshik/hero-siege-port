@@ -229,6 +229,7 @@ class Unit:
 	var stun_t := 0.0
 	var slow_t := 0.0
 	var slow_amt := 0.0
+	var atk_slow := 0.0    # аура холода: атаки реже на эту долю
 	var mark_t := 0.0      # метка: +mark_amt к получаемому урону
 	var mark_amt := 0.0
 	var burn_t := 0.0
@@ -346,6 +347,7 @@ func recalc() -> void:
 	d.armor += aa
 	d.regen += ar
 	if abil:
+		d.max_hp *= 1.0 + abil.hp_buff()  # Раскалённый доспех
 		var au = abil.passive("aura")
 		if au != null:
 			d.armor += float(abil.val(au, "armor"))
@@ -560,10 +562,10 @@ func spawn_stream_on(b: int, tdata: Dictionary) -> void:
 			var u := Unit.new()
 			u.kind = g.kind
 			u.tier = tier
-			u.max_hp = tdata.hp * kd.hp_mult
+			u.max_hp = tdata.hp * kd.hp_mult * float(C_en.get("hp_scale", 1.0))
 			u.hp = u.max_hp
 			u.reduction = tdata.reduction
-			u.damage = tdata.damage * kd.damage_mult
+			u.damage = tdata.damage * kd.damage_mult * float(C_en.get("damage_scale", 1.0))
 			u.range = kd.range
 			u.attack_cd = kd.attack_cd
 			u.speed = kd.speed * randf_range(0.9, 1.1)
@@ -587,10 +589,10 @@ func spawn_herald_on(b: int) -> void:
 	var u := Unit.new()
 	u.kind = "herald"
 	u.tier = tier
-	u.max_hp = h.hp_base + stat * h.hp_per_stat
+	u.max_hp = (h.hp_base + stat * h.hp_per_stat) * float(C_en.get("hp_scale", 1.0))
 	u.hp = u.max_hp
 	u.reduction = h.reduction
-	u.damage = h.dmg_base + stat * h.dmg_per_stat
+	u.damage = (h.dmg_base + stat * h.dmg_per_stat) * float(C_en.get("damage_scale", 1.0))
 	u.range = h.range
 	u.attack_cd = h.attack_cd
 	u.speed = h.speed
@@ -683,7 +685,7 @@ func update_hero(delta: float) -> void:
 	var mv: Vector2 = H.mv
 	if mv.length() > 0.05:
 		hero_dir = mv.normalized()
-		var spd_k: float = 1.0 + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0)
+		var spd_k: float = 1.0 + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
 		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * spd_k * delta, 16.0)
 
 	# Регенерация; в свете Маяка и у Колокола лечит сильнее
@@ -702,7 +704,7 @@ func update_hero(delta: float) -> void:
 			if H.mv.length() <= 0.05 and tp != hero_pos:
 				hero_dir = (tp - hero_pos).normalized()  # стоя разворачивается к цели (видно удар, у гостей тоже)
 			fx.append({"type": "shot", "a": hero_pos, "b": tp, "t": 0.12, "max": 0.12, "col": Color(0.95, 0.95, 0.8)})
-			var dmg: float = abil.on_attack(target, d.damage)
+			var dmg: float = abil.on_attack(target, d.damage * zm[4])
 			if H.stealth_t > 0.0:
 				# удар из тумана: бонус и туман спадает
 				H.stealth_t = 0.0
@@ -870,6 +872,10 @@ func gain_xp(amount: int) -> void:
 			add_text(hero_pos + Vector2(0, -56), "Пробуждение!", Color(1, 0.85, 0.4))
 			if H.slot == local_slot:
 				announce("Пробуждение: умения сильнее и быстрее перезаряжаются")
+		if level == int(C_hero.get("seal_level", 20)) and H.slot == local_slot:
+			for sa in abil.list:
+				if sa.has("seal"):
+					announce("Печать 20-го уровня: %s" % String(sa.seal.name))
 		if auto_learn or not H.online:
 			abil.auto_learn()  # бот и отключившийся игрок учат умения сами
 
@@ -1071,9 +1077,10 @@ func xp_needed() -> int:
 func hero_take_damage(amount: float) -> void:
 	if hero_dead > 0.0:
 		return
-	if abil.hero_zone_mods()[2]:
-		return  # Наковальня: урон не проходит
-	var dealt := amount * (1.0 - armor_reduction(d.armor))
+	var zm: Array = abil.hero_zone_mods()
+	if zm[2]:
+		return  # зона неуязвимости: урон не проходит
+	var dealt := amount * (1.0 - armor_reduction(d.armor + zm[3]))
 	if hero_shield > 0.0:
 		var ab: float = min(hero_shield, dealt)
 		hero_shield -= ab
@@ -1131,6 +1138,26 @@ func raise_thrall(src: Unit, dur: float) -> void:
 	u.owner = H.slot
 	add_unit(u, src.bridge)
 	fx.append({"type": "ring", "p": u.pos, "r": 30, "t": 0.4, "max": 0.4, "col": Color(0.6, 0.75, 1.0)})
+
+
+## Печать Пеплоносца: союзный страж на dur секунд.
+func spawn_guardian(p: Vector2, hp: float, dmg: float, dur: float) -> void:
+	var u := Unit.new()
+	u.kind = "herald"
+	u.tier = 1
+	u.max_hp = hp
+	u.hp = hp
+	u.damage = dmg
+	u.range = 40.0
+	u.attack_cd = 1.0
+	u.speed = 85.0
+	u.size = 18.0
+	u.pos = clamp_walk(p, 18.0)
+	u.ally = true
+	u.ally_t = dur
+	u.owner = H.slot
+	add_unit(u, bridge_at(p))
+	fx.append({"type": "ring", "p": u.pos, "r": 46, "t": 0.5, "max": 0.5, "col": Color(1.0, 0.45, 0.15)})
 
 
 func recall() -> void:
@@ -1219,6 +1246,7 @@ func update_enemies(delta: float) -> void:
 		var spd: float = u.speed * (1.0 - u.slow_amt if u.slow_t > 0.0 else 1.0)
 		if u.slow_t <= 0.0:
 			u.slow_amt = 0.0
+			u.atk_slow = 0.0
 		# Цель: ближайший герой, если рядом, ударил или провоцирует; иначе Маяк
 		var reach: float = AGGRO_R * (2.5 if u.taunt_t > 0.0 else 1.8)
 		var th = nearest_hero(u.pos, reach if u.aggro else AGGRO_R)
@@ -1240,7 +1268,7 @@ func update_enemies(delta: float) -> void:
 				at_wall = ua - u.size - wall.x <= max(u.range, 6.0)
 		if at_wall:
 			if u.cd_left <= 0.0:
-				u.cd_left = u.attack_cd
+				u.cd_left = u.attack_cd * (1.0 + u.atk_slow)
 				wall.hp -= u.damage
 				if u.kind == "ranged":
 					fx.append({"type": "shot", "a": u.pos, "b": u.pos - BRIDGE_DIRS[u.bridge] * (ua - wall.x), "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
@@ -1252,7 +1280,7 @@ func update_enemies(delta: float) -> void:
 				if na < wall.x + u.size:
 					u.pos += BRIDGE_DIRS[u.bridge] * (wall.x + u.size - na)
 		elif u.cd_left <= 0.0:
-			u.cd_left = u.attack_cd
+			u.cd_left = u.attack_cd * (1.0 + u.atk_slow)
 			if u.kind == "ranged":
 				fx.append({"type": "shot", "a": u.pos, "b": tpos, "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
 			if u.boss or u.kind == "herald":

@@ -7,8 +7,8 @@ extends RefCounted
 ## Shoot, ShootFast, Throw, Cast, CastLong, Raise.
 
 const ALL := {
-	"signal": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["1H_Crossbow"], "attack": "Shoot", "attacks": ["Shoot"], "cast": "Throw", "casts": {"ricochet": "Shoot", "beam": "Raise"}, "scale": 1.2, "bolt": Color(1.0, 0.7, 0.3)},
-	"smith": {"scene": "res://assets/heroes/Rogue.glb", "keep": [], "attack": "Chop", "attacks": ["Chop", "Slice", "Chop", "SliceH"], "cast": "SliceH", "casts": {"wall": "Bash", "anvil": "Chop2H"}, "scale": 1.25, "melee": true,
+	"signal": {"scene": "res://assets/heroes/Rogue_Hooded.glb", "keep": ["1H_Crossbow"], "attack": "Shoot", "attacks": ["Shoot"], "cast": "Throw", "casts": {"charge": "Raise", "beam": "Raise"}, "scale": 1.2, "bolt": Color(1.0, 0.7, 0.3)},
+	"smith": {"scene": "res://assets/heroes/Rogue.glb", "keep": [], "attack": "Chop", "attacks": ["Chop", "Slice", "Chop", "SliceH"], "cast": "SliceH", "casts": {"throw": "Bash", "avatar": "Chop2H"}, "scale": 1.25, "melee": true,
 		"attach": [["res://assets/heroes/gear/sword_1handed.gltf", "handslot.r"], ["res://assets/heroes/gear/shield_round_color.gltf", "handslot.l"]], "tint": Color(1.0, 0.86, 0.78)},
 	"weaver": {"scene": "res://assets/heroes/Mage.glb", "keep": ["2H_Staff", "Mage_Hat"], "attack": "Cast", "attacks": ["Cast"], "cast": "CastLong", "casts": {"calm": "Raise"}, "scale": 1.2, "bolt": Color(0.55, 0.75, 1.0), "tint": Color(0.75, 0.85, 1.0)},
 	"bellringer": {"scene": "res://assets/heroes/Knight.glb", "keep": ["1H_Sword", "Badge_Shield"], "attack": "Chop", "attacks": ["Chop", "Slice"], "cast": "Raise", "casts": {"soundwave": "SliceH", "alarm": "Chop2H"}, "scale": 1.25, "bolt": Color(1.0, 0.92, 0.55), "tint": Color(1.0, 0.92, 0.75)},
