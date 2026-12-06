@@ -1149,14 +1149,14 @@ func hero_stop_act(v: Dictionary) -> void:
 
 ## Удар или каст: длится dur секунд (анимация ускоряется, но не медленнее min_speed).
 ## Каст (prio) не перебивается следующим ударом, пока не доиграет.
-func hero_act(v: Dictionary, anim: String, dur: float, min_speed: float, prio := false) -> void:
+func hero_act(v: Dictionary, anim: String, dur: float, min_speed: float, prio := false, force_part := "") -> void:
 	var tr: AnimationTree = v.tree
 	var ap: AnimationPlayer = v.anim
 	if tr == null or not ap.has_animation(anim):
 		return
 	if not prio and v.get("cast_t", 0.0) > Time.get_ticks_msec() / 1000.0:
 		return
-	var part := "upper" if v.moving else "full"
+	var part := force_part if force_part != "" else ("upper" if v.moving else "full")
 	var other := "full" if part == "upper" else "upper"
 	var speed := maxf(min_speed, ap.get_animation(anim).length / dur)
 	(tr.tree_root as AnimationNodeBlendTree).get_node(part + "_anim").animation = anim
@@ -1165,6 +1165,50 @@ func hero_act(v: Dictionary, anim: String, dur: float, min_speed: float, prio :=
 	tr.set("parameters/%s/request" % part, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 	if prio:
 		v.cast_t = Time.get_ticks_msec() / 1000.0 + ap.get_animation(anim).length / speed * 0.8
+
+
+## Длительные умения, которые герой «держит»: клип из holds (id зоны или эффекта героя -> анимация).
+## Вихрь — зона, что ходит за героем; Громоотвод — эффект drain. У гостей зоны и эффекты приходят в снимке.
+const FULL_BODY_HOLDS := ["Spinning", "Spin"]   # вращение всем телом и на бегу
+
+func hero_hold(h, v: Dictionary) -> String:
+	var holds: Dictionary = v.cfg.get("holds", {})
+	if holds.is_empty() or h.dead > 0.0:
+		return ""
+	for z in game.zones:
+		if holds.has(z.type) and int(z.get("own", -1)) == int(h.slot) and float(z.t) > 0.05:
+			return holds[z.type]
+	for e in game.hero_effects(h):
+		if holds.has(e[0]) and float(e[1]) > 0.05:
+			return holds[e[0]]
+	return ""
+
+
+## Шаг в туман: герой полупрозрачный (свой материал на каждую поверхность, потом прежний возвращаем).
+## GeometryInstance3D.transparency в режиме Compatibility (web) не работает, поэтому через материал.
+func set_ghost(n: Node, on: bool) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m3 := mi as MeshInstance3D
+		if m3.mesh == null:
+			continue
+		if on:
+			var saved := []
+			for si in m3.mesh.get_surface_count():
+				saved.append(m3.get_surface_override_material(si))
+				var mat := m3.get_active_material(si)
+				if mat is BaseMaterial3D:
+					var gm: BaseMaterial3D = mat.duplicate()
+					gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					gm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+					var c: Color = gm.albedo_color
+					gm.albedo_color = Color(c.r * 0.75, c.g * 0.82, minf(c.b * 1.1, 1.0), 0.38)
+					m3.set_surface_override_material(si, gm)
+			m3.set_meta("ghost_saved", saved)
+		elif m3.has_meta("ghost_saved"):
+			var saved: Array = m3.get_meta("ghost_saved")
+			for si in mini(saved.size(), m3.mesh.get_surface_count()):
+				m3.set_surface_override_material(si, saved[si])
+			m3.remove_meta("ghost_saved")
 
 
 func build_hero() -> void:
@@ -1299,8 +1343,7 @@ func sync_hero(delta: float) -> void:
 		var ghost: bool = h.stealth_t > 0.0
 		if ghost != v.get("ghost", false):
 			v["ghost"] = ghost
-			for mi in v.node.find_children("*", "MeshInstance3D", true, false):
-				(mi as GeometryInstance3D).transparency = 0.65 if ghost else 0.0
+			set_ghost(v.node, ghost)
 		# ранили: красные брызги, не чаще раза в 0,25 с
 		var hp: float = h.hp
 		v["blood_cd"] = float(v.get("blood_cd", 0.0)) - delta
@@ -1323,7 +1366,16 @@ func sync_hero(delta: float) -> void:
 		v.moving = moved
 		hero_loco(v, "run" if moved else "idle")
 		# автоатака: кулдаун вырос (у гостей тоже — он приходит в снимке); замахи по очереди
-		if h.attack_cd_left > v.prev_cd + 0.01:
+		# длительное умение (вихрь, Громоотвод): клип повторяется, пока умение действует, замахи не перебивают
+		var hold := hero_hold(h, v)
+		if hold != "" and v.tree != null:
+			var part := "full" if (hold in FULL_BODY_HOLDS or not moved) else "upper"
+			if not v.tree.get("parameters/%s/active" % part) or v.get("hold_part", "") != part:
+				v["hold_part"] = part
+				hero_act(v, hold, v.anim.get_animation(hold).length, 1.0, true, part)
+		elif v.get("hold_part", "") != "":
+			v["hold_part"] = ""
+		if hold == "" and h.attack_cd_left > v.prev_cd + 0.01:
 			var sw: Array = v.cfg.get("attacks", [v.cfg.get("attack", "Chop")])
 			v.swing = (int(v.swing) + 1) % sw.size()
 			hero_act(v, sw[v.swing], clampf(h.attack_cd_left * 0.85, 0.35, 0.8), 1.4)
