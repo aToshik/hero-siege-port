@@ -1011,6 +1011,14 @@ func sync_hero(delta: float) -> void:
 			var mhp: float = float(h.d.get("max_hp", 200.0)) if h.d is Dictionary else 200.0
 			gore.hit(to3(p, 1.0), hd, gore.RED, clamp((float(v.get("prev_hp", hp)) - hp) / max(mhp, 1.0) * 6.0, 0.2, 1.0))
 		v["prev_hp"] = hp
+		# лечение в свете Маяка: золотисто-зелёные искры и кольцо у ног, пока здоровье не полное
+		var mhp2: float = float(h.d.get("max_hp", 200.0)) if h.d is Dictionary else 200.0
+		v["heal_cd"] = float(v.get("heal_cd", 0.0)) - delta
+		var healing: bool = p.distance_to(game.LH) < game.ISLAND_R and hp < mhp2 - 0.5
+		if healing and v.heal_cd <= 0.0:
+			v.heal_cd = 0.45
+			spellfx.heal_pulse(to3(p), not v.get("was_healing", false))
+		v["was_healing"] = healing
 		var moved: bool = p.distance_to(v.last_pos) > 0.5
 		var face: Vector2 = h.dir
 		v.moving = moved
