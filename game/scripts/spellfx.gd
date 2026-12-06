@@ -8,6 +8,7 @@ extends Node3D
 
 var world          # world3d.gd: cam, cam_target, to3()
 var mobile := false
+var quiet := false    # прогрев: эффекты рисуются, но без тряски и вспышек
 
 const TEX := ["glow", "rune", "slash", "trace", "smoke", "twirl", "flame", "fire", "scorch", "star",
 	"lightning", "blood", "halo", "claws", "rays", "swirl", "flare", "plus"]
@@ -310,6 +311,8 @@ func zone_emitter(root: Node3D, kind: String, r: float, col: Color) -> CPUPartic
 ## Тряска от события в точке p: в полную силу рядом с камерой, дальше 32 м не чувствуется
 ## (в коопе ульта на чужом мосту почти не трясёт).
 func shake(amount: float, p: Vector3) -> void:
+	if quiet:
+		return
 	if not Settings.shake or world == null:
 		return
 	var d: float = Vector2(p.x - world.cam_target.x, p.z - world.cam_target.z).length()
@@ -319,6 +322,8 @@ func shake(amount: float, p: Vector3) -> void:
 
 ## «Удар» камерой: короткое приближение, вместо стоп-кадра.
 func punch(amount: float, p: Vector3) -> void:
+	if quiet:
+		return
 	if not Settings.shake or world == null:
 		return
 	var d: float = Vector2(p.x - world.cam_target.x, p.z - world.cam_target.z).length()
@@ -327,6 +332,8 @@ func punch(amount: float, p: Vector3) -> void:
 
 
 func screen_flash(col: Color, strength: float, p: Vector3) -> void:
+	if quiet:
+		return
 	if not Settings.shake or world == null:
 		return
 	var d: float = Vector2(p.x - world.cam_target.x, p.z - world.cam_target.z).length()
@@ -623,3 +630,19 @@ func on_nest_die(p: Vector3) -> void:
 		flash_rect.color = Color(0.7, 0.4, 1.0)
 		flash_max = 0.3
 		flash_a = 0.3
+
+
+## Убрать всё живое в пулы (после прогрева).
+func flush() -> void:
+	for sp in sprites:
+		sp.mi.visible = false
+		sprite_pool.append(sp.mi)
+	sprites.clear()
+	for b in bursts:
+		b.node.emitting = false
+		burst_pool[b.recipe].append(b.node)
+	bursts.clear()
+	trauma = 0.0
+	fov_kick = 0.0
+	flash_a = 0.0
+	flash_rect.visible = false
