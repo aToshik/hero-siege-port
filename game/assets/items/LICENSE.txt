@@ -1,0 +1,20 @@
+
+	KayKit : Adventurers Character Pack (2.0, FREE)
+	KayKit : Character Animations (1.1)
+
+	Created/distributed by Kay Lousberg (www.kaylousberg.com)
+
+			------------------------------
+
+	License: (Creative Commons Zero, CC0)
+	http://creativecommons.org/publicdomain/zero/1.0/
+
+	This content is free to use in personal, educational and commercial projects.
+	You can support me by purchasing an asset pack at the EXTRA or SOURCE tiers, leaving a donation/tip on itch.io, or joining my Patreon.
+	If you wish to credit me you can do so by crediting "Kay Lousberg, www.kaylousberg.com" (this is not mandatory)
+
+			------------------------------
+
+	Character models and weapons: Adventurers 2.0 (FREE tier). Animation clips: Character Animations 1.1 (Rig_Medium),
+	merged into the character .glb files by tools/kaykit2_build.py. rogue_mist_texture.png and mage_storm_texture.png
+	are our recolors of the pack textures (also CC0).

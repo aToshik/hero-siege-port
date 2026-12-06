@@ -30,8 +30,7 @@ var slot_sel := -1       # выбранный слот героя (продаж�
 var shop_scroll := 0
 var shop_list_rect := Rect2()
 var shop_drag := {}
-const ITEM_ROW := 78.0
-const ITEM_CARD_H := 116.0
+var shop_row_h := 88.0   # высота ряда витрины (плитка + цена), считается от высоты окна
 var banner := ""
 var banner_t := 0.0
 var speed_steps := [1.0, 2.0, 4.0]
@@ -84,6 +83,10 @@ func _ready() -> void:
 			shop_open = true
 			shop_tab = "items"
 			item_sel = a.substr(7)
+		elif a.begins_with("--shop-slot="):
+			shop_open = true
+			shop_tab = "items"
+			slot_sel = int(a.substr(12))
 		elif a == "--confirm-home":
 			menu_open = true
 			confirm_id = "home"
@@ -223,7 +226,7 @@ func _input(event: InputEvent) -> void:
 			joy_index = -1
 			joy_vector = Vector2.ZERO
 	elif event is InputEventScreenDrag and event.index == shop_drag.get("i", -1):
-		shop_scroll = int(shop_drag.s) - int(round((event.position.y - float(shop_drag.y)) / ITEM_ROW))
+		shop_scroll = int(shop_drag.s) - int(round((event.position.y - float(shop_drag.y)) / shop_row_h))
 	elif event is InputEventScreenDrag and event.index == joy_index:
 		var off: Vector2 = event.position - joy_base
 		if off.length() > JOY_R:
@@ -439,7 +442,8 @@ func press(id: String) -> void:
 	if help_open:
 		return
 	if id.begins_with("it_"):
-		item_sel = id.substr(3)
+		# повторный тап по выбранной вещи снимает выбор (и подсветку сборки)
+		item_sel = "" if item_sel == id.substr(3) and slot_sel < 0 else id.substr(3)
 		slot_sel = -1
 		return
 	if id.begins_with("slot_"):
@@ -932,9 +936,10 @@ func _draw_p() -> void:
 	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
 	if shop_open and game.state == "play" and not main.picking:
 		if shop_tab == "items":
-			draw_shop(Rect2(R - 660, T + 54, 660, min(612.0, B - T - 54)), main_stat)
+			var sw: float = min(R - L + EDGE * 0.5, 1060.0)
+			draw_shop(Rect2(R - sw, T + 54, sw, min(640.0, B - T - 54 + EDGE_B * 0.5)), main_stat)
 		else:
-			draw_shop(Rect2(R - 540, T + 54, 540, 380), main_stat)
+			draw_shop(Rect2(R - 540, T + 54, 540, 394), main_stat)
 	else:
 		shop_open = false
 
@@ -1033,7 +1038,9 @@ func fx_icon(h, id: String, t: float, c: Vector2) -> void:
 	var sel := fx_sel == id
 	draw_circle(c, FX_R + 2, Color(0.04, 0.03, 0.06, 0.95))
 	draw_circle(c, FX_R, Color(0.2, 0.08, 0.14, 0.95) if info.kind == "debuff" else Color(0.12, 0.1, 0.16, 0.95))
-	if not icon_tex(String(info.icon), c, FX_R * 1.3, info.col):
+	if String(info.icon).begins_with("it_"):
+		item_icon(String(info.icon), c, FX_R * 1.9, Color.WHITE)   # аура от вещи — её иконка
+	elif not icon_tex(String(info.icon), c, FX_R * 1.3, info.col):
 		draw_circle(c, FX_R * 0.35, info.col)
 	if t > 0.0:
 		# кольцо-таймер: тает по часовой стрелке; последние 3 с мигает
@@ -1222,121 +1229,226 @@ func draw_gold_bar(gr: Rect2) -> void:
 		text(pr.position + Vector2(34, 22), "Улучшить", 16, Color(INK, 0.45))
 
 
-## Окно улучшения: три стата строками, у каждого своя кнопка «+N за цену».
+## Окно лавки: «Статы» (линзы) и «Предметы» (витрина, карточка вещи, подсветка сборки).
+const TIER_COL := {"base": Color(0.78, 0.74, 0.66), "craft": Color(0.45, 0.82, 1.0), "master": Color(0.78, 0.52, 1.0), "relic": Color(1.0, 0.62, 0.2)}
+const PART_COL := Color(0.45, 0.95, 0.55)    # подсветка: из чего собирается
+const INTO_COL := Color(1.0, 0.72, 0.3)      # подсветка: во что входит
+const SHOP_BG := Color(0.075, 0.06, 0.1, 0.985)
+
 func draw_shop(r: Rect2, main_stat: String) -> void:
 	shop_rect = r
 	buttons.append({"id": "shop_panel", "rect": r})   # тап внутри окна не уходит в стик
-	panel(r, 16, GOLD_HI, Color(0.11, 0.085, 0.15, 0.97), 3)
+	shop_frame(r)
 	# хвостик к бару с золотом
 	var tx := r.end.x - 72
 	draw_colored_polygon(PackedVector2Array([Vector2(tx - 11, r.position.y + 1), Vector2(tx, r.position.y - 10), Vector2(tx + 11, r.position.y + 1)]), GOLD_HI)
 	# вкладки: Статы (линзы) и Предметы (лавка)
-	var tabs := [["tab_stats", "stats", "Статы", "upgrade"], ["tab_items", "items", "Предметы", "it_cutlass"]]
+	var tabs := [["tab_stats", "stats", "Статы"], ["tab_items", "items", "Предметы"]]
 	for ti in tabs.size():
-		var tr := Rect2(r.position.x + 14 + ti * 168, r.position.y + 12, 160, 42)
+		var tr := Rect2(r.position.x + 16 + ti * 176, r.position.y + 12, 168, 44)
 		var on: bool = shop_tab == tabs[ti][1]
 		buttons.append({"id": tabs[ti][0], "rect": tr})
-		draw_style_box(sbox(Color(0.5, 0.36, 0.13, 0.95) if on else Color(0, 0, 0, 0.3), GOLD_HI if on else Color(GOLD, 0.35), 2, 12), tr)
-		icon_tex(tabs[ti][3], tr.position + Vector2(24, 21), 24, GOLD_HI if on else Color(INK, 0.55))
-		text(tr.position + Vector2(44, 28), tabs[ti][2], 19, INK if on else Color(INK, 0.6))
-	var cb := Rect2(r.end.x - 52, r.position.y + 10, 42, 42)
+		draw_style_box(sbox(Color(0.42, 0.3, 0.12, 0.95) if on else Color(1, 1, 1, 0.04), GOLD_HI if on else Color(GOLD, 0.3), 2, 12), tr)
+		if ti == 0:
+			icon_tex("upgrade", tr.position + Vector2(26, 22), 24, GOLD_HI if on else Color(INK, 0.5))
+		else:
+			item_icon("cutlass", tr.position + Vector2(26, 22), 32, Color.WHITE if on else Color(1, 1, 1, 0.55))
+		text(tr.position + Vector2(48, 29), tabs[ti][2], 19, INK if on else Color(INK, 0.6))
+	# справа в шапке: янтарь (на вкладке вещей) и закрыть
+	if shop_tab == "items":
+		amber_badge(Vector2(r.end.x - 170, r.position.y + 34), game.amber)
+	var cb := Rect2(r.end.x - 54, r.position.y + 12, 44, 44)
 	buttons.append({"id": "shop_close", "rect": cb})
-	draw_circle(cb.get_center(), 17, Color(0, 0, 0, 0.35))
+	draw_circle(cb.get_center(), 18, Color(0, 0, 0, 0.4))
+	draw_arc(cb.get_center(), 18, 0, TAU, 32, Color(GOLD, 0.45), 1.5, true)
 	draw_line(cb.get_center() + Vector2(-7, -7), cb.get_center() + Vector2(7, 7), INK, 2.5, true)
 	draw_line(cb.get_center() + Vector2(7, -7), cb.get_center() + Vector2(-7, 7), INK, 2.5, true)
+	# линия под шапкой
+	draw_line(Vector2(r.position.x + 14, r.position.y + 66), Vector2(r.end.x - 14, r.position.y + 66), Color(GOLD, 0.22), 1.5, true)
 	if shop_tab == "items":
 		draw_items(r)
 		return
-	var y := r.position.y + 62
+	var y := r.position.y + 76
 	for st in ["power", "agility", "radiance"]:
 		shop_row(Rect2(r.position.x + 12, y, r.size.x - 24, 92), st, st == main_stat)
 		y += 100
 	text_c(Vector2(r.get_center().x, r.end.y - 14), "Линза: +%d к стату (Магии +%d) · каждая следующая дороже · куплено %d" % [int(game.C_lens.amount), int(game.C_lens.amount_radiance), int(game.H.lenses)], 13, Color(INK, 0.55))
 
 
-## Вкладка «Предметы»: свои 6 слотов и янтарь, витрина по ступеням, карточка выбранной вещи.
+## Рамка окна: тёмная плита, золотой кант, уголки-ромбы, лёгкий тёплый свет сверху.
+func shop_frame(r: Rect2) -> void:
+	draw_style_box(sbox(SHOP_BG, GOLD, 2, 16, 10), r)
+	draw_style_box(sbox(Color(1.0, 0.75, 0.4, 0.05), Color.TRANSPARENT, 0, 14), Rect2(r.position + Vector2(3, 3), Vector2(r.size.x - 6, 62)))
+	draw_style_box(sbox(Color.TRANSPARENT, Color(GOLD, 0.18), 1, 12, 0, false), r.grow(-5))
+	for c in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+		var k := 7.0
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, 0), c + Vector2(0, k), c + Vector2(-k, 0)]), GOLD_HI)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -3), c + Vector2(3, 0), c + Vector2(0, 3), c + Vector2(-3, 0)]), Color(0.3, 0.2, 0.08))
+
+
+## Связи сборки выбранной вещи: части (вглубь) и во что она входит (вверх по цепочке).
+## Ответ: id → "sel" | "part" | "part2" | "into" | "into2".
+func build_links(id: String) -> Dictionary:
+	var out := {}
+	if id == "" or not game.C_items.items.has(id):
+		return out
+	out[id] = "sel"
+	var its: Dictionary = game.C_items.items
+	for p in its[id].get("parts", []):
+		if not out.has(p):
+			out[p] = "part"
+		for q in its[p].get("parts", []):
+			if not out.has(q):
+				out[q] = "part2"
+	for k in item_into(id):
+		out[k] = "into"
+		for k2 in item_into(k):
+			if not out.has(k2):
+				out[k2] = "into2"
+	return out
+
+
+## Во что вещь входит напрямую (сборки, где она — часть).
+func item_into(id: String) -> Array:
+	var res := []
+	for k in game.C_items.items.keys():
+		if game.C_items.items[k].get("parts", []).has(id):
+			res.append(k)
+	return res
+
+
+## Вкладка «Предметы»: слева свои 6 слотов и витрина по ступеням, справа карточка выбранной вещи.
+## Тап по вещи (в витрине или в своих слотах) подсвечивает её сборку прямо в витрине.
 func draw_items(r: Rect2) -> void:
 	var CI: Dictionary = game.C_items
-	var x0 := r.position.x + 16
-	var y := r.position.y + 66
+	var focus := item_sel
+	if slot_sel >= 0 and slot_sel < game.items.size():
+		focus = game.items[slot_sel]
+	var links := build_links(focus)
+	var gap := 10.0
+	var label_w := 92.0
+	# плитка крупнее, когда окно высокое: шапка 78 + слоты + 4 ряда (плитка + 28) + легенда
+	var tile: float = clamp((r.size.y - 78 - 14 - 12 - 26 - 4 * 28) / 5.0, 52.0, 74.0)
+	var cols := 0
+	for tier in CI.tiers:
+		var n := 0
+		for id in CI.items.keys():
+			if CI.items[id].tier == tier.id:
+				n += 1
+		cols = max(cols, n)
+	tile = min(tile, (r.size.x - 52 - 300 - label_w) / max(cols, 1) - gap)
+	var grid_w := label_w + cols * (tile + gap)
+	shop_row_h = tile + 28
+	var ITEM_ROW := shop_row_h
+	var card_w: float = clamp(r.size.x - grid_w - 52, 300.0, 400.0)
+	var x0 := r.position.x + 18
+	var y := r.position.y + 78
 	# свои слоты
-	text(Vector2(x0, y + 18), "Ваши вещи", 15, Color(INK, 0.7))
+	fit_text(Vector2(x0, y + tile / 2 + 6), "Ваши вещи", 15, Color(INK, 0.7), label_w - 6)
 	var nslots := int(CI.slots)
 	for i in nslots:
-		var sr := Rect2(x0 + 96 + i * 58, y, 50, 50)
+		var sr := Rect2(x0 + label_w + i * (tile + gap), y, tile, tile)
 		var has: bool = i < game.items.size()
 		if has:
 			buttons.append({"id": "slot_%d" % i, "rect": sr})
-		item_tile(sr, game.items[i] if has else "", slot_sel == i)
-	amber_badge(Vector2(r.end.x - 120, y + 25), game.amber)
-	y += 64
-	# витрина: сколько рядов влезает над карточкой, остальное листается
+		item_tile(sr, game.items[i] if has else "", slot_sel == i, true, links.get(game.items[i], "") if has else "")
+	y += tile + 14
+	# витрина: сколько ступеней влезает, остальное листается
 	var tiers: Array = CI.tiers
-	var rows_fit := clampi(int((r.end.y - 14 - ITEM_CARD_H - y) / ITEM_ROW), 1, tiers.size())
+	var legend_h := 26.0
+	var rows_fit := clampi(int((r.end.y - 12 - legend_h - y) / ITEM_ROW), 1, tiers.size())
 	shop_scroll = clampi(shop_scroll, 0, tiers.size() - rows_fit)
-	shop_list_rect = Rect2(r.position.x, y, r.size.x, rows_fit * ITEM_ROW) if rows_fit < tiers.size() else Rect2()
+	shop_list_rect = Rect2(r.position.x, y, grid_w + 40, rows_fit * ITEM_ROW) if rows_fit < tiers.size() else Rect2()
 	if rows_fit < tiers.size():
-		var ax := r.end.x - 34
-		scroll_arrow("shop_up", Vector2(ax, y + 26), -1, shop_scroll > 0)
-		scroll_arrow("shop_down", Vector2(ax, y + rows_fit * ITEM_ROW - 30), 1, shop_scroll + rows_fit < tiers.size())
-		# полоска: где мы в списке
-		var th := rows_fit * ITEM_ROW - 120
-		var ky := y + 56 + th * shop_scroll / float(tiers.size()) 
-		draw_line(Vector2(ax, y + 56), Vector2(ax, y + 56 + th), Color(GOLD, 0.2), 4, true)
-		draw_line(Vector2(ax, ky), Vector2(ax, ky + th * rows_fit / float(tiers.size())), Color(GOLD_HI, 0.7), 4, true)
+		var ax := x0 + grid_w + 14
+		scroll_arrow("shop_up", Vector2(ax, y + 24), -1, shop_scroll > 0)
+		scroll_arrow("shop_down", Vector2(ax, y + rows_fit * ITEM_ROW - 28), 1, shop_scroll + rows_fit < tiers.size())
 	for ti in range(shop_scroll, shop_scroll + rows_fit):
 		var tier: Dictionary = tiers[ti]
-		text(Vector2(x0, y + 32), String(tier.name), 15, Color(INK, 0.7))
-		var xi := x0 + 96
+		var tc: Color = TIER_COL.get(tier.id, GOLD)
+		# ярлык ступени: цветная черта и имя
+		draw_line(Vector2(x0, y + 8), Vector2(x0, y + tile - 8), Color(tc, 0.8), 3, true)
+		fit_text(Vector2(x0 + 10, y + tile / 2 + 6), String(tier.name), 15, Color(tc.lerp(INK, 0.4), 0.9), label_w - 14)
+		var xi := x0 + label_w
 		for id in CI.items.keys():
 			var it: Dictionary = CI.items[id]
 			if it.tier != tier.id:
 				continue
-			var tr := Rect2(xi, y, 58, 58)
+			var tr := Rect2(xi, y, tile, tile)
 			buttons.append({"id": "it_" + id, "rect": tr})
 			var bw: String = game.item_block(id)
 			var okb: bool = bw == "" or bw == game.SHOP_FAR   # вдали от лавки витрина показывает, что по карману
-			item_tile(tr, id, item_sel == id, okb)
+			var role: String = links.get(id, "")
+			var dim := not links.is_empty() and role == ""
+			item_tile(tr, id, item_sel == id, okb, role, dim)
+			if game.items.has(id):
+				owned_badge(tr)
 			var tp: Dictionary = game.item_plan(id)
-			text_c(Vector2(tr.get_center().x, tr.end.y + 14), str(int(tp.gold)), 13, GOLD_HI if okb else Color(INK, 0.45))
-			xi += 66
+			var pc: Color = GOLD_HI if okb else Color(0.85, 0.6, 0.55, 0.6)
+			pc.a *= 0.45 if dim else 1.0
+			text_c(Vector2(tr.get_center().x, tr.end.y + 16), str(int(tp.gold)), 14, pc)
+			xi += tile + gap
 		y += ITEM_ROW
-	# карточка выбранного
-	var cr := Rect2(r.position.x + 12, y + 2, r.size.x - 24, r.end.y - y - 14)
-	draw_style_box(sbox(Color(1, 1, 1, 0.05), Color(GOLD, 0.3), 1, 12), cr)
+	# легенда подсветки
+	if not links.is_empty():
+		var ly := r.end.y - 18
+		var lx := x0
+		for lg in [[PART_COL, "из чего собирается"], [INTO_COL, "во что входит"]]:
+			draw_style_box(sbox(Color(lg[0], 0.25), lg[0], 2, 4), Rect2(lx, ly - 12, 14, 14))
+			text(Vector2(lx + 20, ly), lg[1], 13, Color(INK, 0.7))
+			lx += 26 + font.get_string_size(lg[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 18
+	# карточка справа
+	var cr := Rect2(r.end.x - card_w - 14, r.position.y + 76, card_w, r.size.y - 90)
+	draw_style_box(sbox(Color(1, 1, 1, 0.035), Color(GOLD, 0.25), 1, 12), cr)
 	if slot_sel >= 0 and slot_sel < game.items.size():
 		var sid: String = game.items[slot_sel]
-		item_card(cr, sid)
+		var by := item_card(cr, sid)
 		var refund := int(game.item_full_price(sid) * float(CI.get("sell_share", 0.5)))
-		var sb := Rect2(cr.end.x - 172, cr.position.y + 14, 160, cr.size.y - 28)
 		var swhy: String = game.sell_block(slot_sel)
 		var sok := swhy == ""
+		var sb := Rect2(cr.position.x + 12, by, cr.size.x - 24, cr.end.y - 12 - by)
 		buttons.append({"id": "item_sell", "rect": sb})
-		panel(sb, 12, Color(1.0, 0.6, 0.5) if sok else Color(1.0, 0.6, 0.5, 0.3), Color(0.4, 0.15, 0.12, 0.95) if sok else Color(0, 0, 0, 0.3), 2)
-		text_c(Vector2(sb.get_center().x, sb.position.y + 30), "Продать", 20, INK if sok else Color(INK, 0.5))
-		price_line(Vector2(sb.get_center().x, sb.position.y + 62), refund, 0, sok)
-		if not sok:
-			fit_text(Vector2(sb.position.x + 10, sb.end.y - 12), swhy, 13, Color(1.0, 0.6, 0.5, 0.9), sb.size.x - 20)
+		action_button(sb, "Продать", refund, 0, sok, swhy, true)
 		return
-	if item_sel == "" or not CI.items.has(item_sel):
-		text_c(cr.get_center() + Vector2(0, -6 if not game.at_shop() else 6), "Тап по вещи: что даёт и из чего собирается", 16, Color(INK, 0.55))
+	if focus == "" or not CI.items.has(focus):
+		var c := cr.get_center()
+		item_icon("charm", c + Vector2(0, -56), 72, Color(1, 1, 1, 0.35))
+		text_c(c + Vector2(0, 8), "Тапните вещь", 19, Color(INK, 0.8))
+		text_c(c + Vector2(0, 34), "покажем, что она даёт,", 15, Color(INK, 0.55))
+		text_c(c + Vector2(0, 54), "из чего собирается и во что входит", 15, Color(INK, 0.55))
 		if not game.at_shop():
-			text_c(cr.get_center() + Vector2(0, 20), "Купить и продать можно у лавки на площади Маяка", 15, Color(1.0, 0.8, 0.45, 0.85))
+			text_c(c + Vector2(0, 92), "Купить и продать можно", 14, Color(1.0, 0.8, 0.45, 0.85))
+			text_c(c + Vector2(0, 110), "у лавки на площади Маяка", 14, Color(1.0, 0.8, 0.45, 0.85))
 		return
-	item_card(cr, item_sel)
-	var pl: Dictionary = game.item_plan(item_sel)
-	var why: String = game.item_block(item_sel)
-	var ok := why == ""
-	var bb := Rect2(cr.end.x - 172, cr.position.y + 14, 160, cr.size.y - 28)
+	var by2 := item_card(cr, focus)
+	var pl: Dictionary = game.item_plan(focus)
+	var why: String = game.item_block(focus)
+	var bb := Rect2(cr.position.x + 12, by2, cr.size.x - 24, cr.end.y - 12 - by2)
 	buttons.append({"id": "item_buy", "rect": bb})
-	panel(bb, 12, GOLD_HI if ok else Color(GOLD, 0.3), Color(0.55, 0.38, 0.12, 0.97) if ok else Color(0, 0, 0, 0.3), 2)
-	var label := "Купить"
-	if pl.use.size() > 0:
-		label = "Собрать"
-	text_c(Vector2(bb.get_center().x, bb.position.y + 30), label, 20, INK if ok else Color(INK, 0.5))
-	price_line(Vector2(bb.get_center().x, bb.position.y + 62), int(pl.gold), int(pl.amber), ok)
-	if not ok:
-		fit_text(Vector2(bb.position.x + 10, bb.end.y - 12), why, 13, Color(1.0, 0.6, 0.5, 0.9), bb.size.x - 20)
+	action_button(bb, "Собрать" if pl.use.size() > 0 else "Купить", int(pl.gold), int(pl.amber), why == "", why, false)
+
+
+## Большая кнопка внизу карточки: «Купить»/«Собрать»/«Продать», цена, причина, если нельзя.
+func action_button(bb: Rect2, label: String, g: int, a: int, ok: bool, why: String, sell: bool) -> void:
+	var bord := Color(1.0, 0.6, 0.5) if sell else GOLD_HI
+	var bg := Color(0.42, 0.14, 0.12, 0.97) if sell else Color(0.55, 0.38, 0.12, 0.97)
+	panel(bb, 12, bord if ok else Color(bord, 0.3), bg if ok else Color(0, 0, 0, 0.3), 2)
+	var cy := bb.get_center().y
+	if not ok and why != "":
+		cy -= 9
+	text(Vector2(bb.position.x + 18, cy + 7), label, 21, INK if ok else Color(INK, 0.5))
+	var pw := font.get_string_size(str(g), HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22 + (font.get_string_size(str(a), HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 24 if a > 0 else 0.0)
+	price_line(Vector2(bb.end.x - 16 - pw / 2, cy + 6), g, a, ok)
+	if not ok and why != "":
+		fit_text(Vector2(bb.position.x + 18, cy + 30), why, 13, Color(1.0, 0.6, 0.5, 0.9), bb.size.x - 36)
+
+
+## Галочка «уже есть» в углу плитки витрины.
+func owned_badge(tr: Rect2) -> void:
+	var c := Vector2(tr.end.x - 6, tr.position.y + 6)
+	draw_circle(c, 9, Color(0.1, 0.3, 0.12))
+	draw_arc(c, 9, 0, TAU, 20, PART_COL, 1.5, true)
+	draw_polyline(PackedVector2Array([c + Vector2(-4, 0), c + Vector2(-1, 3), c + Vector2(4, -3)]), PART_COL, 2, true)
 
 
 ## Стрелка листания витрины (крупная зона касания).
@@ -1349,16 +1461,67 @@ func scroll_arrow(id: String, c: Vector2, dir: int, on: bool) -> void:
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -k * 0.5), c + Vector2(8, -k * 0.5), c + Vector2(0, k)]), Color(INK, 0.9) if on else Color(INK, 0.25))
 
 
-## Плитка вещи: иконка в рамке, цена снизу (для витрины).
-func item_tile(tr: Rect2, id: String, sel: bool, affordable := true) -> void:
+var item_tex := {}
+
+## Иконка вещи: рендер модели KayKit (assets/items/<icon>.png, см. tools/item_icons.gd).
+func item_icon(icon: String, c: Vector2, sz: float, mod: Color) -> void:
+	icon = icon.trim_prefix("it_")
+	if not item_tex.has(icon):
+		var path := "res://assets/items/%s.png" % icon
+		item_tex[icon] = load(path) if ResourceLoader.exists(path) else null
+	var t: Texture2D = item_tex[icon]
+	if t != null:
+		draw_texture_rect(t, Rect2(c - Vector2(sz, sz) / 2, Vector2(sz, sz)), false, mod)
+
+
+## Плитка вещи: подложка со свечением цвета ступени, иконка, рамка.
+## role — подсветка сборки ("sel", "part", "part2", "into", "into2"), dim — притушить (не в сборке).
+func item_tile(tr: Rect2, id: String, sel: bool, affordable := true, role := "", dim := false) -> void:
 	var col := Color(GOLD, 0.35)
 	if id != "":
-		var tier: String = game.C_items.items[id].tier
-		col = {"base": Color(0.75, 0.72, 0.65), "craft": Color(0.5, 0.85, 1.0), "master": Color(0.8, 0.55, 1.0), "relic": Color(1.0, 0.65, 0.2)}.get(tier, GOLD)
-	draw_style_box(sbox(Color(0.07, 0.05, 0.1, 0.95), GOLD_HI if sel else Color(col, 0.7), 3 if sel else 2, 10), tr)
+		col = TIER_COL.get(String(game.C_items.items[id].tier), GOLD)
+	var a := 0.4 if dim else 1.0
+	var rad := int(max(6.0, tr.size.x * 0.16))
+	draw_style_box(sbox(Color(0.05, 0.035, 0.07, 0.95), Color.TRANSPARENT, 0, rad), tr)
 	if id == "":
+		draw_style_box(sbox(Color.TRANSPARENT, Color(GOLD, 0.28), 2, rad, 0, false), tr)
 		return
-	icon_tex(String(game.C_items.items[id].icon), tr.get_center(), tr.size.x * 0.72, col.lightened(0.2) if affordable else Color(col, 0.45))
+	# свечение ступени под иконкой
+	var cc := tr.get_center()
+	draw_circle(cc + Vector2(0, tr.size.y * 0.08), tr.size.x * 0.4, Color(col, 0.16 * a))
+	draw_circle(cc + Vector2(0, tr.size.y * 0.08), tr.size.x * 0.26, Color(col, 0.14 * a))
+	var mod := Color(1, 1, 1, a) if affordable else Color(0.5, 0.46, 0.52, 0.7 * a)
+	item_icon(String(game.C_items.items[id].icon), cc, tr.size.x * 0.86, mod)
+	# рамка: подсветка сборки сильнее цвета ступени
+	var bc := Color(col, 0.75 * a)
+	var bw := 2
+	match role:
+		"sel":
+			bc = GOLD_HI
+			bw = 3
+		"part":
+			bc = PART_COL
+			bw = 3
+		"part2":
+			bc = Color(PART_COL, 0.6)
+		"into":
+			bc = INTO_COL
+			bw = 3
+		"into2":
+			bc = Color(INTO_COL, 0.6)
+	if sel:
+		bc = GOLD_HI
+		bw = 3
+	if role != "" or sel:
+		draw_style_box(sbox(Color.TRANSPARENT, Color(bc, 0.3), 4, rad + 3, 0, false), tr.grow(3))
+	draw_style_box(sbox(Color.TRANSPARENT, bc, bw, rad, 0, false), tr)
+	# метка-стрелка: вниз — часть, вверх — во что входит
+	if role in ["part", "into"]:
+		var m := Vector2(tr.position.x + 9, tr.position.y + 9)
+		draw_circle(m, 8, Color(0.06, 0.04, 0.08))
+		var up := role == "into"
+		var k := -4.0 if up else 4.0
+		draw_colored_polygon(PackedVector2Array([m + Vector2(-4, -k * 0.6), m + Vector2(4, -k * 0.6), m + Vector2(0, k)]), bc)
 
 
 func amber_badge(c: Vector2, n: int) -> void:
@@ -1381,39 +1544,84 @@ func price_line(c: Vector2, g: int, a: int, ok: bool) -> void:
 		text(Vector2(x + 22 + gw + 24, c.y), at, 16, Color(1.0, 0.75, 0.35))
 
 
-## Карточка вещи: имя, эффекты, части (с галочкой, если уже есть).
-func item_card(cr: Rect2, id: String) -> void:
-	var it: Dictionary = game.C_items.items[id]
-	var ic := cr.position + Vector2(44, 46)
-	item_tile(Rect2(ic - Vector2(32, 32), Vector2(64, 64)), id, false)
-	var x := cr.position.x + 90
-	var tw := cr.size.x - 90 - 184
-	text(Vector2(x, cr.position.y + 30), String(it.name), 20, GOLD_HI)
-	fit_text(Vector2(x, cr.position.y + 56), fx_text(it.get("fx", {})), 15, Color(0.62, 1.0, 0.62), tw)
+## Карточка вещи: крупная иконка, имя и ступень, эффекты строками, «Собирается из» и «Входит в»
+## плитками (тап по плитке — перейти к той вещи). Возвращает y, с которого место под кнопку.
+func item_card(cr: Rect2, id: String) -> float:
+	var its: Dictionary = game.C_items.items
+	var it: Dictionary = its[id]
+	var tc: Color = TIER_COL.get(String(it.tier), GOLD)
+	var x := cr.position.x + 14
+	var y := cr.position.y + 14
+	var big := 76.0
+	item_tile(Rect2(x, y, big, big), id, false, true, "sel")
+	var tx := x + big + 14
+	var tw := cr.end.x - 14 - tx
+	fit_text(Vector2(tx, y + 24), String(it.name), 20, GOLD_HI, tw)
+	var tier_name := ""
+	for t in game.C_items.tiers:
+		if t.id == it.tier:
+			tier_name = t.name
+	text(Vector2(tx, y + 46), tier_name, 14, tc)
+	# эффекты: по одному в строке, в две колонки, если много
+	var fxl := fx_list(it.get("fx", {}))
+	var fy := y + 68
+	var colw := tw / 2.0 if fxl.size() > 2 else tw
+	for i in fxl.size():
+		var fx_x := tx + (colw if fxl.size() > 2 and i % 2 == 1 else 0.0)
+		fit_text(Vector2(fx_x, fy + 18 * (i / 2 if fxl.size() > 2 else i)), fxl[i], 15, Color(0.62, 1.0, 0.62), colw - 6)
+	var fx_rows: int = int(ceil(fxl.size() / 2.0)) if fxl.size() > 2 else fxl.size()
+	y = max(y + big + 12, fy + 18 * fx_rows - 6)
+	var small := 46.0
+	# «Собирается из»: зелёная галочка — уже есть, докупится остальное
 	var parts: Array = it.get("parts", [])
-	if parts.size() > 0:
-		# части: зелёные — уже есть, серые — докупятся
+	if parts.size() > 0 and cr.end.y - y >= 88 + 84:
+		text(Vector2(x, y + 16), "Собирается из", 14, Color(PART_COL, 0.9))
+		y += 24
 		var pool: Array = game.items.duplicate()
 		var px := x
-		var py := cr.position.y + 84
-		text(Vector2(px, py), "Из:", 14, Color(INK, 0.6))
-		px += 30
-		var names: Array = []
-		for p in parts:
-			var have: bool = pool.has(p)
-			if have:
+		for i in parts.size():
+			var p: String = parts[i]
+			var pr := Rect2(px, y, small, small)
+			buttons.append({"id": "it_" + p, "rect": pr})
+			item_tile(pr, p, false, true, "part")
+			if pool.has(p):
 				pool.erase(p)
-			names.append([String(game.C_items.items[p].name), Color(0.62, 1.0, 0.62) if have else Color(INK, 0.75)])
-		names.append(["+ рецепт %d" % int(it.price), Color(GOLD_HI, 0.8)])
-		for nmc in names:
-			var nw := font.get_string_size(nmc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			if px + nw > x + tw and px > x + 30:
-				px = x + 30
-				py += 22
-			text(Vector2(px, py), nmc[0], 14, nmc[1])
-			px += nw + 14
+				owned_badge(pr)
+			px += small + 6
+			text_c(Vector2(px + 5, y + small / 2 + 7), "+", 18, Color(INK, 0.6))
+			px += 16
+		# рецепт: свиток с ценой
+		var rr := Rect2(px, y + 6, 96, small - 12)
+		draw_style_box(sbox(Color(0.3, 0.22, 0.1, 0.6), Color(GOLD, 0.5), 1, 8), rr)
+		price_line(Vector2(rr.get_center().x, rr.get_center().y + 6), int(it.price), 0, true)
+		text(Vector2(rr.position.x + 4, rr.end.y + 14), "рецепт", 12, Color(INK, 0.5))
+		y += small + 18
 	elif int(it.get("amber", 0)) > 0:
-		fit_text(Vector2(x, cr.position.y + 82), "Реликвия: нужен янтарь (Вестники, большие волны)", 14, Color(1.0, 0.75, 0.35), tw)
+		fit_text(Vector2(x, y + 16), "Реликвия: нужен янтарь (Вестники, большие волны)", 14, Color(1.0, 0.75, 0.35), cr.size.x - 28)
+		y += 26
+	var into := item_into(id)
+	if into.size() > 0 and cr.end.y - y >= 78 + 84:
+		text(Vector2(x, y + 16), "Входит в", 14, Color(INTO_COL, 0.9))
+		y += 24
+		var ix := x
+		for k in into:
+			var kr := Rect2(ix, y, small, small)
+			buttons.append({"id": "it_" + k, "rect": kr})
+			item_tile(kr, k, false, true, "into")
+			ix += small + 8
+		y += small + 8
+	elif parts.is_empty() and into.is_empty() and int(it.get("amber", 0)) == 0:
+		y += 4
+	return cr.end.y - 84
+
+
+## Эффекты вещи списком строк.
+func fx_list(fx: Dictionary) -> Array:
+	var s := fx_text(fx)
+	if s == "":
+		return []
+	# крит: «крит 25%» и «×2,5» — одна строка
+	return Array(s.replace(", ×", " ×").split(", "))
 
 
 const FX_NAME := {
