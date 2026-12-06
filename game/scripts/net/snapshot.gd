@@ -19,6 +19,7 @@ var zones_by_id := {}  # _zid -> словарь в g.zones (world3d узнаёт
 var units := {}        # id -> {u, from, to}
 var heroes_i := {}     # slot -> {from, to}
 var since := 0.0       # сколько прошло с последнего снимка
+var _efx_n := 0        # хост: эффекты героев шлём каждым 4-м снимком (~4 раза в с), гость досчитывает время сам
 var got_first := false
 
 
@@ -120,7 +121,17 @@ func encode(g) -> PackedByteArray:
 			z["_zid"] = _zid
 		zs.append({"_zid": z._zid, "type": z.type, "pos": z.pos, "r": z.r, "t": z.t, "col": z.get("col", Color.WHITE),
 			"x": z.get("x", 0.0), "b": z.get("b", 0), "dir": z.get("dir", Vector2.RIGHT), "hp": z.get("hp", 0.0), "max_hp": z.get("max_hp", 0.0), "own": z.get("own", 0)})
-	var extra := [nfx, ntx, zs, g.end_reason]
+	# баффы и дебафы героев (иконки у рамки у гостей): {slot: [[id, осталось с], …]}
+	var efx = null
+	_efx_n += 1
+	if _efx_n % 4 == 1:
+		efx = {}
+	for h in (g.heroes if efx != null else []):
+		var l := []
+		for e in g.hero_effects(h):
+			l.append([e[0], snappedf(e[1], 0.1)])
+		efx[h.slot] = l
+	var extra := [nfx, ntx, zs, g.end_reason, efx]
 	b.put_data(var_to_bytes(extra))
 	return b.data_array
 
@@ -316,6 +327,11 @@ func apply(g, data: PackedByteArray) -> void:
 					zones_by_id.erase(id)
 			g.zones = out
 			g.end_reason = String(extra[3])
+			if extra.size() >= 5 and typeof(extra[4]) == TYPE_DICTIONARY:
+				for slot in extra[4]:
+					var eh = g.hero_by_slot.get(int(slot))
+					if eh:
+						eh.fx_net = extra[4][slot]
 	since = 0.0
 	got_first = true
 
@@ -324,6 +340,10 @@ func apply(g, data: PackedByteArray) -> void:
 ## Свой герой двигается сразу от стика (без задержки сети) и мягко подтягивается к хосту.
 func tick(g, delta: float) -> void:
 	g.read_local_input()
+	for h in g.heroes:
+		for e in h.fx_net:
+			if e[1] > 0.0:
+				e[1] = max(e[1] - delta, 0.05)
 	since += delta
 	var k: float = clamp(since / interval, 0.0, 1.0)
 	for e in units.values():

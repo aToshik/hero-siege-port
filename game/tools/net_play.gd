@@ -81,7 +81,10 @@ func _process(delta: float) -> bool:
 				var rk := []
 				for a in h.abil.list:
 					rk.append(h.abil.rank(a))
-				hs.append("%d:%s(%d,%d) lvl%d gold%d ranks%s pts%d items%s amber%d" % [h.slot, h.key, h.pos.x, h.pos.y, h.level, h.gold, rk, h.abil.points, h.items, h.amber])
+				var efx := []   # баффы у рамки: у гостя из снимка хоста
+				for e in g.hero_effects(h):
+					efx.append(e[0])
+				hs.append("%d:%s(%d,%d) lvl%d gold%d ranks%s pts%d items%s amber%d fx%s" % [h.slot, h.key, h.pos.x, h.pos.y, h.level, h.gold, rk, h.abil.points, h.items, h.amber, efx])
 			print("SUMMARY role=%s slot=%d time=%.1f enemies=%d light=%d kills=%d heroes=%s in=%.1fKB/s out=%.1fKB/s" % [role, main.coop_local, g.time, g.enemies.size(), g.light, g.kills, hs, s.net.bytes_in / 1024.0 / g.time, s.net.bytes_out / 1024.0 / g.time])
 			return role != "host"
 		if printed and role == "host" and t > secs + 8:

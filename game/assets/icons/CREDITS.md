@@ -72,4 +72,9 @@
 | `it_sail_cloak.svg` | cape | Delapouite |
 | `it_storm_staff.svg` | wizard-staff | Lorc |
 | `it_vest.svg` | leather-vest | Lorc |
+| `fx_shield.svg` | magic-shield | Lorc |
+| `fx_dark.svg` | evil-moon | Lorc |
+| `fx_light.svg` | lighthouse | Delapouite |
+| `fx_awaken.svg` | star-swirl | Lorc |
+| `fx_aura.svg` | beams-aura | Lorc |
 Иконка веб-приложения (`web/icon-*.png`) собрана из `lighthouse` (Delapouite, CC BY 3.0).

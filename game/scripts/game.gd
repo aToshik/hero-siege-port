@@ -217,6 +217,7 @@ class Hero:
 	var dark := 0.0           # Тьма 0–100: растёт вне света Маяка (config/darkness.json)
 	var dark_hit_t := 0.0     # до следующего удара тени
 	var checkpoint := Vector2.ZERO  # зажжённый огонь крыла: возрождение здесь (ZERO — у Маяка)
+	var fx_net: Array = []    # у гостя: эффекты героя из снимка хоста [[id, осталось с], …]
 
 
 class Unit:
@@ -707,6 +708,247 @@ func dark_level(h = null) -> int:
 		if v >= float(t.at):
 			n += 1
 	return n
+
+
+# ================= Эффекты на герое (иконки у рамки героя) =================
+# id эффекта: "b:<умение>" бафф умения (b:seal — Печать), "z:<слот>:<умение>" зона союзника (Колокол),
+# stealth, roar, shield, drain, dark, light, aura, item_aura, awaken.
+# Время: секунды до конца или -1 — пока держится условие (стоишь в свете, аура, навсегда).
+
+## Активные эффекты героя: [[id, осталось с], …], дебафы первыми. Гость берёт список из снимка хоста.
+func hero_effects(h) -> Array:
+	if h == null:
+		return []
+	if net_role == "guest":
+		return h.fx_net
+	var out := []
+	if h.dead > 0.0:
+		return out
+	var ab = h.abil
+	if dark_level(h) > 0:
+		out.append(["dark", -1.0])
+	for k in ab.buffs.keys():
+		out.append(["b:" + String(k), float(ab.buffs[k].t)])
+	if h.stealth_t > 0.0:
+		out.append(["stealth", h.stealth_t])
+	if h.buff_t > 0.0:
+		out.append(["roar", h.buff_t])
+	if h.shield > 0.0 and h.shield_t > 0.0:
+		out.append(["shield", h.shield_t])
+	if not ab.drain.is_empty() and ab.drain.t > 0.0:
+		out.append(["drain", float(ab.drain.t)])
+	var zs := {}
+	for z in zones:
+		if z.type == "wall" or z.has("shells") or z.has("strikes") or h.pos.distance_to(z.pos) > z.r:
+			continue
+		if float(z.get("haste", 0.0)) > 0.0 or float(z.get("heal_pct", 0.0)) > 0.0 or z.get("invuln", false) or float(z.get("armor", 0.0)) > 0.0:
+			var zid := "z:%d:%s" % [int(z.get("own", 0)), z.type]
+			zs[zid] = max(float(zs.get(zid, 0.0)), float(z.t))
+	for zid in zs:
+		out.append([zid, zs[zid]])
+	if h.pos.distance_to(LH) < ISLAND_R:
+		out.append(["light", -1.0])
+	if ab.passive("aura") != null:
+		out.append(["aura", -1.0])
+	if not item_aura().is_empty():
+		out.append(["item_aura", -1.0])
+	if h.level >= int(h.C.get("max_level", 25)):
+		out.append(["awaken", -1.0])
+	return out
+
+
+## Лучшая аура вещей среди всех героев: {armor, regen, who, item} или {}.
+func item_aura() -> Dictionary:
+	var best := {}
+	for oh in heroes:
+		for id in oh.items:
+			var it: Dictionary = C_items.items.get(id, {})
+			var f: Dictionary = it.get("fx", {})
+			if f.has("aura_armor") or f.has("aura_regen"):
+				if best.is_empty() or float(f.get("aura_armor", 0.0)) > float(best.armor):
+					best = {"armor": float(f.get("aura_armor", 0.0)), "regen": float(f.get("aura_regen", 0.0)), "who": oh, "item": id}
+	return best
+
+
+## Умение по id у героя (или у любого героя, если h = null).
+func find_ability(h, id: String) -> Array:
+	for oh in ([h] if h else heroes):
+		if oh == null or oh.abil == null:
+			continue
+		for a in oh.abil.list:
+			if a.id == id:
+				return [oh, a]
+	return []
+
+
+## Описание эффекта для подсказки: {name, icon, col, kind (buff/debuff/aura), lines, until}.
+## Работает и у гостя: берёт ранги умений и предметы из снимка.
+func effect_info(h, id: String) -> Dictionary:
+	var BUFF := Color(0.55, 0.95, 0.55)
+	var info := {"name": id, "icon": "", "col": BUFF, "kind": "buff", "lines": [], "until": ""}
+	var L: Array = info.lines
+	if id.begins_with("b:"):
+		var bid := id.substr(2)
+		if bid == "seal":
+			for a in h.abil.list:
+				var sk := String(a.get("seal", {}).get("kind", ""))
+				if sk in ["overdrive", "rage", "beast", "sky_fury"]:
+					info.name = String(a.seal.name)
+					info.icon = String(a.get("icon", ""))
+					info.col = Color(1.0, 0.85, 0.4)
+					L.append("Печать умения «%s»" % String(a.name))
+					_fx_lines(L, a.seal, null, h)
+					break
+		else:
+			var fa: Array = find_ability(h, bid)
+			if not fa.is_empty():
+				var a: Dictionary = fa[1]
+				info.name = String(a.name)
+				info.icon = String(a.get("icon", ""))
+				info.col = Color(1.0, 0.7, 0.35)
+				_fx_lines(L, a, h.abil, h)
+	elif id.begins_with("z:"):
+		var parts := id.split(":")
+		var owner = hero_by_slot.get(int(parts[1]))
+		var fa: Array = find_ability(owner, parts[2]) if owner else []
+		if not fa.is_empty():
+			var a: Dictionary = fa[1]
+			info.name = String(a.name)
+			info.icon = String(a.get("icon", ""))
+			info.col = Color(1.0, 0.95, 0.6)
+			if owner != h:
+				L.append("От союзника: %s" % String(owner.C.get("name", "Смотритель")))
+			_fx_lines(L, a, owner.abil, h)
+			info.until = "Пока стоишь в круге"
+	else:
+		match id:
+			"stealth":
+				var fa: Array = find_ability(h, "mist_step")
+				info.name = String(fa[1].name) if not fa.is_empty() else "Туман"
+				info.icon = "mist_step"
+				info.col = Color(0.7, 0.75, 1.0)
+				L.append("Твари тебя не видят")
+				if not fa.is_empty():
+					L.append("Скорость +%d%%" % int(round(float(fa[1].get("speed", 0.5)) * 100)))
+				L.append("Первый удар из тумана сильнее и снимает туман")
+			"roar":
+				var fa: Array = find_ability(null, "roar")
+				info.name = "Боевой рёв"
+				info.icon = "roar"
+				info.col = Color(1.0, 0.6, 0.35)
+				var hs: float = h.buff_haste if h.buff_haste > 0.0 else (float(fa[0].abil.val(fa[1], "haste")) if not fa.is_empty() else 0.0)
+				var sp: float = h.buff_speed if h.buff_speed > 0.0 else (float(fa[0].abil.val(fa[1], "speed")) if not fa.is_empty() else 0.0)
+				if not fa.is_empty() and fa[0] != h:
+					L.append("От союзника: %s" % String(fa[0].C.get("name", "Смотритель")))
+				if hs > 0.0:
+					L.append("Темп атаки +%d%%" % int(round(hs * 100)))
+				if sp > 0.0:
+					L.append("Скорость +%d%%" % int(round(sp * 100)))
+			"shield":
+				info.name = "Щит"
+				info.icon = "fx_shield"
+				info.col = Color(0.6, 0.85, 1.0)
+				var fa: Array = find_ability(null, "alarm")
+				if not fa.is_empty():
+					L.append("От умения «%s»" % String(fa[1].name))
+				L.append("Поглотит ещё %d урона" % int(ceil(h.shield)))
+			"drain":
+				var fa: Array = find_ability(h, "rod")
+				info.name = String(fa[1].name) if not fa.is_empty() else "Громоотвод"
+				info.icon = "rod"
+				info.col = Color(0.65, 0.8, 1.0)
+				L.append("Тянет здоровье из крупной твари")
+				if not fa.is_empty():
+					L.append("Лечит на %d%% нанесённого урона" % int(round(float(fa[1].get("heal", 0.5)) * 100)))
+			"dark":
+				var t := dark_tier(h)
+				var lv := dark_level(h)
+				info.name = "Тьма %s" % ["", "I", "II", "III", "IV"][clamp(lv, 0, 4)]
+				info.icon = "fx_dark"
+				info.col = Color(0.8, 0.5, 1.0)
+				info.kind = "debuff"
+				if float(t.get("dmg_taken", 0.0)) > 0.0:
+					L.append("Урон по тебе +%d%%" % int(round(float(t.dmg_taken) * 100)))
+				if t.get("no_regen", false):
+					L.append("Своё восстановление здоровья не работает")
+				if t.has("spell_mult"):
+					L.append("Умения слабее на %d%%" % int(round((1.0 - float(t.spell_mult)) * 100)))
+				if t.has("strike_pct"):
+					L.append("Тени бьют: −%d%% здоровья каждые %s с" % [int(round(float(t.strike_pct) * 100)), _num(float(t.strike_every))])
+				if in_light(h.pos):
+					info.until = "В свете Маяка пройдёт за ~%d с" % int(ceil(h.dark / float(C_dark.decay_per_sec)))
+				else:
+					info.until = "Растёт вне света Маяка. Вернись в свет"
+			"light":
+				info.name = "Свет Маяка"
+				info.icon = "fx_light"
+				info.col = Color(1.0, 0.85, 0.45)
+				info.kind = "aura"
+				L.append("Лечит %s%% здоровья в секунду" % _num(float(h.C.get("light_regen_pct", 0.06)) * 100))
+				L.append("Тьма спадает")
+				info.until = "Пока стоишь на площади Маяка"
+			"aura":
+				var a = h.abil.passive("aura")
+				info.name = String(a.name) if a else "Аура"
+				info.icon = String(a.get("icon", "fx_aura")) if a else "fx_aura"
+				info.col = Color(1.0, 0.95, 0.6)
+				info.kind = "aura"
+				if a:
+					L.append("Броня +%s" % _num(float(h.abil.val(a, "armor"))))
+					L.append("Здоровье +%s в с" % _num(float(h.abil.val(a, "regen"))))
+				info.until = "Постоянно (пассивка)"
+			"item_aura":
+				var au := item_aura()
+				info.name = String(C_items.items.get(au.get("item", ""), {}).get("name", "Аура вещи"))
+				info.icon = String(C_items.items.get(au.get("item", ""), {}).get("icon", "fx_aura"))
+				info.col = Color(1.0, 0.8, 0.4)
+				info.kind = "aura"
+				if not au.is_empty() and au.who != h:
+					L.append("От союзника: %s" % String(au.who.C.get("name", "Смотритель")))
+				if float(au.get("armor", 0.0)) > 0.0:
+					L.append("Броня +%s" % _num(float(au.armor)))
+				if float(au.get("regen", 0.0)) > 0.0:
+					L.append("Здоровье +%s в с" % _num(float(au.regen)))
+				info.until = "Аура вещи, действует на всех"
+			"awaken":
+				var aw: Dictionary = h.C.get("awaken", {})
+				info.name = "Пробуждение"
+				info.icon = "fx_awaken"
+				info.col = Color(1.0, 0.88, 0.55)
+				info.kind = "aura"
+				L.append("Сила умений +%d%%" % int(round(float(aw.get("spell_amp", 0.3)) * 100)))
+				L.append("Перезарядка −%d%%" % int(round((1.0 - float(aw.get("cd_mult", 0.85))) * 100)))
+				info.until = "Навсегда (%d уровень)" % int(h.C.get("max_level", 25))
+	return info
+
+
+## Строки «Темп атаки +40%», «Броня +12»… из чисел умения (по рангу) или Печати.
+func _fx_lines(L: Array, a: Dictionary, ab, h) -> void:
+	var v := func(k: String) -> float:
+		return float(ab.val(a, k, 0.0)) if ab else float(a.get(k, 0.0))
+	var n0 := L.size()
+	if v.call("haste") > 0.0:
+		L.append("Темп атаки +%d%%" % int(round(v.call("haste") * 100)))
+	if v.call("speed") > 0.0 and v.call("speed") < 5.0:
+		L.append("Скорость +%d%%" % int(round(v.call("speed") * 100)))
+	if v.call("armor") > 0.0:
+		L.append("Броня +%s" % _num(v.call("armor")))
+	if v.call("hp_pct") > 0.0:
+		L.append("Здоровье +%d%%" % int(round(v.call("hp_pct") * 100)))
+	var dm: float = v.call("dmg_mult") if a.has("dmg_mult") else v.call("mult")
+	if dm > 1.0:
+		L.append("Удары ×%s" % _num(dm))
+	if v.call("heal_pct") > 0.0:
+		L.append("Лечит %s%% здоровья в с" % _num(v.call("heal_pct") * 100))
+	if a.get("invuln", false):
+		L.append("Неуязвим")
+	if L.size() == n0 and a.has("desc"):
+		L.append(String(a.desc))  # чисел нет — словами из описания умения
+
+
+func _num(x: float) -> String:
+	var s := ("%.1f" % x).replace(".", ",")
+	return s.trim_suffix(",0")
 
 
 ## Мост, на котором (или напротив которого) точка p.
