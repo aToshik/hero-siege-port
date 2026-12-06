@@ -47,6 +47,7 @@ var build_parent: Node       # куда собирать мост и гнезд�
 var nest_light: OmniLight3D
 var abyss_mat: ShaderMaterial
 var mist_mats: Array = []
+var dark_vis := 0.0   # сглаженная Тьма своего героя для виньетки
 var mobile := false
 var env: Environment
 var gore: Node3D          # кровь: брызги и лужи (gore.gd), выключается в меню
@@ -1586,9 +1587,14 @@ func spark(p: Vector3, col: Color) -> void:
 func update_world(delta: float) -> void:
 	var ratio: float = clamp(game.light / game.light_max, 0.0, 1.0)
 	# Радиус света Маяка: тот же, что рисовала 2D-версия
-	var lr: float = (game.ISLAND_R - 5.0 + 560.0 * ratio) / S
+	var lr: float = game.light_radius() / S
+	# Тьма своего героя сужает обзор (виньетка в том же слое Мглы — без лишнего прохода)
+	var lh_me = game.local_hero()
+	var dk: float = (lh_me.dark / 100.0) if lh_me else 0.0
+	dark_vis = move_toward(dark_vis, dk, delta * 1.5)
 	for m in mist_mats:
 		m.set_shader_parameter("light_r", lr)
+		m.set_shader_parameter("dark", dark_vis)
 	abyss_mat.set_shader_parameter("light_r", lr)
 	flicker_t -= delta
 	var fl := 0.4 if flicker_t > 0 else 1.0

@@ -134,7 +134,8 @@ func power_of(a: Dictionary, key := "dmg") -> float:
 	var coef_key := "coef" if key in ["dmg", "dps", "hp"] else key + "_coef"
 	if key == "dps" and a.has("dps_coef"):
 		coef_key = "dps_coef"  # у зоны с ударом и уроном в секунду коэффициенты разные (Вязкая пелена)
-	return (base + float(a.get(coef_key, 0.0)) * stat) * g.d.spell_amp
+	var dk: float = 1.0 if key == "hp" else float(g.dark_tier().get("spell_mult", 1.0))  # Тьма гасит умения
+	return (base + float(a.get(coef_key, 0.0)) * stat) * g.d.spell_amp * dk
 
 
 func cooldown(a: Dictionary) -> float:

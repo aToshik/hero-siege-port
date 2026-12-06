@@ -14,6 +14,8 @@ var first_wave_clear := {}
 var no_items := false
 var want_shop := {}   # slot -> true: боту есть что купить, он идёт к лавке
 var shop_trips := 0
+var retreat := {}    # slot -> true: отходит в свет от Тьмы
+var dark_t := [0.0, 0.0, 0.0, 0.0, 0.0]   # секунды на каждом пороге Тьмы (герой 0)
 ## Сборки бота по основному стату: вещи по порядку (сборка докупает недостающие части).
 const BUILDS := {
 	"power": ["vest", "cuirass", "gloves", "harpoon_blade", "ring", "gaff", "sail_cloak", "lh_armor", "breakwater", "gather_bell", "lh_heart", "herald_fang"],
@@ -62,6 +64,8 @@ func _process(delta):
 		h.abil.auto_learn()
 		bot(h)
 	g.use_hero(g.local_hero())
+	if g.state == "play":
+		dark_t[g.dark_level(g.heroes[0])] += delta
 	var m := int(g.time)
 	if m % 30 == 0 and m != last_log:
 		last_log = m
@@ -83,7 +87,7 @@ func _process(delta):
 		if g.heroes.size() > 1:
 			for h in g.heroes:
 				print("HERO slot=%d %s lvl=%d gold=%d deaths=%d stats=%s" % [h.slot, h.key, h.level, h.gold, h.deaths, h.stats])
-		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d earned=%d amber=%d items=%s lenses=%d shop_trips=%d casts=%s stats=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, g.H.earned, g.amber, g.items, g.H.lenses, shop_trips, casts, g.stats])
+		print("RESULT hero=%s players=%d state=%s time=%s light=%d lvl=%d kills=%d deaths=%d earned=%d amber=%d items=%s lenses=%d shop_trips=%d casts=%s stats=%s dark=%s" % [g.hero_key, g.heroes.size(), g.state, g.fmt_time(g.time), g.light, g.level, g.kills, g.deaths, g.H.earned, g.amber, g.items, g.H.lenses, shop_trips, casts, g.stats, dark_t.map(func(x): return int(x))])
 		return true
 	return false
 
@@ -165,6 +169,14 @@ func bot(h) -> void:
 		var safe: float = float(tr.range) + float(ns.size) + 30.0
 		if target.distance_to(ns.pos) < safe:
 			target = ns.pos + (target - ns.pos).normalized() * safe
+	# Тьма: до Шторма отступает в свет, когда шкала подходит к ударам теней (в Шторм дожимает гнездо)
+	if h.dark >= 60.0 and not g.storm and not shopping:
+		retreat[h.slot] = true
+	if retreat.get(h.slot, false):
+		if h.dark <= 5.0 or g.storm:
+			retreat[h.slot] = false
+		else:
+			target = g.LH + (g.hero_pos - g.LH).normalized() * g.light_radius() * float(g.C_dark.lit_k) * 0.8
 	var off: Vector2 = target - g.hero_pos
 	var mv: Vector2 = off.normalized() if off.length() > 10 else Vector2.ZERO
 	if h.slot == g.local_slot:

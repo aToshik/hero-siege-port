@@ -1,0 +1,12 @@
+{
+  "_comment": "Тьма (этап 2, шаг 1): у каждого героя своя шкала 0–100. Вне света Маяка растёт, в свете спадает. Свет = круг Маяка (тот же, что раздвигает Мглу), он сжимается, когда Маяк тускнеет. Пороги tiers: урон по герою +%, своя регенерация выключена, сила умений −%, удары тени (доля макс. HP каждые every с).",
+  "lit_k": 0.9,
+  "gain_per_sec": 4.0,
+  "decay_per_sec": 25.0,
+  "tiers": [
+    {"at": 25, "dmg_taken": 0.10, "no_regen": true},
+    {"at": 50, "dmg_taken": 0.20, "no_regen": true},
+    {"at": 75, "dmg_taken": 0.30, "no_regen": true, "spell_mult": 0.7, "strike_pct": 0.04, "strike_every": 3.0},
+    {"at": 100, "dmg_taken": 0.30, "no_regen": true, "spell_mult": 0.7, "strike_pct": 0.07, "strike_every": 2.0}
+  ]
+}
