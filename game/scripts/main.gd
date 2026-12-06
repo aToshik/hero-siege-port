@@ -428,6 +428,7 @@ func _process(_delta: float) -> void:
 				if n.is_playing(): anims += 1
 			print("PROF frame: process=%.2fms physics=%.2fms anims=%d nodes=%d | %s" % [Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, anims, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), line])
 			print("BENCH t=%.0f fps=%.1f draws=%d objects=%d prims=%d enemies=%d" % [game.time, bench_frames / 3.0, rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), game.enemies.size()])
+			print("MEM t=%.0f ram=%.1fMB objs=%d nodes=%d orphans=%d tex=%.1fMB buf=%.1fMB sb=%d" % [game.time, OS.get_static_memory_usage() / 1048576.0, Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0, hud.sb_cache.size() if hud else -1])
 			bench_t = Time.get_ticks_msec() / 1000.0
 			bench_frames = 0
 	if rec_n > 0 and shot_path != "" and game and game.time >= shot_at:
