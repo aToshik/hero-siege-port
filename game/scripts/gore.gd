@@ -226,6 +226,12 @@ func clear() -> void:
 
 
 func _process(delta: float) -> void:
+	Prof.begin("gore")
+	_process_p(delta)
+	Prof.end("gore")
+
+
+func _process_p(delta: float) -> void:
 	if not Settings.gore:
 		if d_alive > 0 or g_alive > 0 or s_t[(s_next + MAX_STAINS - 1) % MAX_STAINS] > 0.0:
 			clear()

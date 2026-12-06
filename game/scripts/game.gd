@@ -388,7 +388,7 @@ func _process(delta: float) -> void:
 	if net_role == "guest":
 		pass  # мир приходит снимками (net/snapshot.gd)
 	elif state == "play":
-		step(delta)
+		Prof.begin("game.step"); step(delta); Prof.end("game.step")
 	update_fx(delta)
 	if visible:
 		queue_redraw()

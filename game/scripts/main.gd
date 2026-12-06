@@ -344,6 +344,10 @@ func start(hk := "") -> void:
 	layer.add_child(hud)
 	hud.game = game
 	hud.main = self
+	if "hud" in off:
+		hud.visible = false
+	if "overlay" in off and overlay:
+		overlay.visible = false
 	game.hud = hud
 	if preview_pos != Vector2.ZERO:
 		game.hero_pos = preview_pos
@@ -383,6 +387,8 @@ func update_quality(delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
+	if hud and "hud" in off:
+		hud.visible = false
 	update_fps()
 	if coop and game and snap:
 		if session.is_host:

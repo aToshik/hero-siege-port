@@ -98,6 +98,12 @@ func show_banner(msg: String) -> void:
 
 
 func _process(delta: float) -> void:
+	Prof.begin("hud.p")
+	_process_p(delta)
+	Prof.end("hud.p")
+
+
+func _process_p(delta: float) -> void:
 	uk = calc_uk()
 	size = get_viewport_rect().size / uk
 	if attack_index >= 0:
@@ -130,12 +136,21 @@ func _process(delta: float) -> void:
 		update_insets()
 		hide_sound_button()
 	banner_t -= delta / max(Engine.time_scale, 0.001)
-	queue_redraw()
+	# на телефоне интерфейс перерисовываем через кадр (15 раз в секунду), кроме моментов,
+	# когда игрок касается экрана или целится: это самая дорогая часть скриптов кадра
+	redraw_odd = not redraw_odd
+	if main == null or not main.mobile or input_dirty or not skill_aim.is_empty() or redraw_odd:
+		queue_redraw()
+	input_dirty = false
 
 
 # ================= Ввод =================
 
+var redraw_odd := false
+var input_dirty := false
+
 func _input(event: InputEvent) -> void:
+	input_dirty = true
 	if (event is InputEventScreenTouch or event is InputEventScreenDrag) and uk != 1.0:
 		event = event.duplicate()
 		event.position /= uk
@@ -697,6 +712,14 @@ func update_insets() -> void:
 
 
 func _draw() -> void:
+	Prof.begin("hud.draw")
+	tq.clear()
+	_draw_p()
+	flush_text()
+	Prof.end("hud.draw")
+
+
+func _draw_p() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(uk, uk))
 	var S := get_viewport_rect().size / uk
 	buttons.clear()
@@ -833,12 +856,14 @@ func _draw() -> void:
 	draw_aim_stick()
 
 	# --- Меню под кнопкой ---
+	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
 	if menu_open and game.state == "play" and not main.picking:
 		draw_menu(Rect2(R - 300, T + 54, 300, B - T - 54))
 	else:
 		menu_open = false
 
 	# --- Окно «Улучшить» под баром с золотом ---
+	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
 	if shop_open and game.state == "play" and not main.picking:
 		if shop_tab == "items":
 			draw_shop(Rect2(R - 660, T + 54, 660, min(612.0, B - T - 54)), main_stat)
@@ -848,6 +873,7 @@ func _draw() -> void:
 		shop_open = false
 
 	# --- Баннер ---
+	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
 	if banner_t > 0:
 		var a: float = clamp(banner_t, 0, 1)
 		var bw := font.get_string_size(banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 80
@@ -856,11 +882,13 @@ func _draw() -> void:
 		text_c(Vector2(S.x / 2, T + 189), banner, 22, Color(INK, a))
 
 	# --- Выбор героя ---
+	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
 	if main.picking:
 		draw_pick(S)
 		return
 
 	# --- Подсказка по прокачке ---
+	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
 	if help_open:
 		if help_page == "skills":
 			draw_skills(S)
@@ -869,6 +897,7 @@ func _draw() -> void:
 		return
 
 	# --- Конец забега ---
+	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
 	if game.state != "play":
 		draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.72))
 		var win: bool = game.state == "win"
@@ -1735,9 +1764,24 @@ func ability_icon(c: Vector2, r: float, type: String, col: Color) -> void:
 			draw_circle(c, r * 0.3, col)
 
 
+## Текст копится и рисуется пачкой (flush_text): сначала все обводки, потом все буквы,
+## сгруппировано по размеру шрифта. Раньше каждая надпись чередовала текстуры шрифта
+## с плашками, и интерфейс стоил ~160 вызовов отрисовки за кадр — дороже всего 3D.
+var tq: Array = []
+
 func text(p: Vector2, s: String, fs: int, c: Color) -> void:
-	draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.6 * c.a))
-	draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
+	tq.append([p, s, fs, c])
+
+
+func flush_text() -> void:
+	if tq.is_empty():
+		return
+	tq.sort_custom(func(a, b): return a[2] < b[2])
+	for t in tq:
+		draw_string_outline(font, t[0], t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, t[2], 4, Color(0, 0, 0, 0.6 * t[3].a))
+	for t in tq:
+		draw_string(font, t[0], t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, t[2], t[3])
+	tq.clear()
 
 
 func text_c(p: Vector2, s: String, fs: int, c: Color) -> void:

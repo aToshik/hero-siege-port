@@ -361,6 +361,12 @@ func apply_camera(cam: Camera3D, delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	Prof.begin("spellfx")
+	_process_p(delta)
+	Prof.end("spellfx")
+
+
+func _process_p(delta: float) -> void:
 	update_sprites(delta)
 	update_bursts(delta)
 	if flash_a > 0.0:
