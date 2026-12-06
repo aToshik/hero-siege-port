@@ -14,6 +14,7 @@ var t := 0.0
 var joined := false
 var printed := false
 var mv_t := 0.0
+var quit_at := -1.0   # гость: «вылететь» на этой секунде боя (процесс закрывается без прощания)
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -22,6 +23,7 @@ func _initialize() -> void:
 		elif a.begins_with("--code-file="): code_file = a.substr(12)
 		elif a.begins_with("--secs="): secs = float(a.substr(7))
 		elif a.begins_with("--relay="): relay = a.substr(8)
+		elif a.begins_with("--quit-at="): quit_at = float(a.substr(10))
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 
@@ -57,6 +59,10 @@ func _process(delta: float) -> bool:
 			s.pick(["smith", "signal", "weaver"][s.my_slot % 3])
 			s.set_ready(true)
 	var g = main.game
+	if main.coop and g and quit_at > 0.0 and g.time >= quit_at and role != "host":
+		var lh = g.local_hero()
+		print("CRASH role=%s slot=%d time=%.1f lvl%d gold%d items%s" % [role, main.coop_local, g.time, lh.level, lh.gold, lh.items])
+		return true
 	if main.coop and g:
 		# гость водит своего героя по кругу и жмёт умение
 		mv_t += 1.0 / 60.0

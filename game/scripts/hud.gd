@@ -477,6 +477,9 @@ func press(id: String) -> void:
 			shop_open = false
 			apply_time()
 		"menu_panel": pass
+		"room_code":
+			main.lobby.share_link()
+			show_banner("Код комнаты %s: друг вводит его в «Войти по коду»" % main.session.code())
 		"speed_1", "speed_2", "speed_4":
 			if not main.coop:
 				speed_i = {"speed_1": 0, "speed_2": 1, "speed_4": 2}[id]
@@ -871,6 +874,8 @@ func _draw() -> void:
 ## Меню: в одиночной игре «Продолжить» и скорость, дальше звук, экран, подсказка, «Заново»/«Выйти».
 func draw_menu(r: Rect2) -> void:
 	var items := []
+	if main.coop and main.session.code() != "":
+		items.append(["room_code", main.session.code()])   # код комнаты: позвать друга или вернуться после вылета
 	if not main.coop:
 		items.append(["resume", "Продолжить"])
 		items.append(["speed", ""])
@@ -927,6 +932,13 @@ func draw_menu(r: Rect2) -> void:
 					buttons.append({"id": "speed_%d" % int(speed_steps[k]), "rect": sb})
 					panel(sb, 10, GOLD_HI if on else Color(GOLD, 0.4), Color(0.45, 0.33, 0.12, 0.95) if on else PANEL, 2)
 					text_c(sb.get_center() + Vector2(0, 6), "x%d" % int(speed_steps[k]), 17, INK if on else Color(INK, 0.7))
+			"room_code":
+				buttons.append({"id": "room_code", "rect": br})
+				panel(br, 12, GOLD_HI, Color(0.2, 0.15, 0.26, 0.97), 2)
+				text(Vector2(br.position.x + 14, br.get_center().y + 6), "Комната", 16, Color(INK, 0.7))
+				text(Vector2(br.position.x + 96, br.get_center().y + 10), it[1], 28, GOLD_HI)
+				var sw := font.get_string_size("Позвать", HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+				text(Vector2(br.end.x - 14 - sw, br.get_center().y + 6), "Позвать", 16, INK)
 			"restart", "home":
 				if confirm_id == it[0]:
 					# подтверждение: прогресс забега пропадёт
