@@ -27,6 +27,9 @@ var flat := false
 var bench := false
 var autocast := false
 var autocast_from := 0.0  # превью эффектов: --autocast-from=T — умения не раньше T секунд (чтобы попали в запись)
+var fx_preview := ""     # превью эффекта умения без боя: --fx=id[,id…] (по очереди, каждые 1,3 с)
+var fx_t := 0.0
+var fx_i := 0
 var cd_cap := 0.0         # превью эффектов: --cd-cap=S — перезарядка умений не дольше S секунд
 var preview_gold := -1    # превью: --gold=N, --items=a,b,c (лавка)
 var preview_items: Array = []
@@ -91,6 +94,8 @@ func _ready() -> void:
 		elif a.begins_with("--autocast-from="):
 			autocast = true
 			autocast_from = float(a.substr(16))
+		elif a.begins_with("--fx="):
+			fx_preview = a.substr(5)
 		elif a.begins_with("--cd-cap="):
 			cd_cap = float(a.substr(9))
 		elif a.begins_with("--level="):
@@ -419,6 +424,14 @@ func _process(_delta: float) -> void:
 				game.abil.cd_left[k] = min(game.abil.cd_left[k], cd_cap)
 		for i in 3:
 			game.cast(i)
+	if fx_preview != "" and game and world and world.spellfx and game.time >= shot_at - 0.5:
+		fx_t -= _delta
+		if fx_t <= 0.0:
+			fx_t = 1.3
+			var ids := fx_preview.split(",")
+			var hp3: Vector3 = world.to3(game.hero_pos)
+			world.spellfx.on_cast(ids[fx_i % ids.size()], hp3, hp3 + Vector3(5, 0, 0), 150.0)
+			fx_i += 1
 	if not flat and Engine.time_scale > 0.0:
 		update_quality(_delta)
 	if bench and game:
