@@ -16,7 +16,16 @@
 
 ## Звук
 
-`audio/` — вся музыка и все эффекты синтезированы кодом (`tools/gen_audio.py`, numpy + ffmpeg), чужих сэмплов нет. Файлы и скрипт — наши, лицензия CC0 1.0. Пересборка: `python3 tools/gen_audio.py` (или `... sfx` / `... music`).
+`audio/` — музыка, звуки Маяка и особые эффекты синтезированы кодом (`tools/gen_audio.py`, numpy + ffmpeg), лицензия CC0 1.0. Пересборка: `python3 tools/gen_audio.py` (или `... sfx` / `... music`).
+
+Часть эффектов заменена записями из бесплатных паков: `python3 tools/import_sfx.py <этап>` (что откуда — таблица STAGES в скрипте; паки берутся из зеркала github.com/ChristopherOko96/2D-PixelDungeon, `assets/audio/library`). Запускать после `gen_audio.py`, иначе синтез перезапишет файлы. Паки с NC/SA не используем.
+
+| Этап | Файлы | Паки и лицензии |
+|---|---|---|
+| `hits` — удары и смерти тварей | s_atk_melee*, s_atk_ranged*, s_hit*, s_die*, s_die_big, s_cry1–4, s_spit, s_enemy_hit, s_hurt | Kenney Impact Sounds (Kenney, CC0); Bones rattle / Bones 2 (blukotek, congusbongus, AntumDeluge, CC0); 80 CC0 creature SFX и 75 CC0 breaking/falling/hit sfx (rubberduck, CC0); Zombie/Skeleton/Monster Voice Effects (ArcadeParty, CC0); Monster Sound Pack Vol. 1 (Ogrebane, CC0); Big scary troll sounds (Darsycho, CC0); **JC Sounds — Fantasy SFX Pack Vol 1** (JC Sounds, **CC BY 4.0**, взмахи меча и выстрел лука) |
+
+Указание авторства для CC BY (обязательно; держать здесь, а когда появятся титры в меню — и там):
+- "JC Sounds - Fantasy SFX Pack Vol 1" by JC Sounds, https://opengameart.org/content/jc-sounds-fantasy-sfx-pack-vol-1 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Обрезано, сведено в моно, изменена громкость.
 Иконки интерфейса — game-icons.net (CC BY 3.0, авторы Lorc, Delapouite, Skoll, Caro Asercion), список в `icons/CREDITS.md`.
 
 Финальные звуки боя, музыка «Осада» и голоса героев и тварей сгенерированы поверх базового набора: `python3 tools/gen_audio.py` (база), затем `python3 tools/gen_music_v2.py assets/audio game` (тёмная музыка, тяжёлые удары) и `python3 tools/gen_voices.py assets/audio` (голоса). Файлы перезаписываются по именам.
