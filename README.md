@@ -12,6 +12,7 @@
 - Симуляция осталась плоской (`game.gd`), 3D только рисует её. Старая схема: запуск с `-- --flat`.
 - Превью-кадр без рук: `godot --path game -- --shot=out.png --shot-at=60 --shot-scale=4 [--hero=smith] [--hero-pos=700,300] [--pick]`.
 - Серия кадров (для GIF): `godot --path game --fixed-fps 30 -- --shot=dir/f.png --shot-at=15 --rec=90 [--cam-dist=10] --hero=smith --hero-pos=700,300 --auto-attack --autocast --level=10` пишет f_000.png…f_089.png.
+- Эффекты умений (`scripts/spellfx.gd`, спрайты CC0 в `assets/vfx/`): превью всех умений героя подряд `-- --shot=dir/f.png --shot-at=12 --rec=60 --hero=signal --level=10 --auto-attack --autocast-from=12 --cd-cap=3`. Тряска экрана и вспышки выключаются в меню («Тряска экрана») или флагом `--no-shake`.
 - Анимации героев: `scripts/hero_models.gd` (attacks — замахи по очереди, cast/casts — анимация умения), дерево анимаций строит `world3d.hero_tree` (стоя удар всем телом, на бегу только верхом).
 
 Концепт и баланс: Claude Doc «Hero siege: разбор механик и баланс для своей игры», раздел «Наши кривые».

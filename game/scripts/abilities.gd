@@ -17,6 +17,7 @@ var points := 0             # свободные очки навыков
 var buffs := {}             # id -> {t, haste, speed, armor, dmg_mult, hp_pct, a}: баффы на самом герое
 var pending: Array = []     # отложенные срабатывания: {t, a, kind}
 var seal_cd := 0.0          # внутренняя перезарядка Печати (Благовест, Кокон)
+var last_to := Vector2.ZERO # куда пришлось умение (для зрелищного эффекта в world3d/spellfx)
 
 const SLOT_ORDER := ["q", "w", "passive", "ult"]
 
@@ -341,6 +342,7 @@ func cast(i: int, quiet := false) -> bool:
 	if cd_left[a.id] > 0.0:
 		return false
 	var ok := false
+	last_to = g.hero_pos
 	match a.type:
 		"line": ok = do_line(a)
 		"chain": ok = do_chain(a)
@@ -357,7 +359,7 @@ func cast(i: int, quiet := false) -> bool:
 		if sealed(a):
 			apply_seal(a)
 		# метка для звука (audio.gd) и анимации каста (world3d.gd): невидимый эффект; по сети доходит до гостей вместе с остальными
-		g.fx.append({"type": "cast", "id": a.id, "slot": a.slot, "hero": int(g.H.slot), "p": g.hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE, "snd": String(a.get("sfx", a.id))})
+		g.fx.append({"type": "cast", "id": a.id, "slot": a.slot, "hero": int(g.H.slot), "p": g.hero_pos, "to": last_to, "r": float(val(a, "radius", a.get("range", 100.0))), "t": 0.1, "max": 0.1, "col": Color.WHITE, "snd": String(a.get("sfx", a.id))})
 	elif not quiet:
 		g.add_text(g.hero_pos + Vector2(0, -34), "нет цели", Color(0.8, 0.8, 0.9))
 	return ok
@@ -438,6 +440,7 @@ func do_line(a: Dictionary) -> bool:
 	var dmg := power_of(a)
 	var p0: Vector2 = g.hero_pos
 	var p1: Vector2 = p0 + dir * L
+	last_to = p1
 	g.fx.append({"type": "shot", "a": p0, "b": p1, "t": 0.3, "max": 0.3, "col": Color(1.0, 0.75, 0.35)})
 	for u in foes():
 		var q := Geometry2D.get_closest_point_to_segment(u.pos, p0, p1)
@@ -462,6 +465,7 @@ func do_chain(a: Dictionary) -> bool:
 	var jump: float = a.get("jump", 140.0)
 	var from: Vector2 = g.hero_pos
 	var hit := []
+	last_to = t.pos
 	for k in n:
 		g.fx.append({"type": "shot", "a": from, "b": t.pos, "t": 0.18, "max": 0.18, "col": Color(1.0, 0.85, 0.4)})
 		hit.append(t)
@@ -520,6 +524,7 @@ func do_cone(a: Dictionary) -> bool:
 	if dir == Vector2.ZERO:
 		return false
 	var half: float = deg_to_rad(float(a.get("angle", 35.0)))
+	last_to = g.hero_pos + dir * R
 	var dmg := power_of(a)
 	for k in 3:
 		var dd := dir.rotated((k - 1) * half * 0.7)
@@ -549,6 +554,7 @@ func do_zone(a: Dictionary) -> bool:
 			p = g.nest.pos
 		else:
 			return false
+	last_to = p
 	var z := {"type": a.id, "pos": p, "r": float(a.get("radius", 100.0)), "t": float(val(a, "dur", 4.0)), "pulse": 0.0,
 		"dps": power_of(a, "dps") if a.has("dps") else 0.0,
 		"slow": float(val(a, "slow", 0.0)), "ignite": float(val(a, "ignite", 0.0)), "ignite_dur": float(a.get("ignite_dur", 3.0)),
@@ -584,6 +590,7 @@ func do_wall(a: Dictionary) -> bool:
 	var x: float = clamp(g.along(g.hero_pos, b) + float(a.get("offset", 70.0)), g.BRIDGE_START + 20, g.BRIDGE_END - 60)
 	var hp: float = power_of(a, "hp") / g.d.spell_amp  # прочность от Силы, не от Магии
 	var wp: Vector2 = g.bridge_point(b, x, 0.0)
+	last_to = wp
 	g.zones.append({"type": "wall", "pos": wp, "r": g.BRIDGE_HW, "x": x, "b": b, "dir": g.BRIDGE_DIRS[b],
 		"hp": hp, "max_hp": hp, "t": float(val(a, "dur", 6.0)), "pulse": 0.0, "col": Color(0.8, 0.8, 0.85), "own": g.H.slot})
 	g.fx.append({"type": "ring", "p": wp, "r": 60, "t": 0.4, "max": 0.4, "col": Color(0.9, 0.9, 1.0)})
@@ -594,6 +601,7 @@ func do_hook(a: Dictionary) -> bool:
 	var t = biggest(a.get("range", 280.0))
 	if t == null:
 		return false
+	last_to = t.pos
 	g.fx.append({"type": "shot", "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(0.7, 0.85, 1.0)})
 	var d: Vector2 = (g.hero_pos - t.pos)
 	t.pos = g.clamp_walk(g.hero_pos - d.normalized() * (t.size + 22.0), t.size)
@@ -609,11 +617,13 @@ func do_execute(a: Dictionary) -> bool:
 	var pct: float = float(val(a, "pct", 0.2))
 	var dmg := power_of(a)
 	if hit_nest_in(g.hero_pos, r) and (t == null or g.nest.max_hp > t.max_hp):
+		last_to = g.nest.pos
 		g.fx.append({"type": "ring", "p": g.nest.pos, "r": 70, "t": 0.5, "max": 0.5, "col": Color(1, 0.3, 0.3)})
 		g.damage_target(g.nest, dmg + g.nest.max_hp * pct * float(a.get("pct_nest", 0.5)))
 		return true
 	if t == null:
 		return false
+	last_to = t.pos
 	g.fx.append({"type": "shot", "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(1, 0.3, 0.3)})
 	g.fx.append({"type": "ring", "p": t.pos, "r": 50, "t": 0.5, "max": 0.5, "col": Color(1, 0.3, 0.3)})
 	g.damage_target(t, dmg + t.max_hp * pct)
@@ -629,6 +639,7 @@ func do_bolt(a: Dictionary) -> bool:
 	g.fx.append({"type": "ring", "p": t.pos, "r": 34, "t": 0.35, "max": 0.35, "col": Color(0.85, 0.9, 1.0)})
 	stun(t, float(val(a, "stun", 1.0)))
 	t.aggro = true
+	last_to = t.pos
 	g.damage_target(t, power_of(a))
 	return true
 
@@ -641,6 +652,7 @@ func do_buff(a: Dictionary) -> bool:
 	var b := {"t": float(val(a, "dur", 6.0)), "a": a, "haste": float(val(a, "haste", 0.0)), "speed": float(val(a, "speed", 0.0)),
 		"armor": float(val(a, "armor", 0.0)), "dmg_mult": float(val(a, "dmg_mult", 1.0)), "hp_pct": float(val(a, "hp_pct", 0.0))}
 	buffs[a.id] = b
+	last_to = g.hero_pos
 	if b.hp_pct > 0.0:
 		g.recalc()
 	g.fx.append({"type": "ring", "p": g.hero_pos, "r": 40, "t": 0.45, "max": 0.45, "col": zone_color(a)})

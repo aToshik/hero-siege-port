@@ -787,6 +787,7 @@ func damage_target(target, amount: float, _tick := false) -> void:
 		ns.hit_t = 0.12
 		if ns.hp <= 0.0:
 			ns.hp = 0.0
+			fx.append({"type": "nest_die", "p": ns.pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})
 			if nests_alive() == 0:
 				announce("Гнездо погашено!" if nests.size() == 1 else "Все гнёзда погашены!")
 				finish("win", "Гнездо Мглы погашено, Маяк выстоял" if nests.size() == 1 else "Гнёзда Мглы погашены, Маяк выстоял")
@@ -1210,6 +1211,9 @@ func update_enemies(delta: float) -> void:
 			u.cd_left = u.attack_cd * (1.0 + u.atk_slow)
 			if u.kind == "ranged":
 				fx.append({"type": "shot", "a": u.pos, "b": tpos, "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
+			if u.boss or u.kind == "herald":
+				# тяжёлый удар вожака/Вестника: пыль и тряска у того, кто рядом (spellfx.gd)
+				fx.append({"type": "impact", "p": tpos, "k": 0.5 if u.boss else 0.35, "t": 0.1, "max": 0.1, "col": Color.WHITE})
 			if to_hero:
 				hero_dmg_by_kind[u.kind] = hero_dmg_by_kind.get(u.kind, 0.0) + u.damage
 				use_hero(th)
