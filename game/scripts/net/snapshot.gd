@@ -81,7 +81,7 @@ func encode(g) -> PackedByteArray:
 	for u in g.enemies:
 		b.put_u16(u.id)
 		b.put_u8(max(KINDS.find(u.kind), 0))
-		b.put_u8(clamp(u.tier, 0, 255))
+		b.put_u8(clamp(u.tier, 0, 63) | (clamp(u.variant, 0, 3) << 6))  # верхние 2 бита: вид твари
 		b.put_u8(u.bridge)
 		b.put_16(int(round(u.pos.x)))
 		b.put_16(int(round(u.pos.y)))
@@ -237,7 +237,8 @@ func apply(g, data: PackedByteArray) -> void:
 	for i in nu:
 		var id := b.get_u16()
 		var kind: String = KINDS[clamp(b.get_u8(), 0, KINDS.size() - 1)]
-		var tier := b.get_u8()
+		var tb := b.get_u8()
+		var tier := tb & 63
 		var bridge := b.get_u8()
 		var pos := Vector2(b.get_16(), b.get_16())
 		var hpf := b.get_u8()
@@ -249,6 +250,7 @@ func apply(g, data: PackedByteArray) -> void:
 			var u = GameScript.Unit.new()
 			u.id = id
 			u.kind = kind
+			u.variant = tb >> 6
 			u.pos = pos
 			u.max_hp = 255.0
 			g.enemies.append(u)

@@ -1023,7 +1023,13 @@ func spawn_unit_visual(u) -> Dictionary:
 			attach(n, c.weapon, "handslot.r")
 		if c.has("shield"):
 			attach(n, c.shield, "handslot.l")
-		tint(n, c.get("tint", BONE if u.kind != "herald" else Color(0.75, 0.5, 0.6)))
+		var tc: Color = c.get("tint", BONE if u.kind != "herald" else Color(0.75, 0.5, 0.6))
+		var uv: int = int(u.get("variant")) if u is Object else 0
+		if uv == 1:
+			tc = Color(0.5, 0.56, 0.66)   # бронированная: холодная сталь
+		elif uv == 2:
+			tc = Color(0.62, 0.78, 1.0)   # тронутая Мглой: бледно-голубая
+		tint(n, tc)
 		if c.has("texture"):
 			var tx: Texture2D = load(c.texture)
 			for mi in n.find_children("*", "MeshInstance3D", true, false):
