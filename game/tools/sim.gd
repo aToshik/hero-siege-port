@@ -74,7 +74,7 @@ func _process(delta):
 			g.facet(main_stat if (m / 30) % 3 != 2 else second)
 		g.use_hero(g.local_hero())
 		if not quiet:
-			print("%s tier=%d wave=%d lvl=%d earned=%d gold=%d stats=%s light=%d enemies=%d kills=%d deaths=%d hp=%d/%d dmg=%.1f amp=%.2f nest=%d" % [g.fmt_time(g.time), g.tier, g.wave_n, g.level, g.H.earned, g.gold, g.stats, g.light, g.enemies.size(), g.kills, g.deaths, g.hero_hp, g.d.max_hp, g.d.damage, g.d.spell_amp, g.nest.hp])
+			print("%s tier=%d wave=%d lvl=%d earned=%d gold=%d stats=%s want=%s pos=%s light=%d enemies=%d kills=%d deaths=%d hp=%d/%d dmg=%.1f amp=%.2f nest=%d" % [g.fmt_time(g.time), g.tier, g.wave_n, g.level, g.H.earned, g.gold, g.stats, want_shop, g.hero_pos.round(), g.light, g.enemies.size(), g.kills, g.deaths, g.hero_hp, g.d.max_hp, g.d.damage, g.d.spell_amp, g.nest.hp])
 	if g.state != "play" or frames > 30 * 1200:
 		if not quiet:
 			print("END: ", g.state, " ", g.end_reason, " at ", g.fmt_time(g.time), " light_dmg=", g.light_dmg_by_kind, " hero_dmg=", g.hero_dmg_by_kind)
@@ -134,7 +134,14 @@ func bot(h) -> void:
 			if u.bridge == b and (best == null or g.along(u.pos, b) < g.along(best.pos, b)):
 				best = u
 	var melee: bool = float(g.C_hero.attack_range) < 100
-	var shopping: bool = want_shop.has(h.slot) and h.dead <= 0
+	# в лавку (она в углу площади) — когда мост почти пуст или герой и так у дома (после
+	# возрождения или портала), иначе поток тварей проходит к Маяку, пока он ходит
+	var on_bridge := 0
+	for u in g.enemies:
+		if not u.ally and u.bridge == b:
+			on_bridge += 1
+	var shopping: bool = want_shop.has(h.slot) and h.dead <= 0 \
+		and (on_bridge < 3 or g.hero_pos.distance_to(g.hero_home()) < 220 or g.at_shop())
 	if shopping and g.at_shop():
 		# у лавки: докупает по сборке, остаток золота уйдёт в линзы на следующем круге
 		want_shop.erase(h.slot)

@@ -13,7 +13,8 @@ const MOON := Color(0.55, 0.64, 1.0)          # сумеречный свет: �
 const SUN_E := 0.72
 const AMBIENT := Color(0.27, 0.3, 0.55)
 const ORIGIN := Vector2(640, 300)
-const ISLAND_RINGS := 4   # остров Маяка: колец шестигранников вокруг центра (было 2)
+const ISLAND_RINGS := 6   # остров Маяка: колец шестигранников вокруг центра (было 2, потом 4)
+const BW := 1.5           # во сколько раз мосты шире первых (проходы, флаги, обрубки закрытых мостов)
 const GoreScript = preload("res://scripts/gore.gd")
 const SpellFxScript = preload("res://scripts/spellfx.gd")
 
@@ -280,7 +281,7 @@ func build_lighthouse_island() -> void:
 			if max(abs(q), abs(r), abs(-q - r)) != ring:
 				continue
 			var p := lh + Vector3(w * (q + r * 0.5), 0, w * 0.866 * r)
-			if at_bridge_entrance(p, 6.0) or abs(p.z - lh.z) < 4.6 or abs(p.x - lh.x) < 4.6:
+			if at_bridge_entrance(p, 6.0 * BW) or abs(p.z - lh.z) < 4.6 * BW or abs(p.x - lh.x) < 4.6 * BW:
 				continue  # у открытых мостов широкий проход (горы перед камерой тормозили), у закрытых — под обрубок моста
 			var hgt := rng.randf_range(-0.2, 0.6)
 			tint(put("res://assets/env/hex_grass.gltf", p + Vector3(0, hgt, 0), ts, 0), GRASS)
@@ -292,11 +293,11 @@ func build_lighthouse_island() -> void:
 			else:
 				tint(put(["res://assets/env/trees_A_large.gltf", "res://assets/env/trees_B_large.gltf", "res://assets/env/hills_A_trees.gltf"][rng.randi() % 3], p + off, ts * rng.randf_range(1.2, 1.5), rng.randf() * TAU), TREES)
 	# Камни по краю острова
-	for i in 26:
+	for i in 40:
 		var a := rng.randf() * TAU
 		var rr := rng.randf_range(5.6, 7.0) + grow
 		var p2 := lh + Vector3(cos(a) * rr, 0, sin(a) * rr)
-		if at_bridge_entrance(p2, 3.8) or abs(p2.z - lh.z) < 3.8 or abs(p2.x - lh.x) < 3.8:
+		if at_bridge_entrance(p2, 3.8 * BW) or abs(p2.z - lh.z) < 3.8 * BW or abs(p2.x - lh.x) < 3.8 * BW:
 			continue  # входы на мосты свободны
 		tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][rng.randi() % 5], p2, rng.randf_range(5, 9), rng.randf() * TAU), ROCK)
 	# Припасы Смотрителей у Маяка
@@ -309,12 +310,13 @@ func build_lighthouse_island() -> void:
 		var sd := Vector3(-dv.y, 0, dv.x)
 		var at: float = game.BRIDGE_START / S - 0.6
 		for k in [-1.0, 1.0]:
-			put("res://assets/env/flag_yellow.gltf", lh + d3 * at + sd * 3.7 * k, 2.4, 0.0)
+			put("res://assets/env/flag_yellow.gltf", lh + d3 * at + sd * (game.BRIDGE_HW / S + 0.75) * k, 2.4, 0.0)
 	build_plaza_spots(lh, rng)
 	build_lighthouse(lh)
 
 
-## Места под будущие лавки и порталы (game.SHOP_SPOTS / PORTAL_SPOTS): пока пустые площадки.
+## Углы под лавки и места порталов (game.SHOP_SPOTS / PORTAL_SPOTS). В занятом углу стоит лавка,
+## остальные пока пустые площадки.
 ## Лавки — квадратные каменные основания, порталы — тёмный круг с кольцом камней.
 ## Всё уходит в merge_static, на кадр не влияет.
 func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
@@ -330,7 +332,7 @@ func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
 	for si in game.SHOP_SPOTS.size():
 		var sp: Vector2 = game.SHOP_SPOTS[si]
 		var p := lh + Vector3(sp.x / S, 0, sp.y / S)
-		var side: float = game.SPOT_R * 2.0 / S * (1.5 if taken.has(si) else 1.0)
+		var side: float = game.SPOT_R * 2.0 / S
 		var face := atan2(sp.x, sp.y)   # ровной стороной к Маяку
 		var rim := box(Vector3(side + 0.3, 0.16, side + 0.3), edge)
 		rim.position = p + Vector3(0, 0.06, 0)
@@ -356,7 +358,7 @@ func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
 			tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][i % 5], p + Vector3(cos(a), 0, sin(a)) * (pr + 0.25), rng.randf_range(2.2, 3.0), rng.randf() * TAU), ROCK)
 
 
-const SHOP_SCALE := 1.7
+const SHOP_SCALE := 2.1
 
 
 ## Круг торговли вокруг каждой лавки: тусклый, а когда свой герой внутри — ярче (update_world).
@@ -635,7 +637,11 @@ func build_far_islands() -> void:
 	rng.seed = 33
 	# Соседние скалы архипелага, по краям кадра
 	var spots := [Vector3(-1, -4.0, -17), Vector3(8, -5.0, 15), Vector3(-30, -3.5, 12), Vector3(26, -4.5, -16), Vector3(-26, -3.0, -16), Vector3(3, -6.0, 24), Vector3(18, -4.0, 19), Vector3(-12, -5.0, 20), Vector3(34, -3.5, 6), Vector3(12, -5.5, -22)]
-	for p in spots:
+	var lh3 := to3(game.LH)
+	var extra: float = (game.ISLAND_GROW - 177.0) / S   # места подобраны под остров 342 px: отодвигаем от Маяка
+	for p0 in spots:
+		var v := Vector3(p0.x - lh3.x, 0, p0.z - lh3.z)
+		var p: Vector3 = p0 + v.normalized() * extra
 		var ts := rng.randf_range(1.4, 2.0)
 		if near_open_bridge(Vector2(p.x, p.z), 6.0):
 			continue
@@ -654,10 +660,10 @@ func build_far_islands() -> void:
 			continue  # мост открыт: вместо обрубка стоит настоящий
 		var len := 14.0
 		var grow: float = game.ISLAND_GROW / S
-		var b := box(Vector3(5.6, 0.2, len) if dir.x == 0 else Vector3(len, 0.2, 5.6), wood)
+		var b := box(Vector3(5.6 * BW, 0.2, len) if dir.x == 0 else Vector3(len, 0.2, 5.6 * BW), wood)
 		b.position = lh + dir * (7.0 + grow + len / 2) + Vector3(0, -0.12, 0)
 		add_child(b)
-		var gate := put("res://assets/env/fence_stone_straight.gltf", lh + dir * (6.6 + grow), 3.0, 0.0 if dir.x != 0 else PI / 2)
+		var gate := put("res://assets/env/fence_stone_straight.gltf", lh + dir * (6.6 + grow), 3.0 * BW, 0.0 if dir.x != 0 else PI / 2)
 		gate.position.y = 0
 
 
@@ -685,15 +691,15 @@ func has_ground(p3: Vector3) -> bool:
 	return false
 
 
-## Точка (в метрах, x/z) рядом с открытым мостом 2–4? Чтобы скалы не торчали сквозь доски.
+## Точка (в метрах, x/z) рядом с открытым мостом? Чтобы скалы не торчали сквозь доски.
 func near_open_bridge(p: Vector2, r: float) -> bool:
 	var lh := to3(game.LH)
-	for b in range(1, 4):
+	for b in 4:
 		if game.open_bridges[b]:
 			var dv: Vector2 = game.BRIDGE_DIRS[b]
 			var v := p - Vector2(lh.x, lh.z)
 			var a := v.dot(dv)
-			if a > 0 and abs(v.dot(Vector2(-dv.y, dv.x))) < 3.0 + r:
+			if a > 0 and abs(v.dot(Vector2(-dv.y, dv.x))) < game.BRIDGE_HW / S + r:
 				return true
 	return false
 
