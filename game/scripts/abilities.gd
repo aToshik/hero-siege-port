@@ -138,7 +138,7 @@ func power_of(a: Dictionary, key := "dmg") -> float:
 
 
 func cooldown(a: Dictionary) -> float:
-	return float(a.get("cd", 0.0)) * g.d.cd_mult
+	return float(a.get("cd", 0.0)) * float(g.C_hero.get("ability_cd_mult", 1.0)) * g.d.cd_mult
 
 
 ## Печать 20-го уровня открыта (уровень героя ≥ seal_level из hero.json).

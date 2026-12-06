@@ -186,6 +186,7 @@ class Hero:
 	var gold := 0
 	var earned := 0         # всего золота за забег (статистика, баланс лавки)
 	var items: Array = []   # id предметов в слотах (до items.slots)
+	var lenses := 0         # сколько линз куплено (каждая следующая дороже)
 	var amber := 0          # Янтарь: вторая валюта, только для реликвий
 	var attack_cd_left := 0.0
 	var recall_cd_left := 0.0
@@ -472,6 +473,8 @@ func update_turrets(delta: float) -> void:
 			continue
 		ns.cd = float(t.cd)
 		var dmg: float = float(t.dmg_base) + float(t.dmg_per_tier) * tier
+		if storm:
+			dmg *= float(t.get("storm_mult", 1.0))  # в Шторм гнездо надо бить вплотную
 		fx.append({"type": "shot", "a": ns.pos, "b": th.pos, "t": 0.25, "max": 0.25, "col": Color(0.8, 0.3, 1)})
 		hero_dmg_by_kind["nest"] = hero_dmg_by_kind.get("nest", 0.0) + dmg
 		var prev = H
@@ -846,10 +849,11 @@ func kill(u: Unit) -> void:
 	use_hero(killer)
 	abil.on_kill(u)
 	kills += 1
-	gold += u.gold
-	H.earned += u.gold
+	var gg := int(round(u.gold * float(C_tl.get("gold_mult", 1.0))))
+	gold += gg
+	H.earned += gg
 	gain_amber(u)
-	add_text(u.pos, "+%d" % u.gold, Color(1, 0.85, 0.3))
+	add_text(u.pos, "+%d" % gg, Color(1, 0.85, 0.3))
 	gain_xp(u.xp)
 	use_hero(prev)
 
@@ -1192,41 +1196,34 @@ func recall() -> void:
 	fx.append({"type": "ring", "p": hero_pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(0.6, 0.8, 1)})
 
 
-## Сколько стата даст «Улучшить» сейчас: [прирост, потрачено].
-## stat = "all": только тройные линзы (+N ко всем трём).
+## Цена следующей линзы героя: растёт с каждой купленной (как книги в оригинале, только дорожают).
+func lens_price(_stat := "") -> int:
+	return int(C_lens.price_base) + int(C_lens.price_step) * int(H.lenses)
+
+
+func lens_amount(stat: String) -> int:
+	return int(C_lens.amount_radiance) if stat == "radiance" else int(C_lens.amount)
+
+
+## Что даст «Улучшить» сейчас: [прирост (0 — не хватает золота), цена].
 func facet_preview(stat: String) -> Array:
-	var g := gold
-	var gain := 0
-	for l in C_lens.lenses:
-		if bool(l.get("all", false)) != (stat == "all"):
-			continue
-		var price: int = int(l.price_radiance) if stat == "radiance" else int(l.price)
-		var n := g / price
-		gain += n * int(l.amount)
-		g -= n * price
-	return [gain, gold - g]
+	var price := lens_price(stat)
+	return [lens_amount(stat) if gold >= price else 0, price]
 
 
 func facet(stat: String) -> void:
 	if net_role == "guest":
 		remote_act.call("facet", stat)
 		return
-	if state != "play":
+	if state != "play" or not stats.has(stat):
 		return
 	var p := facet_preview(stat)
 	if p[0] <= 0:
-		var price := 0
-		for l in C_lens.lenses:
-			if bool(l.get("all", false)) == (stat == "all"):
-				price = int(l.price_radiance) if stat == "radiance" else int(l.price)
-		announce("Нужно %d золота на малую линзу" % price)
+		announce("Линза стоит %d золота" % p[1])
 		return
-	if stat == "all":
-		for k in stats.keys():
-			stats[k] += p[0]
-	else:
-		stats[stat] += p[0]
+	stats[stat] += p[0]
 	gold -= p[1]
+	H.lenses += 1
 	recalc()
 	add_text(hero_pos + Vector2(0, -34), "+%d %s" % [p[0], stat_name(stat)], Color(0.7, 1, 0.7))
 	fx.append({"type": "ring", "p": LH, "r": 90, "t": 0.5, "max": 0.5, "col": Color(1, 1, 0.8)})

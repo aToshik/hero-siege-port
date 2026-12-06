@@ -18,7 +18,7 @@
   "herald": {"hp_base": 100, "hp_per_stat": 2.5, "dmg_base": 8, "dmg_per_stat": 0.1, "reduction": 0.1,
              "range": 40, "attack_cd": 1.0, "speed": 85, "size": 18, "gold_per_tier": 40, "xp_per_tier": 25},
   "_comment_nest": "Гнездо = три гнезда моста из документа (3 × 5000), пока на мосту одно.",
-  "_comment_turret": "Гнездо отстреливается: бьёт ближайшего героя в радиусе range раз в cd секунд, урон = dmg_base + dmg_per_tier × тир. Цель — отогнать от спавна, а не убить мгновенно: на тире 1 это ~40 урона в секунду при 280 здоровья у героя.",
-  "nest": {"hp": 15000, "reduction": 0.2, "size": 46,
-           "turret": {"range": 300, "cd": 1.0, "dmg_base": 20, "dmg_per_tier": 22}}
+  "_comment_turret": "Гнездо отстреливается: бьёт ближайшего героя в радиусе range раз в cd секунд, урон = dmg_base + dmg_per_tier × тир. Цель — отогнать от спавна, а не убить мгновенно: на тире 1 это ~84 урона в секунду (×2 после плейтеста 06.12).",
+  "nest": {"hp": 11000, "reduction": 0.2, "size": 46,
+           "turret": {"range": 300, "cd": 1.0, "dmg_base": 40, "dmg_per_tier": 44, "storm_mult": 0.5}}
 }

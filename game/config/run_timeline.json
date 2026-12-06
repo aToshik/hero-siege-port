@@ -19,5 +19,7 @@
   "storm_drain_per_sec": 1.5,
   "_comment_storm_waves": "В Шторм (штурм гнезда) поток идёт в storm_spawn_mult раз чаще, большие волны — каждые storm_wave_interval секунд.",
   "storm_spawn_mult": 0.5,
-  "storm_wave_interval": 35
+  "storm_wave_interval": 35,
+  "_comment_gold": "gold_mult — множитель золота с тварей (подстройка темпа экономики без правки таблиц тварей).",
+  "gold_mult": 0.9
 }
