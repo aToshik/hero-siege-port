@@ -43,6 +43,8 @@ var beam_pivot: Node3D
 var nest_root: Node3D
 var nest_core: MeshInstance3D
 var nest_cores: Array = []   # [{core, nest}] на каждое открытое гнездо
+var flame_mat: StandardMaterial3D   # пламя факелов и костров (прогревается в меню)
+var wing_fx: Array = []      # [{b, torch_fl, torch_glow, fire_fl, fire_glow, ember}] огни крыльев
 var build_parent: Node       # куда собирать мост и гнездо (повёрнутый узел для мостов 2–4)
 var nest_light: OmniLight3D
 var abyss_mat: ShaderMaterial
@@ -92,6 +94,7 @@ func _ready() -> void:
 	build_parent = self
 	build_bridge()
 	build_nest_island()
+	build_wing_path()
 	nest_cores.append({"core": nest_core, "nest": game.nests[0] if game.nests.size() > 0 else {}})
 	# Мосты других игроков: та же сборка, повёрнутая вокруг Маяка
 	var lh3 := to3(game.LH)
@@ -110,9 +113,13 @@ func _ready() -> void:
 		build_parent = holder
 		build_bridge()
 		build_nest_island()
+		build_wing_path()
 		nest_cores.append({"core": nest_core, "nest": game.nests[ni] if ni < game.nests.size() else {}})
 		ni += 1
 	build_parent = self
+	for b in 4:
+		if game.open_bridges[b]:
+			build_wing_lights(b)
 	build_far_islands()
 	merge_static()
 	if not "fog" in off:
@@ -634,6 +641,141 @@ func build_nest_island() -> void:
 	nest_light.omni_range = 9
 	nest_light.position.y = 2.0
 	# свет гнезда убран ради скорости: свечение даёт эмиссия кристалла
+
+
+## Тёмный путь за гнездом (крыло, config/wing.json): плиты в Мгле, мёртвые деревья, костровая площадка.
+## Строится в системе моста 0 (вдоль +X), другие мосты — повёрнутая копия, как сам мост.
+func build_wing_path() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	var hw: float = float(game.C_wing.half_width) / S
+	var a0: float = (game.NEST_DIST + 300.0)
+	var a1: float = game.wing_end()
+	var stones := []
+	for c in [Color(0.3, 0.27, 0.34), Color(0.26, 0.23, 0.3), Color(0.34, 0.3, 0.37)]:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.roughness = 1.0
+		stones.append(m)
+	var a := a0
+	var i := 0
+	while a < a1 - 60.0:
+		var ln: float = rng.randf_range(1.6, 2.3)
+		var slab := box(Vector3(ln - 0.12, 0.35, hw * 2.0 + rng.randf_range(-0.3, 0.4)), stones[rng.randi() % stones.size()])
+		var p := to3(game.LH + Vector2(a / 1.0, 0)) + Vector3(ln / 2.0, -0.17 + rng.randf_range(-0.05, 0.03), rng.randf_range(-0.15, 0.15))
+		slab.position = p
+		slab.rotation.y = rng.randf_range(-0.04, 0.04)
+		build_parent.add_child(slab)
+		if i % 4 == 0:
+			var pil := cyl(0.8, 1.2, 8.0, 6, stones[0])
+			pil.position = p + Vector3(0, -4.3, 0)
+			build_parent.add_child(pil)
+		if i % 3 == 1:
+			# по краям пути — мёртвые деревья, надгробья, обломки колонн
+			var side := 1.0 if rng.randf() < 0.5 else -1.0
+			var path: String = ["res://assets/halloween/tree_dead_medium.gltf", "res://assets/halloween/gravestone.gltf", "res://assets/halloween/fence_pillar_broken.gltf", "res://assets/halloween/tree_dead_small.gltf"][rng.randi() % 4]
+			var d := put(path, p + Vector3(rng.randf_range(-0.5, 0.5), 0, side * (hw - 0.4)), rng.randf_range(0.6, 0.9), rng.randf() * TAU)
+			tint(d, Color(0.45, 0.4, 0.55))
+		a += ln * S
+		i += 1
+	# площадка костра в конце
+	hex_island(to3(game.LH + Vector2(a1 - 90.0, 0)), 1, 1.9, rng, true)
+
+
+## Факел и костёр крыла b: живые узлы (горят, когда зажжены), ставятся в мировых координатах.
+func build_wing_lights(b: int) -> void:
+	var e := {"b": b}
+	var gsh: Shader = load("res://shaders/warm_glow.gdshader")
+	if flame_mat == null:
+		flame_mat = StandardMaterial3D.new()
+	flame_mat.albedo_color = Color(1.0, 0.55, 0.15)
+	flame_mat.emission_enabled = true
+	flame_mat.emission = Color(1.0, 0.55, 0.15)
+	flame_mat.emission_energy_multiplier = 2.5
+	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for which in ["torch", "fire"]:
+		var wp: Vector2 = game.torch_pos(b) if which == "torch" else game.fire_pos(b)
+		var root := Node3D.new()
+		root.position = to3(wp)
+		add_child(root)
+		if which == "torch":
+			tint(put("res://assets/halloween/lantern_standing.gltf", Vector3.ZERO, 2.0, 0.0, root), Color(0.6, 0.55, 0.6))
+		else:
+			# сложенные брёвна в кольце камней
+			var wood := StandardMaterial3D.new()
+			wood.albedo_color = Color(0.3, 0.2, 0.13)
+			for k in 4:
+				var lg := box(Vector3(2.0, 0.28, 0.28), wood)
+				lg.rotation = Vector3(0, k * PI / 4.0, 0.35 if k % 2 == 0 else -0.35)
+				lg.position.y = 0.35
+				root.add_child(lg)
+			for k in 8:
+				var ang := TAU * k / 8.0
+				var rk := put("res://assets/env/rock_single_" + ["A", "B", "C"][k % 3] + ".gltf", Vector3(cos(ang) * 1.4, 0, sin(ang) * 1.4), 0.35, ang, root)
+				tint(rk, Color(0.45, 0.42, 0.5))
+		var fl := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0
+		cm.bottom_radius = 0.28 if which == "torch" else 0.75
+		cm.height = 0.8 if which == "torch" else 2.0
+		cm.radial_segments = 6
+		cm.rings = 1
+		fl.mesh = cm
+		fl.material_override = flame_mat
+		fl.position.y = 2.7 if which == "torch" else 1.2
+		fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fl.add_to_group("dyn")
+		root.add_child(fl)
+		var gl := MeshInstance3D.new()
+		var gpm := PlaneMesh.new()
+		var gr: float = float(game.C_wing.torch_r if which == "torch" else game.C_wing.fire_r) / S
+		gpm.size = Vector2(gr, gr) * 2.4
+		gl.mesh = gpm
+		var gm := ShaderMaterial.new()
+		gm.shader = gsh
+		gl.material_override = gm
+		gl.position.y = 0.06
+		gl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gl.add_to_group("dyn")
+		root.add_child(gl)
+		e[which + "_fl"] = fl
+		e[which + "_glow"] = gl
+	wing_fx.append(e)
+
+
+## Огни крыльев и дыры в Мгле: у своего героя (видно, куда идёшь) и у зажжённых огней.
+func update_wings_vis() -> void:
+	var t := Time.get_ticks_msec() * 0.001
+	var holes := []
+	for e in wing_fx:
+		var b: int = e.b
+		var open: bool = game.wing_open[b]
+		var tl: bool = open and game.torch_lit[b]
+		var fv: float = game.fire[b] if open else 0.0
+		e.torch_fl.visible = tl
+		e.torch_glow.visible = tl
+		if tl:
+			e.torch_fl.scale = Vector3.ONE * (1.0 + 0.12 * sin(t * 9.0 + b))
+			e.torch_glow.material_override.set_shader_parameter("fade", 0.5 + 0.08 * sin(t * 7.0))
+			holes.append(Vector3(e.torch_fl.global_position.x, e.torch_fl.global_position.z, float(game.C_wing.torch_r) / S))
+		e.fire_fl.visible = fv > 0.0
+		e.fire_glow.visible = fv > 0.0
+		if fv > 0.0:
+			var k: float = 0.3 + 0.7 * fv if fv < 1.0 else 1.0
+			e.fire_fl.scale = Vector3(k, k * (1.0 + 0.15 * sin(t * 11.0 + b)), k)
+			e.fire_glow.material_override.set_shader_parameter("fade", (0.25 + 0.45 * fv) * (1.0 + 0.1 * sin(t * 6.0)))
+			if fv >= 1.0:
+				holes.append(Vector3(e.fire_fl.global_position.x, e.fire_fl.global_position.z, float(game.C_wing.fire_r) / S))
+	var me = game.local_hero()
+	if me and me.dead <= 0 and me.pos.distance_to(game.LH) > game.light_radius() * 0.7:
+		var hp3 := to3(me.pos)
+		holes.append(Vector3(hp3.x, hp3.z, 4.5))
+	while holes.size() < 4:
+		holes.append(Vector3(0, 0, 0))
+	holes.resize(4)
+	var hv := PackedVector3Array(holes)
+	for m in mist_mats:
+		m.set_shader_parameter("holes", hv)
 
 
 func build_far_islands() -> void:
@@ -1197,6 +1339,14 @@ func start_warmup() -> void:
 			"hp": 100.0, "max_hp": 100.0, "x": game.LH.x + 120.0, "b": 0, "dir": Vector2(1, 0)}
 		var v := make_zone(z)
 		warm_zones.append(v.root)
+	if flame_mat:
+		# пламя огней крыла: до открытия крыла скрыто, шейдер собираем заранее
+		var wf := MeshInstance3D.new()
+		wf.mesh = BoxMesh.new()
+		wf.material_override = flame_mat
+		wf.position = p + Vector3(0, 1, 0)
+		add_child(wf)
+		warm_zones.append(wf)
 	if gore:
 		gore.hit(p + Vector3(0, 1, 0), Vector3(1, 0, 0), gore.VIOLET, 1.0)
 		gore.death(p, gore.RED, true)
@@ -1603,6 +1753,7 @@ func update_world(delta: float) -> void:
 	for m in mist_mats:
 		m.set_shader_parameter("light_r", lr)
 		m.set_shader_parameter("dark", dark_vis)
+	update_wings_vis()
 	abyss_mat.set_shader_parameter("light_r", lr)
 	flicker_t -= delta
 	var fl := 0.4 if flicker_t > 0 else 1.0
@@ -1657,7 +1808,8 @@ func update_camera(delta: float) -> void:
 		# площадь большая: камера идёт за героем, чуть сдвинута к его мосту
 		t = to3(p) + Vector3(dv.x, 0, dv.y) * 2.0
 	else:
-		var a: float = clamp((p - game.LH).dot(dv) / S + 3.0, 4.7, (game.NEST_DIST - 33.0) / S)
+		var a_max: float = (game.wing_end() - 120.0) / S if game.wing_open[b] else (game.NEST_DIST - 33.0) / S
+		var a: float = clamp((p - game.LH).dot(dv) / S + 3.0, 4.7, a_max)
 		var c: float = clamp((p - game.LH).dot(side) / S * 0.5, -2.0, 2.0)
 		t = lh3 + Vector3(dv.x, 0, dv.y) * a + Vector3(side.x, 0, side.y) * c
 	cam_target = cam_target.lerp(t, clamp(delta * 3.0, 0.0, 1.0))

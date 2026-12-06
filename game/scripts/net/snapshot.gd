@@ -6,7 +6,7 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 2
+const VERSION := 3
 const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone"]
 const STATES := ["play", "win", "lose"]
 
@@ -42,6 +42,10 @@ func encode(g) -> PackedByteArray:
 	for ns in g.nests:
 		b.put_float(ns.hp)
 		b.put_u8(1 if ns.hit_t > 0.0 else 0)
+	# крылья за гнёздами: открыто/факел и разжигание костра
+	for wb in 4:
+		b.put_u8((1 if g.wing_open[wb] else 0) | (2 if g.torch_lit[wb] else 0))
+		b.put_u8(int(clamp(g.fire[wb], 0.0, 1.0) * 255.0))
 	# герои
 	b.put_u8(g.heroes.size())
 	for h in g.heroes:
@@ -164,6 +168,12 @@ func apply(g, data: PackedByteArray) -> void:
 			g.nests[i].hp = hp
 			if hit:
 				g.nests[i].hit_t = 0.12
+	for wb in 4:
+		var wf := b.get_u8()
+		g.wing_open[wb] = wf & 1 != 0
+		g.torch_lit[wb] = wf & 2 != 0
+		var fv := b.get_u8()
+		g.fire[wb] = 1.0 if fv == 255 else fv / 255.0
 	var nh := b.get_u8()
 	for i in nh:
 		var slot := b.get_u8()

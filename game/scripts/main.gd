@@ -44,6 +44,7 @@ var bench_t := 0.0
 var bench_frames := 0
 var force_pick := false
 var preview_pos := Vector2.ZERO
+var wing_arg := false   # ?wing в адресе / -- --wing: гнёзда сразу погашены, проверка финала в крыле
 var preview_buffs := false  # превью: --buffs — набор баффов и дебафов у рамки героя (--dark=N держит Тьму)
 var preview_dark := -1.0
 var preview_hp := -1.0  # превью: --hero-hp=0.3 — доля здоровья героя на старте (видно лечение у Маяка)
@@ -106,6 +107,8 @@ func _ready() -> void:
 			fx_preview = a.substr(5)
 		elif a.begins_with("--cd-cap="):
 			cd_cap = float(a.substr(9))
+		elif a == "--wing":
+			wing_arg = true
 		elif a.begins_with("--level="):
 			preview_level = int(a.substr(8))
 		elif a.begins_with("--gold="):
@@ -136,6 +139,7 @@ func _ready() -> void:
 			keyart_heroes = Array(a.substr(16).split(","))
 	if OS.has_feature("web"):
 		perf = bool(JavaScriptBridge.eval("location.search.indexOf('perf') >= 0", true))
+		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
 	perf = perf or bench
 	detect_mobile()
 	read_url_params()
@@ -380,6 +384,8 @@ func start(hk := "") -> void:
 	if "overlay" in off and overlay:
 		overlay.visible = false
 	game.hud = hud
+	if wing_arg and game.net_role != "guest":
+		game.debug_open_wings()
 	if preview_pos != Vector2.ZERO:
 		game.hero_pos = preview_pos
 	if preview_hp >= 0.0:
