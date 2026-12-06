@@ -44,6 +44,8 @@ var bench_t := 0.0
 var bench_frames := 0
 var force_pick := false
 var preview_pos := Vector2.ZERO
+var preview_buffs := false  # превью: --buffs — набор баффов и дебафов у рамки героя (--dark=N держит Тьму)
+var preview_dark := -1.0
 var preview_hp := -1.0  # превью: --hero-hp=0.3 — доля здоровья героя на старте (видно лечение у Маяка)
 var picking := false   # экран выбора героя
 var picked_once := false
@@ -76,6 +78,10 @@ func _ready() -> void:
 		elif a.begins_with("--hero-pos="):
 			var xy := a.substr(11).split(",")
 			preview_pos = Vector2(float(xy[0]), float(xy[1]))
+		elif a == "--buffs":
+			preview_buffs = true
+		elif a.begins_with("--dark="):
+			preview_dark = float(a.substr(7))
 		elif a.begins_with("--hero-hp="):
 			preview_hp = float(a.substr(10))
 		elif a.begins_with("--off="):
@@ -410,6 +416,24 @@ func _process(_delta: float) -> void:
 		while game.level < preview_level and game.level < int(game.C_hero.max_level):
 			game.gain_xp(game.xp_needed() - game.xp)
 		preview_level = 0
+	if preview_dark >= 0.0 and game and game.state == "play" and not picking:
+		game.local_hero().dark = preview_dark
+	if preview_buffs and game and game.state == "play" and not picking:
+		preview_buffs = false
+		var ph = game.local_hero()
+		var ab0: Dictionary = ph.abil.list[1]
+		for a in ph.abil.list:
+			if a.type == "buff":
+				ab0 = a   # настоящий бафф героя (Разрывной заряд, Раскалённый доспех)
+		ph.abil.buffs[ab0.id] = {"t": 9.0, "a": ab0}
+		for a in ph.abil.list:
+			if String(a.get("seal", {}).get("kind", "")) in ["overdrive", "rage", "beast", "sky_fury"]:
+				ph.abil.buffs["seal"] = {"t": 5.4}
+		ph.shield = 220.0
+		ph.shield_t = 4.6
+		ph.buff_t = 7.5
+		ph.buff_haste = 0.6
+		ph.buff_speed = 0.15
 	if preview_gold >= 0 and game and game.state == "play" and not picking:
 		game.gold = preview_gold
 		game.amber = preview_gold / 200
