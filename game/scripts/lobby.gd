@@ -1,18 +1,32 @@
 extends Control
-## Меню и лобби кооператива: «Играть одному / Создать комнату / Войти по коду»,
-## ввод кода буквами на экране (без системной клавиатуры), слоты игроков и выбор Смотрителя.
-## Рисуется своими кнопками в стиле HUD, чтобы одинаково работало пальцем и мышью.
+## Главное меню, выбор Смотрителя и лобби кооператива. Рисуется своими кнопками в стиле HUD,
+## чтобы одинаково работало пальцем и мышью.
+## Экраны: menu — арт с четырьмя героями и кнопки; pick — выбор героя (общий для соло и коопа):
+## слева сетка портретов, справа крупная карточка с живой моделью, статами и умениями, внизу
+## «Подтвердить выбор»; join — ввод кода; lobby — слоты комнаты.
+## Масштаб и отступы от вырезов берём у HUD (uk, ins), поэтому на телефоне всё того же размера, что в бою.
+## Превью: -- --menu, --pick [--pick-hero=smith], --menu --fake-room [--pick-coop] (лобби с тремя игроками без сети).
 
 const SessionScript = preload("res://scripts/net/session.gd")
+const HeroStage = preload("res://scripts/hero_stage.gd")
+const HudScriptRef = preload("res://scripts/hud.gd")
 
 var main
 var session
-var screen := "menu"      # menu / join / lobby
+var screen := "menu"      # menu / pick / join / lobby
+var pick_mode := "solo"   # solo — подтверждение начинает забег; coop — выбор в слот комнаты и «готов»
+var pick_key := ""        # кто сейчас открыт в карточке (ещё не подтверждён)
+var auto_pick_done := false   # в комнате выбор героя открывается сам один раз
 var typed := ""
 var buttons := []
 var font: Font
 var note := ""            # строка подсказки внизу (ошибка, «ссылка скопирована»)
 var note_t := 0.0
+var k := 1.0              # масштаб интерфейса (как у HUD)
+var keyart: Texture2D
+var stage: SubViewport    # живая модель героя для карточки
+var icons := {}
+var fake_code := ""
 
 const LETTERS := "ABCDEFGHJKLMNPQRSTUVWXYZ"
 const GOLD := Color(0.86, 0.69, 0.36)
@@ -23,18 +37,47 @@ const INK := Color(0.96, 0.92, 0.84)
 const DIM := Color(0.96, 0.92, 0.84, 0.55)
 const OK_C := Color(0.5, 0.9, 0.55)
 const SLOT_COLS := [Color(0.95, 0.8, 0.35), Color(0.45, 0.75, 1.0), Color(0.55, 0.9, 0.5), Color(0.95, 0.5, 0.65)]
+const STAT_NAME := {"power": "Сила", "agility": "Ловкость", "radiance": "Магия"}
+const STAT_COL := {"power": Color(0.95, 0.45, 0.35), "agility": Color(0.45, 0.9, 0.5), "radiance": Color(0.55, 0.75, 1.0)}
+const SLOT_NAME := {"q": "Умение", "w": "Умение", "passive": "Пассивка", "ult": "Ульта"}
+const EDGE := 28.0
+const EDGE_T := 14.0
+const EDGE_B := 18.0
 
 
 func _ready() -> void:
-	for a in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	for a in args:
 		if a.begins_with("--note="):   # превью плашки: -- --menu --note=текст
 			show_note(a.substr(7), 60.0)
+		elif a.begins_with("--pick-hero="):
+			pick_key = a.substr(12)
 	font = ThemeDB.fallback_font
 	if ResourceLoader.exists("res://assets/ui/font.ttf"):
 		font = load("res://assets/ui/font.ttf")
+	if ResourceLoader.exists("res://assets/ui/keyart.jpg"):
+		keyart = load("res://assets/ui/keyart.jpg")
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	session.changed.connect(queue_redraw)
+	stage = SubViewport.new()
+	stage.set_script(HeroStage)
+	add_child(stage)
+	if "--fake-room" in args:
+		fake_lobby()
+
+
+## Превью лобби без релея: три игрока, я во втором слоте.
+func fake_lobby() -> void:
+	session.status = "open"
+	session.my_slot = 1
+	session.slots = [{"hero": "smith", "ready": true, "online": true}, {"hero": "weaver", "ready": false, "online": true},
+		{"hero": "signal", "ready": true, "online": true}, {}]
+	fake_code = "KMRX"
+	auto_pick_done = true
+	screen = "lobby"
+	if "--pick-coop" in OS.get_cmdline_user_args():
+		open_pick("coop")
 
 
 func show_note(s: String, secs := 4.0) -> void:
@@ -42,9 +85,46 @@ func show_note(s: String, secs := 4.0) -> void:
 	note_t = secs
 
 
+## Открыть выбор героя: соло — из меню, кооп — из комнаты.
+func open_pick(mode: String) -> void:
+	pick_mode = mode
+	var cur := ""
+	if mode == "coop" and session.my_slot >= 0:
+		cur = String(session.slots[session.my_slot].get("hero", ""))
+	elif main:
+		cur = main.hero_key
+	var list := hero_list()
+	if pick_key == "" or not (pick_key in list):
+		pick_key = cur if cur in list else (list[0] if list.size() > 0 else "signal")
+	screen = "pick"
+
+
+func confirm_pick() -> void:
+	if pick_mode == "coop":
+		session.pick(pick_key)
+		if not session.is_host:
+			session.set_ready(true)
+		screen = "lobby"
+	else:
+		main.pick(pick_key)
+		main.show_lobby(false)
+		screen = "menu"
+
+
 func _process(_delta: float) -> void:
 	size = get_viewport_rect().size
 	note_t -= _real_dt()   # в меню time_scale = 0, поэтому реальное время
+	k = main.hud.uk if main and main.hud else 1.0
+	# В комнате сначала выбираем героя (как в одиночной игре), потом ждём остальных
+	if visible and screen == "lobby" and not auto_pick_done and session.status == "open" and session.my_slot >= 0 and not session.in_game:
+		auto_pick_done = true
+		open_pick("coop")
+	if screen == "menu":
+		auto_pick_done = false
+	if stage:
+		var on: bool = visible and screen == "pick"
+		if on != (stage.render_target_update_mode == SubViewport.UPDATE_ALWAYS):
+			stage.set_active(on)
 	queue_redraw()
 
 
@@ -61,33 +141,45 @@ func _input(event: InputEvent) -> void:
 		return
 	var p = null
 	if event is InputEventScreenTouch and event.pressed:
-		p = event.position
+		p = event.position / k
 	if p != null:
 		var id = hit(p)
 		if id != null:
 			press(id)
 			get_viewport().set_input_as_handled()
-	elif event is InputEventKey and event.pressed and not event.echo and screen == "join":
-		var ch := char(event.unicode).to_upper()
-		if LETTERS.contains(ch) and ch != "":
-			press("k_" + ch)
-		elif event.keycode == KEY_BACKSPACE:
-			press("erase")
-		elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-			press("join_go")
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if screen == "join":
+			var ch := char(event.unicode).to_upper()
+			if LETTERS.contains(ch) and ch != "":
+				press("k_" + ch)
+			elif event.keycode == KEY_BACKSPACE:
+				press("erase")
+			elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
+				press("join_go")
+		elif screen == "pick":
+			var list := hero_list()
+			var i := list.find(pick_key)
+			if event.keycode in [KEY_DOWN, KEY_RIGHT, KEY_S, KEY_D]:
+				pick_key = list[(i + 1) % list.size()]
+			elif event.keycode in [KEY_UP, KEY_LEFT, KEY_W, KEY_A]:
+				pick_key = list[(i - 1 + list.size()) % list.size()]
+			elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER or event.keycode == KEY_SPACE:
+				press("confirm")
+			elif event.keycode == KEY_ESCAPE:
+				press("pick_back")
 
 
 func hit(p: Vector2):
-	for b in buttons:
-		if b.rect.grow(4).has_point(p):
-			return b.id
+	for i in range(buttons.size() - 1, -1, -1):
+		if buttons[i].rect.grow(4).has_point(p):
+			return buttons[i].id
 	return null
 
 
 func press(id: String) -> void:
 	match id:
 		"solo":
-			main.solo_pick()
+			open_pick("solo")
 		"create":
 			session.host(main.relay_url(), main.hero_key)
 			screen = "lobby"
@@ -98,6 +190,12 @@ func press(id: String) -> void:
 			if session.active():
 				session.leave()
 			screen = "menu"
+		"pick_back":
+			screen = "lobby" if pick_mode == "coop" else "menu"
+		"confirm":
+			confirm_pick()
+		"change_hero":
+			open_pick("coop")
 		"erase":
 			typed = typed.substr(0, max(typed.length() - 1, 0))
 		"join_go":
@@ -114,8 +212,13 @@ func press(id: String) -> void:
 			if id.begins_with("k_") and typed.length() < 4:
 				typed += id.substr(2)
 			elif id.begins_with("hero_"):
-				session.pick(id.substr(5))
+				pick_key = id.substr(5)
 	queue_redraw()
+
+
+func room_code() -> String:
+	var c: String = session.code()
+	return c if c != "" else fake_code
 
 
 ## Ссылка-приглашение: системное «Поделиться» на телефоне, иначе копия в буфер.
@@ -123,13 +226,13 @@ func invite_link() -> String:
 	var base := "https://atoshik.github.io/hero-siege-port/"
 	if OS.has_feature("web"):
 		base = String(JavaScriptBridge.eval("location.origin + location.pathname", true))
-	return "%s?room=%s" % [base, session.code()]
+	return "%s?room=%s" % [base, room_code()]
 
 
 func share_link() -> void:
 	var link := invite_link()
 	if OS.has_feature("web"):
-		var js := "(function(){var u=%s; if (navigator.share) { navigator.share({title:'Последний Маяк', text:'Встань со мной на мост. Код комнаты %s', url:u}).catch(function(){}); return 'share'; } return 'copy';})()" % [JSON.stringify(link), session.code()]
+		var js := "(function(){var u=%s; if (navigator.share) { navigator.share({title:'Последний Маяк', text:'Встань со мной на мост. Код комнаты %s', url:u}).catch(function(){}); return 'share'; } return 'copy';})()" % [JSON.stringify(link), room_code()]
 		var how = JavaScriptBridge.eval(js, true)
 		if how == "share":
 			return
@@ -137,34 +240,309 @@ func share_link() -> void:
 	show_note("Ссылка скопирована: " + link)
 
 
+# ================= Данные героев =================
+
+## Смотрители в порядке heroes.json → order (только playable).
+func hero_list() -> Array:
+	var tbl: Dictionary = SessionScript.hero_table()
+	var order: Array = Cfg.load_json("heroes").get("order", []) if FileAccess.file_exists("res://config/heroes.json") else []
+	var out := []
+	for key in order:
+		if tbl.has(key) and tbl[key].get("playable", true):
+			out.append(key)
+	for key in SessionScript.playable_heroes():
+		if not (key in out):
+			out.append(key)
+	return out
+
+
+func hero_data(key: String) -> Dictionary:
+	return SessionScript.hero_table().get(key, {})
+
+
+func hero_name(key: String) -> String:
+	return String(hero_data(key).get("name", key))
+
+
 # ================= Отрисовка =================
 
 func _draw() -> void:
 	buttons.clear()
-	var S := size
-	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.72))
+	var full := size
+	draw_background(full)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+	var S := full / k
+	var ins: Dictionary = main.hud.ins if main and main.hud else {"l": 0.0, "r": 0.0, "t": 0.0, "b": 0.0}
+	var box := Rect2(Vector2(ins.l / k + EDGE, ins.t / k + EDGE_T), Vector2.ZERO)
+	box.end = Vector2(S.x - ins.r / k - EDGE, S.y - ins.b / k - EDGE_B)
 	match screen:
-		"menu": draw_menu(S)
+		"menu": draw_menu(S, box)
+		"pick": draw_pick(S, box)
 		"join": draw_join(S)
-		"lobby": draw_lobby(S)
+		"lobby": draw_lobby(S, box)
 	if note_t > 0 and note != "":
 		# подсказка внизу: плашка, чтобы причину выхода было видно
 		var al: float = clamp(note_t, 0, 1)
 		var w: float = font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 60
-		var nr := Rect2(S.x / 2 - w / 2, S.y - 84, w, 46)
+		var nr := Rect2(S.x / 2 - w / 2, box.end.y - 120, w, 46)
 		panel(nr, 23, Color(GOLD, al), Color(0.1, 0.06, 0.14, 0.9 * al))
 		text_c(Vector2(S.x / 2, nr.position.y + 30), note, 20, Color(INK, al))
 
 
-func draw_menu(S: Vector2) -> void:
-	text_c(Vector2(S.x / 2, S.y * 0.28), "Последний Маяк", 52, GOLD_HI)
-	text_c(Vector2(S.x / 2, S.y * 0.28 + 40), "Удержите свет вместе: до 4 Смотрителей, по мосту на каждого", 18, INK)
-	var w := 380.0
-	var y := S.y * 0.42
-	big_btn("solo", Rect2(S.x / 2 - w / 2, y, w, 64), "Играть одному")
-	big_btn("create", Rect2(S.x / 2 - w / 2, y + 84, w, 64), "Создать комнату")
-	big_btn("join", Rect2(S.x / 2 - w / 2, y + 168, w, 64), "Войти по коду")
+## Арт «по cover»: заполняет экран без полос, лишнее обрезается по краям.
+## В меню арт яркий, на остальных экранах притушен, чтобы читался текст.
+func draw_background(full: Vector2) -> void:
+	if keyart == null:
+		draw_rect(Rect2(Vector2.ZERO, full), Color(0.04, 0.02, 0.07, 0.72))
+		return
+	var ts := keyart.get_size()
+	var sc: float = max(full.x / ts.x, full.y / ts.y)
+	var sz := ts * sc
+	# на широких телефонах арт режется сверху и снизу: снизу больше (ноги), чтобы лица были выше кнопок
+	draw_texture_rect(keyart, Rect2(Vector2((full.x - sz.x) / 2, (full.y - sz.y) * 0.3), sz), false)
+	if screen == "menu":
+		# справа темнее под колонку кнопок, слева сверху под название; герои и Маяк открыты
+		grad_h(Rect2(full.x * 0.55, 0, full.x * 0.45, full.y), Color(0.03, 0.02, 0.06, 0.0), Color(0.03, 0.02, 0.06, 0.8))
+		grad_h(Rect2(0, 0, full.x * 0.55, full.y * 0.4), Color(0.03, 0.02, 0.06, 0.55), Color(0.03, 0.02, 0.06, 0.0))
+	else:
+		draw_rect(Rect2(Vector2.ZERO, full), Color(0.04, 0.02, 0.07, 0.8))
 
+
+func grad_v(r: Rect2, top: Color, bottom: Color) -> void:
+	draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+		PackedColorArray([top, top, bottom, bottom]))
+
+
+func grad_h(r: Rect2, left: Color, right: Color) -> void:
+	draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+		PackedColorArray([left, right, right, left]))
+
+
+func draw_menu(S: Vector2, box: Rect2) -> void:
+	# Название слева сверху, над небом арта; кнопки рядом внизу, не закрывают героев
+	text(box.position + Vector2(6, 58), "Последний Маяк", 54, GOLD_HI)
+	text(box.position + Vector2(8, 92), "Удержите свет вместе: до 4 Смотрителей, по мосту на каждого", 18, INK)
+	# Кнопки колонкой справа внизу: на арте там Мгла с тварями, четверо героев и Маяк остаются открыты
+	var gap := 14.0
+	var w: float = clamp(box.size.x * 0.27, 280.0, 340.0)
+	var h := 62.0
+	var x: float = box.end.x - w
+	var y: float = box.end.y - 3 * h - 2 * gap
+	big_btn("solo", Rect2(x, y, w, h), "Играть одному")
+	big_btn("create", Rect2(x, y + h + gap, w, h), "Создать комнату", false)
+	big_btn("join", Rect2(x, y + 2 * (h + gap), w, h), "Войти по коду", false)
+
+
+# ---------------- Выбор Смотрителя ----------------
+
+func draw_pick(S: Vector2, box: Rect2) -> void:
+	var list := hero_list()
+	if list.is_empty():
+		return
+	if not (pick_key in list):
+		pick_key = list[0]
+	# Шапка: назад, заголовок, в коопе — код комнаты
+	small_btn("pick_back", Rect2(box.position, Vector2(124, 46)), "Назад", false)
+	text_c(Vector2(S.x / 2, box.position.y + 34), "Выбери Смотрителя", 30, GOLD_HI)
+	if pick_mode == "coop":
+		var cs := "Комната " + room_code()
+		text(Vector2(box.end.x - font.get_string_size(cs, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x, box.position.y + 30), cs, 18, DIM)
+	var top: float = box.position.y + 60
+	var avail_h: float = box.end.y - top
+	# Сетка героев: 2 колонки, плитка «портрет + имя»
+	var rows: int = int(ceil(list.size() / 2.0))
+	var gy := 8.0
+	var th: float = clamp((avail_h - (rows - 1) * gy) / rows, 52.0, 96.0)
+	var tw: float = clamp(box.size.x * 0.15, 150.0, 196.0)
+	var others := {}   # герой -> цвета товарищей, которые его взяли
+	if pick_mode == "coop":
+		for i in session.slots.size():
+			var sl: Dictionary = session.slots[i]
+			if i != session.my_slot and not sl.is_empty():
+				var hk := String(sl.get("hero", ""))
+				if not others.has(hk):
+					others[hk] = []
+				others[hk].append(SLOT_COLS[i])
+	for i in list.size():
+		var key: String = list[i]
+		var r := Rect2(box.position.x + (i % 2) * (tw + 8), top + (i / 2) * (th + gy), tw, th)
+		var sel: bool = key == pick_key
+		buttons.append({"id": "hero_" + key, "rect": r})
+		panel(r, 12, GOLD_HI if sel else Color(GOLD, 0.45), Color(0.42, 0.3, 0.12, 0.96) if sel else PANEL, 3 if sel else 2)
+		var pr: float = th * 0.32
+		var c := r.position + Vector2(pr + 8, th / 2)
+		draw_circle(c, pr + 3, Color(0.05, 0.04, 0.07))
+		portrait(c, key, pr / 34.0)
+		draw_arc(c, pr + 3, 0, TAU, 40, GOLD_HI if sel else Color(GOLD, 0.6), 2, true)
+		# имя (мельче, если длинное) и роль под ним
+		var tx: float = c.x + pr + 9
+		var aw: float = r.end.x - tx - 6
+		var nm := hero_name(key)
+		var lines := wrap_lines(nm, 15, aw, 2)
+		var fs := 15
+		for ln in lines:
+			while fs > 11 and font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > aw:
+				fs -= 1
+		var role := String(hero_data(key).get("role", ""))
+		var show_role: bool = th >= 70 and lines.size() == 1
+		var ly: float = r.position.y + th / 2 + 5 - (lines.size() - 1) * 9 - (8.0 if show_role else 0.0)
+		for j in lines.size():
+			text(Vector2(tx, ly + j * 18), lines[j], fs, INK if sel else Color(INK, 0.88))
+		if show_role:
+			var rs := 12
+			while rs > 10 and font.get_string_size(role, HORIZONTAL_ALIGNMENT_LEFT, -1, rs).x > aw:
+				rs -= 1
+			text(Vector2(tx, ly + 18), role, rs, Color(INK, 0.5))
+		var dots: Array = others.get(key, [])
+		for j in dots.size():
+			draw_circle(Vector2(r.end.x - 10 - j * 13, r.position.y + 10), 5, dots[j])
+	# Карточка выбранного героя
+	var cx: float = box.position.x + 2 * tw + 24
+	draw_hero_card(Rect2(cx, top, box.end.x - cx, avail_h), pick_key)
+
+
+func draw_hero_card(r: Rect2, key: String) -> void:
+	var hd := hero_data(key)
+	panel(r, 18, GOLD, Color(0.09, 0.07, 0.12, 0.94), 3)
+	var pad := 18.0
+	# Живая модель в полный рост слева
+	var sh: float = r.size.y - pad * 2
+	var sw: float = min(sh * 0.62, r.size.x * 0.34)
+	var sr := Rect2(r.position + Vector2(pad, pad), Vector2(sw, sh))
+	draw_style_box(sbox(Color(0.16, 0.11, 0.22, 1.0), Color(GOLD, 0.35), 2, 14), sr)
+	draw_circle(sr.position + Vector2(sw / 2, sh * 0.86), sw * 0.36, Color(1.0, 0.75, 0.4, 0.08))
+	draw_circle(sr.position + Vector2(sw / 2, sh * 0.86), sw * 0.22, Color(1.0, 0.75, 0.4, 0.1))
+	stage.show_hero(key)
+	var tex := stage.get_texture()
+	var asp := 320.0 / 520.0
+	var dw: float = min(sw, sh * asp)
+	draw_texture_rect(tex, Rect2(sr.position + Vector2((sw - dw) / 2, sh - dw / asp), Vector2(dw, dw / asp)), false)
+	# Справа: имя, роль, основной стат, описание, статы, умения
+	var x: float = sr.end.x + 22
+	var w: float = r.end.x - x - pad
+	var y: float = r.position.y + pad + 34
+	text(Vector2(x, y), hero_name(key), 36, GOLD_HI)
+	y += 14
+	var main_st := String(hd.get("main_stat", "power"))
+	var cx := x
+	cx += chip(Vector2(cx, y), String(hd.get("role", "")), INK, Color(1, 1, 1, 0.08)) + 8
+	cx += chip(Vector2(cx, y), "Основной стат: " + STAT_NAME.get(main_st, main_st), STAT_COL.get(main_st, INK), Color(STAT_COL.get(main_st, INK), 0.16), "stat_" + main_st) + 8
+	y += 40
+	var blurb := String(hd.get("blurb", "")).replace("\n", " ")
+	var bi := blurb.find("·")
+	if bi >= 0:
+		blurb = blurb.substr(bi + 1).strip_edges()
+		blurb = blurb.substr(0, 1).to_upper() + blurb.substr(1)
+	for ln in wrap_lines(blurb, 17, w, 2):
+		y += 22
+		text(Vector2(x, y), ln, 17, INK)
+	# Статы на старте и рост за уровень
+	y += 14
+	var st: Dictionary = hd.get("start", {})
+	var pl: Dictionary = hd.get("per_level", {})
+	var labels := []
+	for s in ["power", "agility", "radiance"]:
+		labels.append("%s %d  +%d/ур" % [STAT_NAME[s], int(st.get(s, 0)), int(pl.get(s, 0))])
+	var cfs := 15
+	while cfs > 12 and chips_w(labels, cfs) > w:
+		cfs -= 1
+	if chips_w(labels, cfs) > w:   # совсем узко: без прироста за уровень
+		for i in 3:
+			labels[i] = String(labels[i]).get_slice("  ", 0)
+	var sx := x
+	var i3 := 0
+	for s in ["power", "agility", "radiance"]:
+		sx += chip(Vector2(sx, y), labels[i3], STAT_COL[s] if s == main_st else INK, Color(STAT_COL[s], 0.14 if s == main_st else 0.06), "stat_" + s, cfs) + 8
+		i3 += 1
+	y += 34 + 10
+	# Умения
+	var abil: Array = hd.get("abilities", [])
+	var ul: Dictionary = hd.get("unlock_levels", {"q": 1, "w": 1, "passive": 4, "ult": 10})
+	var btn_h := 58.0
+	var rows_h: float = r.end.y - pad - btn_h - 12 - y
+	var rh: float = clamp(rows_h / max(abil.size(), 1), 40.0, 62.0)
+	var dfs: int = 14 if rh >= 50 else 13
+	for a in abil:
+		var c := Vector2(x + 22, y + rh / 2)
+		var ult: bool = a.get("slot", "") == "ult"
+		draw_circle(c, 22, Color(0.05, 0.04, 0.07))
+		draw_circle(c, 20, Color(0.32, 0.18, 0.1) if ult else Color(0.18, 0.15, 0.24))
+		draw_arc(c, 21, 0, TAU, 32, GOLD_HI if ult else Color(GOLD, 0.7), 2, true)
+		icon(String(a.get("icon", "")), c, 28, INK)
+		var slot := String(a.get("slot", "q"))
+		var lvl := int(ul.get(slot, 1))
+		var tag: String = SLOT_NAME.get(slot, "") + (" · с %d ур." % lvl if lvl > 1 else "")
+		var nm := String(a.get("name", ""))
+		text(Vector2(x + 54, y + 20), nm, 18, GOLD_HI if ult else INK)
+		var nw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		text(Vector2(x + 54 + nw + 10, y + 20), tag, 13, DIM)
+		var dl := wrap_lines(nbsp(String(a.get("desc", ""))), dfs, w - 56, 2 if rh >= 50 else 1)
+		for j in dl.size():
+			text(Vector2(x + 54, y + 20 + 18 + j * (dfs + 3)), dl[j], dfs, Color(INK, 0.75))
+		y += rh
+	# Подтверждение
+	var bw: float = min(340.0, w)
+	var label := "Подтвердить выбор"
+	if pick_mode == "solo":
+		label = "Встать на мост"
+	big_btn("confirm", Rect2(r.end.x - pad - bw, r.end.y - pad - btn_h, bw, btn_h), label)
+
+
+## Плашка-ярлык; возвращает ширину.
+func chip(p: Vector2, s: String, col: Color, bg: Color, ic := "", fs := 15) -> float:
+	var tw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var iw := 22.0 if ic != "" else 0.0
+	var r := Rect2(p, Vector2(tw + 24 + iw, 28))
+	draw_style_box(sbox(bg, Color(col, 0.5), 1, 14), r)
+	if ic != "":
+		icon(ic, p + Vector2(12 + 8, 14), 18, col)
+	text(p + Vector2(12 + iw, 20), s, fs, col)
+	return r.size.x
+
+
+## Не отрывать «1 с», «8 %» и короткие предлоги от соседнего слова при переносе.
+var _nbsp_re: RegEx
+func nbsp(s: String) -> String:
+	if _nbsp_re == null:
+		_nbsp_re = RegEx.create_from_string("(\\d) (с|%|ур\\.)")
+	return _nbsp_re.sub(s, "$1\u00a0$2", true)
+
+
+func chips_w(labels: Array, fs: int) -> float:
+	var t := 0.0
+	for l in labels:
+		t += font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 24 + 22 + 8
+	return t - 8
+
+
+func icon(name: String, c: Vector2, sz: float, col: Color) -> void:
+	if not icons.has(name):
+		var path := "res://assets/icons/%s.svg" % name
+		icons[name] = load(path) if ResourceLoader.exists(path) else null
+	var t: Texture2D = icons[name]
+	if t:
+		draw_texture_rect(t, Rect2(c - Vector2(sz, sz) / 2, Vector2(sz, sz)), false, col)
+
+
+func wrap_lines(s: String, fs: int, w: float, max_lines: int) -> Array:
+	var out := []
+	var cur := ""
+	for word in s.split(" "):
+		var t := word if cur == "" else cur + " " + word
+		if font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w and cur != "":
+			out.append(cur)
+			cur = word
+		else:
+			cur = t
+	if cur != "":
+		out.append(cur)
+	if out.size() > max_lines:
+		out = out.slice(0, max_lines)
+		out[max_lines - 1] = String(out[max_lines - 1]) + "…"
+	return out
+
+
+# ---------------- Код комнаты и лобби ----------------
 
 func draw_join(S: Vector2) -> void:
 	text_c(Vector2(S.x / 2, 90), "Код комнаты", 30, GOLD_HI)
@@ -186,7 +564,7 @@ func draw_join(S: Vector2) -> void:
 	big_btn("join_go", Rect2(S.x / 2 + 100, by, 200, 58), "Войти", typed.length() == 4)
 
 
-func draw_lobby(S: Vector2) -> void:
+func draw_lobby(S: Vector2, box: Rect2) -> void:
 	var st: String = session.status
 	if st == "connecting" or (st == "open" and session.my_slot < 0):
 		text_c(Vector2(S.x / 2, S.y / 2), "Подключаемся…", 28, INK)
@@ -199,78 +577,66 @@ func draw_lobby(S: Vector2) -> void:
 		return
 
 	# Шапка: код и приглашение
-	text_c(Vector2(S.x / 2, 64), "Комната", 20, DIM)
-	text_c(Vector2(S.x / 2, 112), session.code(), 52, GOLD_HI)
-	small_btn("invite", Rect2(S.x / 2 + 150, 70, 200, 52), "Пригласить", true)
-	small_btn("back", Rect2(28, 24, 130, 48), "Выйти", false)
+	var ty: float = box.position.y
+	small_btn("back", Rect2(box.position, Vector2(124, 46)), "Выйти", false)
+	text_c(Vector2(S.x / 2, ty + 18), "Комната", 18, DIM)
+	text_c(Vector2(S.x / 2, ty + 62), room_code(), 48, GOLD_HI)
+	small_btn("invite", Rect2(box.end.x - 200, ty, 200, 50), "Пригласить", true)
 
-	# Слоты
+	# Слоты: портрет, имя, кто, готов ли. Свой слот — тап открывает выбор героя
 	var n: int = session.player_count()
-	var cw := 230.0
-	var x0 := S.x / 2 - (4 * cw + 3 * 18) / 2
+	var gap := 16.0
+	var cw: float = min(250.0, (box.size.x - 3 * gap) / 4.0)
+	var x0 := S.x / 2 - (4 * cw + 3 * gap) / 2
+	var sy: float = ty + 92
+	var ch: float = clamp(box.end.y - sy - 110, 200.0, 360.0)
 	for i in 4:
-		var r := Rect2(x0 + i * (cw + 18), 150, cw, 230)
+		var r := Rect2(x0 + i * (cw + gap), sy, cw, ch)
 		var s: Dictionary = session.slots[i]
 		var mine: bool = i == session.my_slot
 		panel(r, 16, SLOT_COLS[i] if mine else Color(GOLD, 0.6), PANEL_HI if not s.is_empty() else PANEL, 3 if mine else 2)
-		var c := r.position + Vector2(cw / 2, 78)
+		var c := r.position + Vector2(cw / 2, ch * 0.36)
+		var pr: float = min(66.0, ch * 0.22)
 		if s.is_empty():
-			draw_arc(c, 46, 0, TAU, 48, Color(INK, 0.2), 2, true)
+			draw_arc(c, pr - 4, 0, TAU, 48, Color(INK, 0.2), 2, true)
 			text_c(c + Vector2(0, 10), "+", 34, Color(INK, 0.3))
-			text_c(r.position + Vector2(cw / 2, 168), "Свободно", 18, DIM)
-			text_c(r.position + Vector2(cw / 2, 196), "мост под Мглой", 14, Color(INK, 0.35))
+			text_c(r.position + Vector2(cw / 2, ch * 0.72), "Свободно", 18, DIM)
+			text_c(r.position + Vector2(cw / 2, ch * 0.72 + 24), "мост под Мглой", 14, Color(INK, 0.35))
 			continue
-		draw_circle(c, 50, Color(0.05, 0.04, 0.07))
-		draw_circle(c, 46, SLOT_COLS[i].darkened(0.6))
-		portrait(c, String(s.hero), 1.3)
-		draw_arc(c, 50, 0, TAU, 48, SLOT_COLS[i], 3, true)
+		if mine:
+			buttons.append({"id": "change_hero", "rect": r})
+		draw_circle(c, pr + 4, Color(0.05, 0.04, 0.07))
+		draw_circle(c, pr, SLOT_COLS[i].darkened(0.6))
+		portrait(c, String(s.hero), pr / 34.0)
+		draw_arc(c, pr + 4, 0, TAU, 48, SLOT_COLS[i], 3, true)
 		var who := "Ты" if mine else ("Хозяин комнаты" if i == 0 else "Игрок %d" % (i + 1))
-		text_c(r.position + Vector2(cw / 2, 158), hero_name(String(s.hero)), 22, GOLD_HI)
-		text_c(r.position + Vector2(cw / 2, 184), who, 15, INK)
+		var ny: float = c.y + pr + 34
+		text_c(Vector2(c.x, ny), hero_name(String(s.hero)), 21, GOLD_HI)
+		text_c(Vector2(c.x, ny + 24), who, 15, INK)
 		var state := "готов" if s.get("ready", false) else "выбирает"
 		if not s.get("online", true):
 			state = "нет связи"
-		text_c(r.position + Vector2(cw / 2, 210), state, 15, OK_C if s.get("ready", false) else DIM)
+		text_c(Vector2(c.x, ny + 46), state, 15, OK_C if s.get("ready", false) else DIM)
+		if mine:
+			text_c(Vector2(c.x, r.end.y - 12), "тап — сменить героя", 13, Color(INK, 0.45))
 
-	# Выбор Смотрителя
-	var heroes: Array = SessionScript.playable_heroes()
+	# Низ: мосты и кнопки
 	var my: Dictionary = session.slots[session.my_slot] if session.my_slot >= 0 else {}
-	# больше шести героев — два ряда карточек поменьше
-	var per_row: int = heroes.size() if heroes.size() <= 6 else int(ceil(heroes.size() / 2.0))
-	var two: bool = per_row < heroes.size()
-	var hw: float = 210.0 if not two else min(200.0, (S.x - 40 - (per_row - 1) * 10) / per_row)
-	var hh := 64.0 if not two else 52.0
-	var dy := 0.0 if not two else 50.0   # на сколько ниже уходит низ экрана
-	text_c(Vector2(S.x / 2, 418), "Твой Смотритель", 18, DIM)
-	for k in heroes.size():
-		var key: String = heroes[k]
-		var row := k / per_row
-		var in_row: int = min(per_row, heroes.size() - row * per_row)
-		var hx: float = S.x / 2 - (in_row * hw + (in_row - 1) * 10) / 2
-		var r := Rect2(hx + (k % per_row) * (hw + 10), 432 + row * (hh + 8), hw, hh)
-		var sel: bool = my.get("hero", "") == key
-		buttons.append({"id": "hero_" + key, "rect": r})
-		panel(r, 12, GOLD_HI if sel else Color(GOLD, 0.5), Color(0.45, 0.33, 0.12, 0.95) if sel else PANEL, 3 if sel else 2)
-		portrait(r.position + Vector2(hh / 2 + 2, hh / 2), key, 0.75 * hh / 64.0)
-		text(r.position + Vector2(hh + 2, hh / 2 + 7), hero_name(key), 17 if not two else 15, INK)
-
-	# Низ: мосты и кнопка
-	text_c(Vector2(S.x / 2, 532 + dy), "Откроется мостов: %d из 4. Остальные укроет Мгла." % n, 16, DIM)
+	var by: float = box.end.y - 62
+	text_c(Vector2(S.x / 2, by - 16), "Откроется мостов: %d из 4. Остальные укроет Мгла." % n, 16, DIM)
+	var bw := 300.0
+	small_btn("change_hero", Rect2(S.x / 2 - bw - 10, by, bw, 62), "Сменить Смотрителя", false, 19)
 	if session.is_host:
 		var ok: bool = session.can_start()
-		big_btn("start", Rect2(S.x / 2 - 150, 552 + dy, 300, 62), "В бой" if ok else "Ждём готовности", ok)
+		big_btn("start", Rect2(S.x / 2 + 10, by, bw, 62), "В бой" if ok else "Ждём готовности", ok)
 	else:
 		var rd: bool = my.get("ready", false)
-		big_btn("ready", Rect2(S.x / 2 - 150, 552 + dy, 300, 62), "Не готов" if rd else "Готов", not rd)
+		big_btn("ready", Rect2(S.x / 2 + 10, by, bw, 62), "Не готов" if rd else "Готов", not rd)
 
 
-func hero_name(key: String) -> String:
-	return String(SessionScript.hero_table().get(key, {}).get("name", key))
-
-
-func portrait(c: Vector2, key: String, k := 1.0) -> void:
+func portrait(c: Vector2, key: String, kk := 1.0) -> void:
 	var tex: Texture2D = main.hud.get_portrait(key) if main.hud else null
-	var r := 34.0 * k
+	var r := 34.0 * kk
 	if tex == null:
 		draw_circle(c, r, Color(0.3, 0.3, 0.35))
 		return
@@ -286,8 +652,23 @@ func portrait(c: Vector2, key: String, k := 1.0) -> void:
 
 # ---- примитивы в стиле HUD ----
 
-const HudScriptRef = preload("res://scripts/hud.gd")
 var sb_cache := {}
+
+func sbox(bg: Color, border: Color, bw: int, radius: int) -> StyleBoxFlat:
+	bg = HudScriptRef.q8(bg)
+	border = HudScriptRef.q8(border)
+	var key := "s|%d|%s|%s|%d" % [radius, border.to_html(), bg.to_html(), bw]
+	if not sb_cache.has(key):
+		if sb_cache.size() > 300:
+			sb_cache.clear()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = border
+		sb.set_border_width_all(bw)
+		sb.set_corner_radius_all(radius)
+		sb_cache[key] = sb
+	return sb_cache[key]
+
 
 func panel(r: Rect2, radius := 10, border := GOLD, bg := PANEL, bw := 2) -> void:
 	border = HudScriptRef.q8(border)
@@ -313,10 +694,11 @@ func small_btn(id: String, r: Rect2, label: String, active: bool, fs := 17) -> v
 	text_c(r.get_center() + Vector2(0, fs * 0.36), label, fs, INK)
 
 
+## Главная кнопка экрана — золотая; active = false — тёмная (второстепенная или «ещё нельзя»).
 func big_btn(id: String, r: Rect2, label: String, active := true) -> void:
 	buttons.append({"id": id, "rect": r})
-	panel(r, 14, GOLD_HI if active else Color(GOLD, 0.5), Color(0.55, 0.38, 0.12, 0.95) if active else PANEL, 3)
-	text_c(r.get_center() + Vector2(0, 8), label, 22, INK if active else Color(INK, 0.6))
+	panel(r, 14, GOLD_HI if active else Color(GOLD, 0.7), Color(0.55, 0.38, 0.12, 0.96) if active else Color(0.1, 0.08, 0.13, 0.9), 3)
+	text_c(r.get_center() + Vector2(0, 8), label, 22, INK if active else Color(INK, 0.85))
 
 
 func text(p: Vector2, s: String, fs: int, c: Color) -> void:
