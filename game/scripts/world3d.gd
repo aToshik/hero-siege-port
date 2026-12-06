@@ -134,6 +134,8 @@ func _ready() -> void:
 	add_child(spellfx)
 	update_camera(1.0)
 	start_warmup()
+	# допуск LOD в пикселях: твари на экране мелкие, упрощённая сетка не видна
+	get_viewport().mesh_lod_threshold = 6.0 if mobile else 3.0
 
 
 # ======================= Сборка мира =======================
@@ -446,6 +448,7 @@ func build_lighthouse(lh: Vector3) -> void:
 	lamp.omni_range = 16
 	lamp.omni_attenuation = 0.9
 	lamp.position.y = 9.0
+	lamp.visible = not "lamp" in off
 	root.add_child(lamp)
 
 	# Тёплое пятно света на земле вокруг Маяка: один аддитивный диск, дешевле, чем дальность лампы
@@ -813,9 +816,10 @@ func merge_skinned(n: Node3D, key: String) -> void:
 				by_mat[mat].append_from(mi.mesh, si, Transform3D.IDENTITY)
 		var am := ArrayMesh.new()
 		for mat in by_mat.keys():
+			by_mat[mat].index()
 			by_mat[mat].commit(am)
 			am.surface_set_material(am.get_surface_count() - 1, mat)
-		skinned_cache[key] = {"mesh": am, "skin": parts[0].skin}
+		skinned_cache[key] = {"mesh": with_lods(am), "skin": parts[0].skin}
 	var out := MeshInstance3D.new()
 	out.mesh = skinned_cache[key].mesh
 	out.skin = skinned_cache[key].skin
@@ -824,6 +828,24 @@ func merge_skinned(n: Node3D, key: String) -> void:
 		mi.queue_free()
 	sk.add_child(out)
 	out.skeleton = NodePath("..")
+
+
+## Уровни детализации для склеенного тела: издалека (а камера всегда далеко) движок
+## сам берёт упрощённую сетку. Тварь ~5,8 тыс. треугольников, в толпе это основная геометрия.
+func with_lods(am: ArrayMesh) -> Mesh:
+	if "lod" in off:
+		return am
+	var im := ImporterMesh.new()
+	for si in am.get_surface_count():
+		im.add_surface(am.surface_get_primitive_type(si), am.surface_get_arrays(si), [], {}, am.surface_get_material(si))
+	im.generate_lods(25.0, 60.0, [])
+	if census_on:
+		for si in im.get_surface_count():
+			var l := []
+			for li in im.get_surface_lod_count(si):
+				l.append(im.get_surface_lod_indices(si, li).size() / 3)
+			print("LOD surf ", si, " tris=", am.surface_get_array_index_len(si) / 3, " lods=", l)
+	return im.get_mesh()
 
 
 func anim_of(n: Node) -> AnimationPlayer:
@@ -1028,6 +1050,9 @@ func _process(delta: float) -> void:
 	prewarm_step()
 	prewarm_step()
 	warmup_step()
+	if census_on and not _dbg_done and game.time > 15.0:
+		_dbg_done = true
+		debug_census()
 	Prof.begin("w.hero"); sync_hero(rd); Prof.end("w.hero")
 	Prof.begin("w.units"); sync_units(rd); Prof.end("w.units")
 	Prof.begin("w.fx"); consume_fx(); update_effects(rd); sync_zones(rd); Prof.end("w.fx")
@@ -1186,6 +1211,8 @@ func warmup_step() -> void:
 	for pp in warm_pps:
 		if is_instance_valid(pp):
 			pp.preprocess = 0.0
+			pp.restart()          # стираем уже просчитанные частицы, иначе висят в меню
+			pp.emitting = false
 	warm_pps.clear()
 	spellfx.flush()
 	for r in warm_zones:
@@ -1964,3 +1991,57 @@ func beast_anim(len: float, loop: bool, tracks: Array) -> Animation:
 		for k in vals.size():
 			a.track_insert_key(i, len * k / max(vals.size() - 1, 1), vals[k])
 	return a
+
+
+var _dbg_done := false
+static var census_on: bool = "--census" in OS.get_cmdline_user_args()   # отладка: перепись того, что рисуется
+func debug_census() -> void:
+	var hist := {}
+	for n in find_children("*", "VisualInstance3D", true, false):
+		var vi := n as VisualInstance3D
+		if not vi.is_visible_in_tree():
+			continue
+		var path := String(get_path_to(vi)).split("/")
+		var key := vi.get_class() + " @ " + (path[0] if path.size() > 0 else "") 
+		var tris := 0
+		if vi is MeshInstance3D and vi.mesh:
+			for si in vi.mesh.get_surface_count():
+				var arr = vi.mesh.surface_get_arrays(si)
+				var idx = arr[Mesh.ARRAY_INDEX]
+				tris += (idx.size() if idx else arr[Mesh.ARRAY_VERTEX].size()) / 3
+		if not hist.has(key):
+			hist[key] = [0, 0]
+		hist[key][0] += 1
+		hist[key][1] += tris
+	var keys := hist.keys()
+	keys.sort_custom(func(a, b): return hist[a][1] > hist[b][1])
+	var tn := 0
+	var tt := 0
+	var bycls := {}
+	for k in keys:
+		tn += hist[k][0]
+		tt += hist[k][1]
+		var c: String = k.split(" @ ")[0]
+		bycls[c] = bycls.get(c, 0) + hist[k][0]
+	var vrid := get_viewport().get_viewport_rid()
+	for t in [RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_CANVAS]:
+		print("CENSUS VP type=", t, " objects=", RenderingServer.viewport_get_render_info(vrid, t, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME), " prims=", RenderingServer.viewport_get_render_info(vrid, t, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME), " draws=", RenderingServer.viewport_get_render_info(vrid, t, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME))
+	var all_vi := get_tree().root.find_children("*", "VisualInstance3D", true, false)
+	var vis_all := 0
+	for n in all_vi:
+		if (n as VisualInstance3D).is_visible_in_tree():
+			vis_all += 1
+	print("CENSUS whole tree VisualInstance3D visible=", vis_all, " total=", all_vi.size())
+	var ch := {}
+	for n in get_tree().root.find_children("*", "CanvasItem", true, false):
+		var ci := n as CanvasItem
+		if ci.is_visible_in_tree():
+			var key2: String = ci.get_class() + " <- " + String(ci.get_parent().name if ci.get_parent() else "") + " " + (ci.get_script().resource_path if ci.get_script() else "")
+			ch[key2] = ch.get(key2, 0) + 1
+	var ck := ch.keys()
+	ck.sort_custom(func(a, b): return ch[a] > ch[b])
+	for k in ck.slice(0, 15):
+		print("CENSUS CI ", k, " ", ch[k])
+	print("CENSUS TOTAL n=", tn, " tris=", tt, " ", bycls)
+	for k in keys.slice(0, 8):
+		print("CENSUS ", k, " n=", hist[k][0], " tris=", hist[k][1])

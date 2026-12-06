@@ -18,6 +18,12 @@ func _process(_d: float) -> void:
 
 
 func _draw() -> void:
+	Prof.begin("overlay.draw")
+	_draw_p()
+	Prof.end("overlay.draw")
+
+
+func _draw_p() -> void:
 	Prof.begin("overlay"); _d(); Prof.end("overlay")
 
 

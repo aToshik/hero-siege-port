@@ -14,6 +14,19 @@ html,body{touch-action:none;overscroll-behavior:none;background:#17151f}
 #lm-ios button{flex:none;width:34px;height:34px;border:0;border-radius:17px;background:#3a2a4a;color:#f5ebd6;font-size:18px}
 </style>
 <script>
+// Телефоны с плотным экраном (iPhone: 3 пикселя на точку) рисуют игру в 2,5 Мп — втрое больше,
+// чем нужно для чёткой картинки на 5–6 дюймах. Godot берёт плотность из devicePixelRatio:
+// на сенсорных экранах ограничиваем её двумя. ?dpr=3 в адресе — как раньше.
+(function(){
+  var real = window.devicePixelRatio || 1;
+  var q = (location.search.match(/[?&]dpr=([0-9.]+)/) || [])[1];
+  var cap = q ? parseFloat(q) : ((navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) ? 2 : real);
+  if (real > cap) {
+    try { Object.defineProperty(window, 'devicePixelRatio', { get: function(){ return cap; }, configurable: true }); } catch (e) {}
+  }
+})();
+</script>
+<script>
 (function(){
   var d = document;
   function fsEl(){ return d.fullscreenElement || d.webkitFullscreenElement; }

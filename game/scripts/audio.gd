@@ -396,6 +396,12 @@ func duck(amount: float, hold := 0.8) -> void:
 # ---------------------------------------------------------------- события из игры
 
 func _process(_scaled_delta: float) -> void:
+	Prof.begin("audio")
+	_process_p(_scaled_delta)
+	Prof.end("audio")
+
+
+func _process_p(_scaled_delta: float) -> void:
 	# настоящее время: при паузе и выборе героя Engine.time_scale = 0, а музыка должна идти
 	var now_ms := Time.get_ticks_msec()
 	var delta: float = clamp((now_ms - _prev_ms) / 1000.0, 0.0, 0.1)
