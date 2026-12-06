@@ -15,14 +15,14 @@ const NetScript = preload("res://scripts/net/net.gd")
 const MAX_PLAYERS := 4
 
 # Типы сообщений (первый байт)
-const HELLO := 1     # гость → хост: [pid]
+const HELLO := 1     # гость → хост: [pid, прошлый pid в этой комнате или ""]
 const PICK := 2      # гость → хост: [hero_key]
 const READY := 3     # гость → хост: [bool]
 const INPUT := 4     # гость → хост: int8 x, int8 y
 const ACT := 5       # гость → хост: [name, arg]
 const WELCOME := 20  # хост → гость: [slot]
 const LOBBY := 21    # хост → гость: [slots]
-const START := 22    # хост → гость: [seed]
+const START := 22    # хост → гость: [seed, slots]
 const SNAP := 23     # хост → гость: снимок (двоичный, см. snapshot.gd)
 const BANNER := 24   # хост → гость: [text]
 const BYE := 25      # хост → гость: [reason]
@@ -32,6 +32,7 @@ var relay := ""
 var is_host := false
 var my_slot := -1
 var pid := ""                 # постоянный id игрока: вернуться в свой слот после обрыва
+var pid_hint := ""            # pid, с которым этот браузер раньше играл в этой комнате (вкладка упала и потеряла pid)
 var slots := []               # MAX_PLAYERS × {} пусто | {peer, pid, hero, ready, online}
 var in_game := false
 var seed_v := 0
@@ -76,6 +77,7 @@ func host(relay_url: String, hero_key: String) -> void:
 func join(relay_url: String, code: String) -> void:
 	_begin(relay_url)
 	is_host = false
+	pid_hint = _load_last_pid(code)
 	net.join_room(relay, code)
 
 
@@ -119,7 +121,7 @@ func leave_quiet() -> void:
 func _on_room_ready(_code: String) -> void:
 	status = "open"
 	if not is_host:
-		_send_host(HELLO, [pid])
+		_send_host(HELLO, [pid, pid_hint])
 	changed.emit()
 
 
@@ -152,6 +154,13 @@ func _on_peer_left(id: int) -> void:
 	_broadcast_lobby()
 
 
+func _slot_of_pid(p: String) -> int:
+	for i in MAX_PLAYERS:
+		if not slots[i].is_empty() and String(slots[i].get("pid", "")) == p and int(slots[i].peer) != NetScript.HOST_ID:
+			return i
+	return -1
+
+
 func slot_of_peer(id: int) -> int:
 	for i in MAX_PLAYERS:
 		if not slots[i].is_empty() and int(slots[i].peer) == id:
@@ -162,10 +171,10 @@ func slot_of_peer(id: int) -> int:
 func _host_packet(from: int, t: int, body) -> void:
 	if t == HELLO:
 		var p := String(body[0])
-		var idx := -1
-		for i in MAX_PLAYERS:   # тот же игрок вернулся (старое соединение могло ещё не закрыться)
-			if not slots[i].is_empty() and slots[i].pid == p and int(slots[i].peer) != NetScript.HOST_ID:
-				idx = i
+		var hint := String(body[1]) if body.size() > 1 else ""
+		var idx := _slot_of_pid(p)   # тот же игрок вернулся (старое соединение могло ещё не закрыться)
+		if idx < 0 and in_game and hint != "":
+			idx = _slot_of_pid(hint)   # вкладка упала и забыла pid: узнаём по прошлому pid этого браузера
 		if idx < 0:
 			if in_game:
 				# в идущий забег можно войти только в слот выпавшего игрока
@@ -187,9 +196,10 @@ func _host_packet(from: int, t: int, body) -> void:
 		slots[idx].pid = p
 		slots[idx].online = true
 		_send(from, WELCOME, [idx])
-		if in_game:
-			_send(from, START, [seed_v])
 		_broadcast_lobby()
+		if in_game:
+			# слоты едут вместе со START: вернувшийся гость строит бой со всеми героями и своим слотом
+			_send(from, START, [seed_v, slots])
 		return
 	var i := slot_of_peer(from)
 	if i < 0:
@@ -230,7 +240,7 @@ func start() -> void:
 		return
 	in_game = true
 	seed_v = randi()
-	_send_all(START, [seed_v])
+	_send_all(START, [seed_v, slots])
 	_broadcast_lobby()
 	game_started.emit(seed_v)
 
@@ -271,6 +281,7 @@ func _guest_packet(t: int, body) -> void:
 	match t:
 		WELCOME:
 			my_slot = int(body[0])
+			_save_last_pid(code())
 			changed.emit()
 		LOBBY:
 			slots = body[0]
@@ -280,6 +291,8 @@ func _guest_packet(t: int, body) -> void:
 		START:
 			in_game = true
 			seed_v = int(body[0])
+			if body.size() > 1 and typeof(body[1]) == TYPE_ARRAY:
+				slots = body[1]
 			game_started.emit(seed_v)
 		BANNER:
 			banner.emit(String(body[0]))
@@ -421,3 +434,19 @@ func _load_pid() -> String:
 	if w:
 		w.store_string(s2)
 	return s2
+
+
+## Веб: какой pid этот браузер использовал в комнате code (localStorage, переживает падение вкладки).
+func _load_last_pid(room_code: String) -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var js := "(function(){try{var m=JSON.parse(localStorage.getItem('mayak_last')||'{}');return m.code==='%s'&&m.pid?m.pid:'';}catch(e){return '';}})()" % room_code.to_upper()
+	var v = JavaScriptBridge.eval(js, true)
+	var s := String(v) if v != null else ""
+	return "" if s == pid else s
+
+
+func _save_last_pid(room_code: String) -> void:
+	if not OS.has_feature("web") or room_code == "":
+		return
+	JavaScriptBridge.eval("try{localStorage.setItem('mayak_last',JSON.stringify({code:'%s',pid:'%s'}))}catch(e){}" % [room_code.to_upper(), pid], true)
