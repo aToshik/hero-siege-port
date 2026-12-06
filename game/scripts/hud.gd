@@ -70,6 +70,10 @@ func _ready() -> void:
 			help_page = "skills"
 		elif a == "--help-card":
 			help_open = true
+		elif a.begins_with("--aim="):
+			# превью прицела: --aim=N,dx,dy — палец зажал умение N и увёл на dx,dy (ед. HUD)
+			var v := a.substr(6).split(",")
+			preview_aim = [int(v[0]), Vector2(float(v[1]), float(v[2]))]
 		elif a == "--shop":
 			shop_open = true
 		elif a == "--game-menu":
@@ -111,9 +115,14 @@ func _process(delta: float) -> void:
 		shop_hint_done = true
 		if not shop_open:
 			show_banner("Лавка рядом: тап по золоту → «Предметы»")
+	if not preview_aim.is_empty() and game != null and game.state == "play":
+		for b in buttons:
+			if b.id == "ab%d" % preview_aim[0] and b.has("c"):
+				skill_aim = {"i": -99, "ab": preview_aim[0], "p0": b.c, "p": b.c + preview_aim[1], "moved": true}
 	if not skill_hold.is_empty() and Time.get_ticks_msec() - int(skill_hold.t) > 550:
 		skill_hold = {}
 		if game != null and game.state == "play" and not help_open:
+			skill_aim = {}
 			open_skills()
 	ins_t -= delta
 	if ins_t <= 0.0:
@@ -135,6 +144,18 @@ func _input(event: InputEvent) -> void:
 			shop_scroll -= 1
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			shop_scroll += 1
+	if event is InputEventScreenTouch and not event.pressed and skill_aim.get("i", -1) == event.index:
+		skill_hold = {}
+		release_aim()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenDrag and skill_aim.get("i", -1) == event.index:
+		skill_aim.p = event.position
+		if not skill_aim.moved and event.position.distance_to(skill_aim.p0) > AIM_DEAD:
+			skill_aim.moved = true
+			skill_hold = {}   # повёл пальцем — это прицел, а не описание
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		if not event.pressed and skill_hold.get("i", -1) == event.index:
 			skill_hold = {}
@@ -155,6 +176,11 @@ func _input(event: InputEvent) -> void:
 				return
 			if id is String and (id in ["ab0", "ab1", "ab2", "passive"]):
 				skill_hold = {"i": event.index, "t": Time.get_ticks_msec()}
+			if id is String and id in ["ab0", "ab1", "ab2"] and skill_aim.is_empty() and can_aim(int(id.substr(2))):
+				# изученное умение: ждём — тап, прицел или долгое нажатие (описания)
+				skill_aim = {"i": event.index, "ab": int(id.substr(2)), "p0": event.position, "p": event.position, "moved": false}
+				get_viewport().set_input_as_handled()
+				return
 			if id != null:
 				press(id)
 				get_viewport().set_input_as_handled()
@@ -189,9 +215,9 @@ func _input(event: InputEvent) -> void:
 		joy_vector = off / JOY_R
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_Q: press("ab0")
-			KEY_E: press("ab1")
-			KEY_SPACE: press("ab2")
+			KEY_Q: key_down(0, KEY_Q)
+			KEY_E: key_down(1, KEY_E)
+			KEY_SPACE: key_down(2, KEY_SPACE)
 			KEY_F: press("shop")
 			KEY_R: press("recall")
 			KEY_1: press("buy_power")
@@ -201,6 +227,141 @@ func _input(event: InputEvent) -> void:
 			KEY_T: toggle_auto_attack()
 			KEY_ESCAPE: press("menu")
 			KEY_H: press("help")
+	elif event is InputEventKey and not event.pressed and not key_aim.is_empty() and event.keycode == int(key_aim.key):
+		var k: Dictionary = key_aim
+		key_aim = {}
+		var off = key_offset(int(k.ab))
+		if off == null:
+			game.cast(int(k.ab))
+		else:
+			game.cast(int(k.ab), off)
+
+
+# ================= Прицел умений =================
+
+## Можно ли целиться этим умением (изучено, идёт бой). Иначе кнопка работает по нажатию, как раньше.
+func can_aim(i: int) -> bool:
+	if game == null or game.state != "play" or main.picking or help_open:
+		return false
+	var acts: Array = game.abil.active_list()
+	return i < acts.size() and game.abil.rank(acts[i]) > 0
+
+
+func aim_ability(i: int):
+	var acts: Array = game.abil.active_list()
+	return acts[i] if i < acts.size() else null
+
+
+## Направление на земле по направлению на экране (у камеры наклон, поэтому через проекцию).
+func world_dir(v: Vector2) -> Vector2:
+	var w = main.world
+	if w == null or w.cam == null or v.length() < 0.001:
+		return Vector2.ZERO
+	var hs: Vector2 = w.screen_pos(game.hero_pos, 0.0)
+	var g1 = w.ground_at(hs + v.normalized() * 120.0)
+	if g1 == null:
+		return Vector2.ZERO
+	return (g1 - game.hero_pos).normalized()
+
+
+## Смещение от героя до точки прицела (px мира) при перетаскивании; null — прицела нет.
+func aim_offset():
+	if skill_aim.is_empty() or not skill_aim.moved:
+		return null
+	var a = aim_ability(int(skill_aim.ab))
+	if a == null or game.abil.aim_kind(a) == "":
+		return null
+	var v: Vector2 = ((skill_aim.p - skill_aim.p0) / AIM_R).limit_length(1.0)
+	var d := world_dir(v)
+	if d == Vector2.ZERO:
+		return null
+	var r: float = game.abil.aim_range(a)
+	return d * r if game.abil.aim_kind(a) == "dir" else d * r * v.length()
+
+
+## ПК: клавиша зажата — показываем прицел к курсору, отпустили — каст.
+func key_down(i: int, key: int) -> void:
+	if can_aim(i) and key_aim.is_empty() and skill_aim.is_empty():
+		key_aim = {"ab": i, "key": key}
+	else:
+		press("ab%d" % i)
+
+
+## Смещение до курсора мыши для клавиш (null — авто: нет прицела у умения или курсор не над землёй).
+func key_offset(i: int):
+	var a = aim_ability(i)
+	if a == null or game.abil.aim_kind(a) == "" or main.world == null:
+		return null
+	var gp = main.world.ground_at(get_viewport().get_mouse_position())
+	if gp == null:
+		return null
+	var off: Vector2 = gp - game.hero_pos
+	var r: float = game.abil.aim_range(a)
+	return off.normalized() * r if game.abil.aim_kind(a) == "dir" else off.limit_length(r)
+
+
+func over_cancel() -> bool:
+	return not skill_aim.is_empty() and skill_aim.moved and skill_aim.p.distance_to(cancel_c) <= CANCEL_R + 6
+
+
+func release_aim() -> void:
+	var sa: Dictionary = skill_aim
+	var cancel := over_cancel()
+	var off = aim_offset()
+	skill_aim = {}
+	if cancel:
+		return
+	if not sa.moved:
+		tap_ability(int(sa.ab))   # быстрый тап — авто-прицел, как раньше
+	elif off == null:
+		game.cast(int(sa.ab))      # умение без прицела (вокруг себя): каст по отпусканию
+	else:
+		game.cast(int(sa.ab), off)
+
+
+## Что рисовать на земле (overlay.gd): {kind, a, off, cancel} или пусто.
+func aim_preview() -> Dictionary:
+	if game == null or game.state != "play":
+		skill_aim = {}
+		key_aim = {}
+		return {}
+	var ab := -1
+	var off = null
+	if not skill_aim.is_empty() and skill_aim.moved:
+		ab = int(skill_aim.ab)
+		off = aim_offset()
+	elif not key_aim.is_empty():
+		ab = int(key_aim.ab)
+		off = key_offset(ab)
+	if ab < 0:
+		return {}
+	var a = aim_ability(ab)
+	if a == null:
+		return {}
+	return {"a": a, "kind": game.abil.aim_kind(a), "off": off, "cancel": over_cancel(),
+		"ready": game.abil.is_ready(a)}
+
+
+## Палец на умении: кольцо хода и «ручка» под пальцем, над дугой — кнопка «Отмена».
+func draw_aim_stick() -> void:
+	if skill_aim.is_empty() or not skill_aim.moved:
+		return
+	var p0: Vector2 = skill_aim.p0
+	var off: Vector2 = (skill_aim.p - p0).limit_length(AIM_R)
+	var cancel := over_cancel()
+	draw_circle(p0, AIM_R, Color(0.1, 0.08, 0.13, 0.3))
+	draw_arc(p0, AIM_R, 0, TAU, 48, Color(GOLD, 0.5), 2, true)
+	draw_circle(p0 + off, 30, Color(1.0, 0.35, 0.3, 0.5) if cancel else Color(GOLD, 0.55))
+	draw_arc(p0 + off, 30, 0, TAU, 32, GOLD_HI, 2, true)
+	# «Отмена»: увести палец сюда и отпустить
+	var cc := cancel_c
+	draw_circle(cc + Vector2(0, 3), CANCEL_R + 3, Color(0, 0, 0, 0.4))
+	draw_circle(cc, CANCEL_R, Color(0.75, 0.18, 0.15, 0.95) if cancel else Color(0.22, 0.12, 0.14, 0.85))
+	draw_arc(cc, CANCEL_R, 0, TAU, 40, Color(1, 0.6, 0.55) if cancel else Color(0.9, 0.45, 0.4, 0.8), 3, true)
+	var k := CANCEL_R * 0.32
+	draw_line(cc + Vector2(-k, -k), cc + Vector2(k, k), INK, 4, true)
+	draw_line(cc + Vector2(-k, k), cc + Vector2(k, -k), INK, 4, true)
+	text_c(cc + Vector2(0, CANCEL_R + 20), "Отмена", 15, INK)
 
 
 ## Тап по умению: не изучено, но есть очко — изучить; иначе применить.
@@ -454,7 +615,17 @@ var ins_t := 0.0
 var fs_supported := false
 var help_open := false
 var help_page := "grow"   # grow — «Как растёт герой», skills — описания умений
-var skill_hold := {}      # палец на умении: держать 0,55 с — открыть описания
+var skill_hold := {}      # палец на умении: держать 0,55 с без движения — открыть описания
+## Прицел умения как в MOBA: зажал кнопку и тянешь — на земле индикатор (линия, конус, круг),
+## отпустил — каст туда; быстрый тап — авто-прицел; отпустил над «Отмена» — ничего.
+## {"i": палец, "ab": 0..2, "p0": где нажал, "p": где палец, "moved": bool}
+var skill_aim := {}
+var cancel_c := Vector2.ZERO
+var preview_aim := []
+var key_aim := {}          # ПК: клавиша умения зажата — тот же индикатор к курсору, каст по отпусканию
+const AIM_DEAD := 16.0     # сдвиг пальца (ед. HUD), после которого включается прицел
+const AIM_R := 120.0       # ход пальца до края дальности
+const CANCEL_R := 42.0
 
 const STAT_COL := {"power": Color(0.95, 0.45, 0.35), "agility": Color(0.45, 0.9, 0.5), "radiance": Color(0.55, 0.75, 1.0), "all": Color(1.0, 0.88, 0.55)}
 
@@ -644,6 +815,8 @@ func _draw() -> void:
 	learn_badges.clear()
 	if ab_l.points > 0 and ab_l.any_learnable():
 		text_c(C + Vector2(-150, -300), "Очки навыков: %d" % ab_l.points, 18, GOLD_HI)
+	cancel_c = C + Vector2(10, -270)
+	draw_aim_stick()
 
 	# --- Меню под кнопкой ---
 	if menu_open and game.state == "play" and not main.picking:

@@ -1724,6 +1724,21 @@ func screen_pos(p: Vector2, h: float) -> Vector2:
 	return cam.unproject_position(to3(p, h))
 
 
+## Экран → точка на земле (px мира); null, если луч не падает на землю.
+func ground_at(sp: Vector2):
+	if cam == null:
+		return null
+	var o: Vector3 = cam.project_ray_origin(sp)
+	var n: Vector3 = cam.project_ray_normal(sp)
+	if abs(n.y) < 0.0001:
+		return null
+	var t: float = -o.y / n.y
+	if t < 0.0:
+		return null
+	var q: Vector3 = o + n * t
+	return Vector2(q.x * S + ORIGIN.x, q.z * S + ORIGIN.y)
+
+
 func is_visible_at(p: Vector2, h: float) -> bool:
 	return not cam.is_position_behind(to3(p, h))
 
