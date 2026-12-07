@@ -3,6 +3,7 @@ extends Node2D
 ## Отладка: --flat в аргументах пользователя показывает старую плоскую схему.
 ## Превью: -- --shot=путь.png [--shot-at=секунды] [--shot-scale=скорость] [--level=N] снимает кадр и выходит.
 
+const StatsScript = preload("res://scripts/stats.gd")
 const GameScript = preload("res://scripts/game.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const WorldScript = preload("res://scripts/world3d.gd")
@@ -13,6 +14,7 @@ const SessionScript = preload("res://scripts/net/session.gd")
 const SnapshotScript = preload("res://scripts/net/snapshot.gd")
 
 var game
+var stats = StatsScript.new()
 var hud
 var world
 var overlay
@@ -321,6 +323,7 @@ func coop_again() -> void:
 func start(hk := "") -> void:
 	if hk != "":
 		hero_key = hk
+	stats.report("quit")   # выход/«Заново» посреди забега (после победы/поражения уже отправлено)
 	for n in [game, world]:
 		if n:
 			n.queue_free()
@@ -349,6 +352,7 @@ func start(hk := "") -> void:
 		else:
 			game.remote_act = session.send_action
 	add_child(game)
+	stats.begin(game, relay_url())
 	if audio:
 		audio.bind(game)
 	game.visible = flat
@@ -428,6 +432,7 @@ func _process(_delta: float) -> void:
 	if hud and "hud" in off:
 		hud.visible = false
 	update_fps()
+	stats.tick(_delta)
 	if coop and game and snap:
 		if session.is_host:
 			snap_t += _delta
