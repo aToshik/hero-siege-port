@@ -1309,8 +1309,12 @@ func _process(delta: float) -> void:
 	if game == null:
 		return
 	var rd := delta  # реальное время кадра уже умножено на time_scale движком
-	prewarm_step()
-	prewarm_step()
+	# в меню — по две модели за кадр; в бою добираем пул по одной раз в 4 кадра, без рывков
+	if game.state != "play" or game.paused:
+		prewarm_step()
+		prewarm_step()
+	elif frame_i % 4 == 0:
+		prewarm_step()
 	warmup_step()
 	if census_on and not _dbg_done and game.time > 15.0:
 		_dbg_done = true
@@ -1387,7 +1391,8 @@ func sync_hero(delta: float) -> void:
 
 var pools := {}          # kind -> [visual dict]
 var frame_i := 0
-const SPAWN_BUDGET := 3  # новых моделей тварей за кадр: волна не даёт рывка
+const SPAWN_BUDGET := 12  # тварей из пула за кадр (дёшево)
+const FRESH_BUDGET := 1   # новых моделей за кадр: создание ~5 мс, иначе волна с трёх мостов даёт рывок
 const CORPSE_T := 6.5    # сколько тело лежит (с кровью), последние 0,6 с уходит под землю
 const MAX_CORPSES := 18
 
@@ -1504,7 +1509,8 @@ func warmup_step() -> void:
 
 
 ## Заранее создаём модели тварей, по несколько за кадр, пока игрок выбирает героя.
-var prewarm := {"melee": 14, "ranged": 14, "wave": 8, "herald": 2}
+## Большая волна поздно — до ~10 тварей и вожак на каждый мост: с тремя мостами это ~30 моделей.
+var prewarm := {"melee": 18, "ranged": 18, "wave": 30, "herald": 3}
 func prewarm_step() -> void:
 	for kind in prewarm.keys():
 		if prewarm[kind] > 0:
@@ -1520,15 +1526,20 @@ func sync_units(delta: float) -> void:
 	frame_i += 1
 	var alive := {}
 	var spawned := 0
+	var fresh := 0
 	var n_units: int = game.enemies.size()
 	# при толпе анимации считаем через кадр или два (по очереди), за кадром — реже всего
-	var step := 1 if n_units <= 16 else (2 if n_units <= 36 else 3)
+	var step := 1 if n_units <= 16 else (2 if n_units <= 36 else (3 if n_units <= 120 else 4))
 	var idx := 0
 	for u in game.enemies:
 		alive[u] = true
 		if not units.has(u):
 			if spawned >= SPAWN_BUDGET:
 				continue
+			if pools.get(u.kind, []).is_empty():
+				if fresh >= FRESH_BUDGET:
+					continue
+				fresh += 1
 			spawned += 1
 			Prof.begin("w.spawn"); units[u] = take_visual(u); Prof.end("w.spawn")
 			units[u].kind = u.kind
@@ -1574,7 +1585,7 @@ func sync_units(delta: float) -> void:
 		# ручной шаг анимации
 		v.acc += delta
 		var on_screen: bool = cam.is_position_in_frustum(n.position + Vector3(0, 1, 0))
-		var my_step: int = step if on_screen else 6
+		var my_step: int = step if on_screen else 8
 		if attacked or (frame_i + idx) % my_step == 0:
 			ap.advance(v.acc)
 			v.acc = 0.0

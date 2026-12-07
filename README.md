@@ -63,6 +63,7 @@
 - Код: `scripts/net/net.gd` (транспорт до релея), `scripts/net/session.gd` (лобби), `scripts/net/snapshot.gd` (снимки), `scripts/lobby.gd` (экраны). Релей: папка `relay/`, там же как выложить его на Cloudflare. Адрес релея: `config/net.json` или `?relay=wss://…`.
 - В `game.gd` у каждого игрока свой `Hero`; поля `hero_pos`, `stats`, `gold`, `abil` и т.п. читают «текущего» героя, поэтому умения и HUD работают как раньше.
 - Проверки без графики: `godot --headless --fixed-fps 30 -s res://tools/sim.gd -- --flat --players=4` (бой ботами на 4 моста), `tools/net_test.gd` (лобби) и `tools/net_play.gd` (хост + гости через релей, см. шапку файла).
+- Стресс толпы: `godot --headless --fixed-fps 30 -s res://tools/stress.gd -- --players=3 --secs=60 --snap` — бессмертные боты, большая волна на все мосты каждые 8 с; печатает среднее/99-й перцентиль/максимум кадра, метки Prof с пиками и размер снимков сети.
 
 ## Где числа
 

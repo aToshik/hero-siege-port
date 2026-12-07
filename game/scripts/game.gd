@@ -1963,6 +1963,7 @@ func update_enemies(delta: float) -> void:
 		if z.type == "wall":
 			walls[int(z.get("b", 0))] = z
 	var allies: Array = enemies.filter(func(a): return a.ally and a.hp > 0.0)
+	build_sep_grid()
 	for u in enemies.duplicate():
 		if u.hp <= 0.0:
 			continue
@@ -2069,14 +2070,39 @@ func update_enemies(delta: float) -> void:
 
 
 ## Лёгкое расталкивание, чтобы не стояли в одной точке.
+## Соседей ищем по сетке (sep_grid, строится раз за шаг в update_enemies): перебор всех пар
+## при 300+ тварях с трёх мостов съедал весь кадр (O(n²), ~90% game.step).
+const SEP_CELL := 64.0   # ≥ двух самых крупных размеров (вожак 32), чтобы хватало соседних клеток
+var sep_grid := {}
+
+func build_sep_grid() -> void:
+	sep_grid.clear()
+	for o in enemies:
+		var k := Vector2i(floori(o.pos.x / SEP_CELL), floori(o.pos.y / SEP_CELL))
+		var cell = sep_grid.get(k)
+		if cell == null:
+			sep_grid[k] = [o]
+		else:
+			cell.append(o)
+
+
 func separation(u: Unit) -> Vector2:
 	var sep := Vector2.ZERO
-	for o in enemies:
-		if o != u:
-			var off: Vector2 = u.pos - o.pos
-			var md: float = u.size + o.size
-			if off.length_squared() < md * md and off.length_squared() > 0.01:
-				sep += off.normalized() * (md - off.length()) / md
+	var cx := floori(u.pos.x / SEP_CELL)
+	var cy := floori(u.pos.y / SEP_CELL)
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var cell = sep_grid.get(Vector2i(cx + dx, cy + dy))
+			if cell == null:
+				continue
+			for o in cell:
+				if o != u:
+					var off: Vector2 = u.pos - o.pos
+					var md: float = u.size + o.size
+					var l2 := off.length_squared()
+					if l2 < md * md and l2 > 0.01:
+						var l := sqrt(l2)
+						sep += off / l * (md - l) / md
 	return sep
 
 
