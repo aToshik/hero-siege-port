@@ -56,7 +56,7 @@ func encode(g) -> PackedByteArray:
 	b.big_endian = false
 	b.put_u8(VERSION)
 	b.put_float(g.time)
-	b.put_u8(STATES.find(g.state))
+	b.put_u8(STATES.find(g.state) | (0x80 if g.paused else 0))
 	b.put_u8(g.tier)
 	b.put_u8(g.wave_n)
 	b.put_float(g.next_wave_at)
@@ -191,7 +191,9 @@ func apply(g, data: PackedByteArray) -> void:
 	if ht > newest_t:
 		newest_t = ht
 	_offs.append([now, now - ht])
-	g.state = STATES[clamp(b.get_u8(), 0, 2)]
+	var sb := b.get_u8()
+	g.paused = (sb & 0x80) != 0
+	g.state = STATES[clamp(sb & 0x7f, 0, 2)]
 	g.tier = b.get_u8()
 	g.wave_n = b.get_u8()
 	g.next_wave_at = b.get_float()
@@ -444,7 +446,7 @@ func tick(g, _delta: float) -> void:
 		for e in h.fx_net:
 			if e[1] > 0.0:
 				e[1] = max(e[1] - dt, 0.05)
-	if newest_t < 0.0:
+	if newest_t < 0.0 or g.paused:
 		return
 	# часы буфера: время хоста = местное − наименьшая задержка за 3 с; запас = базовый + разброс доставки
 	while _offs.size() > 1 and now - _offs[0][0] > 3.0:
