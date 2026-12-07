@@ -331,11 +331,16 @@ func play(n: String, pos = null, db := 0.0, mine := false, pitch_mul := 1.0) -> 
 	# расстояние до своего героя
 	var gain := 1.0
 	if pos != null and not mine:
+		var coop: bool = game != null and is_instance_valid(game) and game.heroes.size() > 1
 		var d: float = _listener().distance_to(pos)
-		if d > 220.0:
-			gain = lerp(1.0, 0.25, clamp((d - 220.0) / 700.0, 0.0, 1.0))
-			if prio < 2 and d > 650.0:
+		if d > 160.0:
+			gain = lerp(1.0, 0.12 if coop else 0.25, clamp((d - 160.0) / (500.0 if coop else 700.0), 0.0, 1.0))
+			if prio < 2 and d > (480.0 if coop else 650.0):
 				return
+			if coop and prio < 3 and d > 800.0:
+				return
+		if coop:
+			gain *= 0.6   # в коопе чужое тише своего (~-4,5 дБ)
 	# свободный голос / вытеснение
 	var same := 0
 	var oldest_same = null
