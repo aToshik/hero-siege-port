@@ -1183,6 +1183,16 @@ func spawn_stream() -> void:
 			spawn_stream_on(b, tdata)
 
 
+## Смягчение Шторма: твари потока и волн слабее на storm_creep_mult (run_timeline.json).
+func storm_ease(u: Unit) -> void:
+	if not storm:
+		return
+	var m := float(C_tl.get("storm_creep_mult", 1.0))
+	u.max_hp *= m
+	u.hp = u.max_hp
+	u.damage *= m
+
+
 func spawn_stream_on(b: int, tdata: Dictionary) -> void:
 	# active_bridges из таймлайна множит поток на каждом мосту (для подстройки сложности)
 	for g in C_tl.spawn_groups:
@@ -1204,6 +1214,7 @@ func spawn_stream_on(b: int, tdata: Dictionary) -> void:
 			u.gold = int(tdata.gold)
 			u.xp = int(tdata.xp)
 			u.pos = spawn_pos(b, i * 14)
+			storm_ease(u)
 			add_unit(u, b)
 
 
@@ -1283,6 +1294,7 @@ func spawn_wave_on(b: int, n: int, count: int, hp: float, dmg: float, g: int) ->
 		u.reduction = w.reduction
 		u.mres = w.reduction
 		u.damage = dmg
+		storm_ease(u)
 		u.range = w.range
 		u.attack_cd = w.attack_cd
 		u.speed = w.speed
