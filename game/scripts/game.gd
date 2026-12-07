@@ -1948,6 +1948,7 @@ func update_enemies(delta: float) -> void:
 	for z in zones:
 		if z.type == "wall":
 			walls[int(z.get("b", 0))] = z
+	var allies: Array = enemies.filter(func(a): return a.ally and a.hp > 0.0)
 	for u in enemies.duplicate():
 		if u.hp <= 0.0:
 			continue
@@ -1980,11 +1981,21 @@ func update_enemies(delta: float) -> void:
 		var th = nearest_hero(u.pos, reach if u.aggro else AGGRO_R)
 		if th == null:
 			u.aggro = false
-		var to_hero: bool = th != null
-		if not to_hero and u.wing:
+		# Союзные звери и мороки тоже цель: берём ближайшего, если он ближе героя
+		var tal = null
+		var tad: float = reach if u.aggro else AGGRO_R
+		if th != null:
+			tad = min(tad, th.pos.distance_to(u.pos))
+		for al in allies:
+			var ad: float = al.pos.distance_to(u.pos)
+			if ad < tad:
+				tad = ad
+				tal = al
+		var to_hero: bool = th != null and tal == null
+		if tal == null and th == null and u.wing:
 			continue  # натиск крыла ждёт во тьме
-		var tpos: Vector2 = th.pos if to_hero else LH
-		var trad: float = 16.0 if to_hero else LH_R
+		var tpos: Vector2 = tal.pos if tal != null else (th.pos if to_hero else LH)
+		var trad: float = tal.size if tal != null else (16.0 if to_hero else LH_R)
 		var dist: float = u.pos.distance_to(tpos) - trad - u.size
 		# Кованая стенка: тварь по ту сторону упирается в неё, если цель за стенкой
 		var wall = walls.get(u.bridge)
@@ -2016,7 +2027,14 @@ func update_enemies(delta: float) -> void:
 			if u.boss or u.kind == "herald":
 				# тяжёлый удар вожака/Вестника: пыль и тряска у того, кто рядом (spellfx.gd)
 				fx.append({"type": "impact", "p": tpos, "k": 0.5 if u.boss else 0.35, "t": 0.1, "max": 0.1, "col": Color.WHITE})
-			if to_hero:
+			if tal != null:
+				tal.hp -= u.damage
+				tal.hit_t = 0.12
+				if tal.hp <= 0.0:
+					enemies.erase(tal)
+					allies.erase(tal)
+					fx.append({"type": "ring", "p": tal.pos, "r": 28, "t": 0.3, "max": 0.3, "col": Color(0.6, 0.75, 1.0)})
+			elif to_hero:
 				hero_dmg_by_kind[u.kind] = hero_dmg_by_kind.get(u.kind, 0.0) + u.damage
 				use_hero(th)
 				hero_take_damage(u.damage)
