@@ -55,3 +55,26 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  notify:
+    needs: deploy
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Пост в Telegram-канал
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PAGE_URL: ${{ needs.deploy.outputs.page_url || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+        run: |
+          if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then
+            echo "Секреты Telegram не заданы, пропускаю"; exit 0
+          fi
+          # первые строки сообщений коммитов (без служебных «Merge …»), не больше 10
+          changes=$(jq -r '[.commits[].message | split("\n")[0] | select(startswith("Merge") | not)] | .[:10][] | "• " + .' "$GITHUB_EVENT_PATH")
+          [ -z "$changes" ] && changes="• Небольшие правки"
+          text=$(printf '🎮 Обновление игры\n\n%s\n\nИграть: %s' "$changes" "$PAGE_URL")
+          curl -sS --fail-with-body "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=${text}" \
+            --data-urlencode "disable_web_page_preview=true"
