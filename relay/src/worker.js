@@ -4,10 +4,46 @@
 //   https://<релей>/health     — проверка, что релей жив
 import { Room, makeCode, normCode } from "./room.js";
 
+// Статистика забегов: POST /stat (JSON-событие, без личных данных) копится в StatsDO.
+// Выгрузка одним файлом: GET /stats  (JSONL, по строке на забег). Если задан секрет
+// STATS_KEY (wrangler secret put STATS_KEY), нужен ?key=...
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, GET", "Access-Control-Allow-Headers": "*" };
+async function stat(req, env) {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  const stub = env.STATS.get(env.STATS.idFromName("all"));
+  if (req.method === "POST") {
+    const body = (await req.text()).slice(0, 2000);
+    return stub.fetch("https://stats/add", { method: "POST", body });
+  }
+  const key = new URL(req.url).searchParams.get("key");
+  if (env.STATS_KEY && key !== env.STATS_KEY) return new Response("forbidden", { status: 403 });
+  return stub.fetch("https://stats/all");
+}
+
+export class StatsDO {
+  constructor(state) {
+    this.sql = state.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, data TEXT)");
+  }
+  async fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path === "/add") {
+      let o;
+      try { o = JSON.parse(await req.text()); } catch (_) { return new Response("bad", { status: 400, headers: CORS }); }
+      if (typeof o !== "object" || !o) return new Response("bad", { status: 400, headers: CORS });
+      this.sql.exec("INSERT INTO runs (ts, data) VALUES (?, ?)", Date.now(), JSON.stringify({ ts: new Date().toISOString(), ...o }));
+      return new Response("ok", { headers: CORS });
+    }
+    const rows = [...this.sql.exec("SELECT data FROM runs ORDER BY id")].map((r) => r.data);
+    return new Response(rows.join("\n") + (rows.length ? "\n" : ""), { headers: { ...CORS, "Content-Type": "application/x-ndjson; charset=utf-8" } });
+  }
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/health") return new Response("ok");
+    if (url.pathname === "/stat") return stat(req, env);
     if (req.headers.get("Upgrade") !== "websocket") {
       return new Response("Последний Маяк: релей комнат. Нужен WebSocket.", { status: 426 });
     }
