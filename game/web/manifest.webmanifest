@@ -5,6 +5,7 @@
   "start_url": "/hero-siege-port/index.html",
   "scope": "/hero-siege-port/",
   "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
   "background_color": "#17151f",
   "theme_color": "#17151f",
   "icons": [
