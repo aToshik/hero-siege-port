@@ -511,6 +511,10 @@ func press(id: String) -> void:
 			shop_open = false
 			apply_time()
 		"menu_panel": pass
+		"pause":
+			if main.coop and main.session.is_host:
+				game.paused = not game.paused
+				menu_open = false
 		"room_code":
 			main.lobby.share_link()
 			show_banner("Код комнаты %s: друг вводит его в «Войти по коду»" % main.session.code())
@@ -958,6 +962,11 @@ func _draw_p() -> void:
 		panel(br, 22, Color(GOLD, a), Color(0.1, 0.06, 0.14, 0.85 * a))
 		text_c(Vector2(S.x / 2, T + 189), banner, 22, Color(INK, a))
 
+	if game.paused and game.state == "play":
+		var pr := Rect2(S.x / 2 - 150, T + 100, 300, 44)
+		panel(pr, 22, GOLD_HI, Color(0.1, 0.06, 0.14, 0.9))
+		text_c(Vector2(S.x / 2, T + 129), "Пауза: хост остановил игру" if main.coop and not main.session.is_host else "Пауза", 20, INK)
+
 	# --- Выбор героя: экран в lobby.gd (общий для соло и коопа) ---
 	if main.picking:
 		return
@@ -1116,6 +1125,8 @@ func draw_menu(r: Rect2) -> void:
 	var items := []
 	if main.coop and main.session.code() != "":
 		items.append(["room_code", main.session.code()])   # код комнаты: позвать друга или вернуться после вылета
+	if main.coop and main.session.is_host:
+		items.append(["pause", "Продолжить игру" if game.paused else "Пауза для всех"])
 	if not main.coop:
 		items.append(["resume", "Продолжить"])
 		items.append(["speed", ""])
@@ -1148,7 +1159,7 @@ func draw_menu(r: Rect2) -> void:
 	draw_colored_polygon(PackedVector2Array([Vector2(tx - 11, r.position.y + 1), Vector2(tx, r.position.y - 10), Vector2(tx + 11, r.position.y + 1)]), GOLD_HI)
 	text(r.position + Vector2(20, 38), "Пауза" if not main.coop else "Меню", 22, GOLD_HI)
 	if main.coop:
-		fit_text(r.position + Vector2(110, 37), "игра идёт", 14, Color(INK, 0.5), 160)
+		fit_text(r.position + Vector2(110, 37), "пауза" if game.paused else "игра идёт", 14, Color(INK, 0.5), 160)
 	var y := r.position.y + 56
 	for ii in items.size():
 		var it: Array = items[ii]

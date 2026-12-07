@@ -107,6 +107,7 @@ var light_dmg_by_kind := {}  # статистика: кто сколько вы�
 var hero_dmg_by_kind := {}   # статистика: кто сколько снял здоровья герою
 
 var light := 0.0
+var paused := false   # пауза хоста в коопе (уходит гостям в снимке)
 var light_max := 0.0
 
 var enemies: Array = []   # твари; союзные мороки тоже здесь, с ally = true
@@ -419,9 +420,10 @@ func armor_reduction(a: float) -> float:
 func _process(delta: float) -> void:
 	if net_role == "guest":
 		pass  # мир приходит снимками (net/snapshot.gd)
-	elif state == "play":
+	elif state == "play" and not paused:
 		Prof.begin("game.step"); step(delta); Prof.end("game.step")
-	update_fx(delta)
+	if not paused:
+		update_fx(delta)
 	if visible:
 		queue_redraw()
 
