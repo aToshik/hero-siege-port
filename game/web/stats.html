@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Последний Маяк — статистика</title>
+<style>
+body{margin:0;font:15px system-ui,sans-serif;background:#12151c;color:#e6e8ee;padding:16px;max-width:900px;margin:auto}
+h1{font-size:20px}h2{font-size:15px;margin:22px 0 8px;color:#9aa4b8;font-weight:600}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.k{background:#1c212c;border-radius:10px;padding:12px}.k b{display:block;font-size:26px}.k span{color:#9aa4b8;font-size:12px}
+.row{display:flex;align-items:center;gap:8px;margin:4px 0}.row i{width:110px;font-style:normal;color:#c5cbd8;flex:none}
+.bar{height:16px;background:#4f8cff;border-radius:4px;min-width:2px}.row em{font-style:normal;color:#9aa4b8}
+.win{background:#3ec97b}.lose{background:#e5675c}.quit{background:#e0b341}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:4px 6px;text-align:left;border-bottom:1px solid #232938}
+#err{color:#e5675c}
+</style></head><body>
+<h1>Последний Маяк — статистика забегов</h1><div id="err"></div><div id="app">Загрузка…</div>
+<script>
+const q=new URLSearchParams(location.search);
+const relay=q.get('relay')||'https://mayak-relay.aa-nooker.workers.dev';
+const key=q.get('key');
+fetch(relay+'/stats'+(key?'?key='+encodeURIComponent(key):'')).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
+.then(t=>render(t.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(Boolean)))
+.catch(e=>{document.getElementById('err').textContent='Не удалось загрузить: '+e.message;document.getElementById('app').textContent=''});
+function cnt(a,f){const m={};a.forEach(x=>[].concat(f(x)).forEach(k=>m[k]=(m[k]||0)+1));return Object.entries(m).sort((a,b)=>b[1]-a[1])}
+function bars(e,cls){const mx=Math.max(1,...e.map(x=>x[1]));return e.map(([k,v])=>`<div class="row"><i>${k}</i><div class="bar ${cls&&cls[k]||''}" style="width:${v/mx*55}%"></div><em>${v}</em></div>`).join('')||'—'}
+function render(r){
+ const n=r.length,solo=r.filter(x=>x.mode==='solo').length,coop=n-solo;
+ const o=k=>r.filter(x=>x.outcome===k).length;
+ const avg=n?Math.round(r.reduce((s,x)=>s+(x.sec||0),0)/n/60*10)/10:0;
+ const days=cnt(r,x=>(x.ts||'').slice(0,10)).sort((a,b)=>a[0]<b[0]?-1:1).slice(-14);
+ document.getElementById('app').innerHTML=
+ `<div class="kpi"><div class="k"><b>${n}</b><span>забегов</span></div><div class="k"><b>${solo}</b><span>соло</span></div><div class="k"><b>${coop}</b><span>кооп</span></div>
+ <div class="k"><b>${o('win')}</b><span>побед</span></div><div class="k"><b>${o('lose')}</b><span>поражений</span></div><div class="k"><b>${o('quit')}</b><span>выходов</span></div><div class="k"><b>${avg}</b><span>мин в среднем</span></div></div>
+ <h2>Исходы</h2>${bars([['win',o('win')],['lose',o('lose')],['quit',o('quit')]],{win:'win',lose:'lose',quit:'quit'})}
+ <h2>Игроков в коопе</h2>${bars(cnt(r.filter(x=>x.mode==='coop'),x=>x.players+' игр.'))}
+ <h2>Герои (по выборам)</h2>${bars(cnt(r,x=>x.heroes||[]))}
+ <h2>Волна, на которой закончился забег</h2>${bars(cnt(r,x=>'волна '+(x.wave||0)).sort((a,b)=>parseInt(a[0].slice(6))-parseInt(b[0].slice(6))))}
+ <h2>Открыто крыльев</h2>${bars(cnt(r,x=>(x.wings||0)+' из 4').sort())}
+ <h2>По дням</h2>${bars(days)}
+ <h2>Последние забеги</h2><table><tr><th>Когда</th><th>Режим</th><th>Герои</th><th>Исход</th><th>Волна</th><th>Мин</th></tr>${r.slice(-25).reverse().map(x=>`<tr><td>${(x.ts||'').slice(5,16).replace('T',' ')}</td><td>${x.mode}${x.players>1?' ×'+x.players:''}</td><td>${(x.heroes||[]).join(', ')}</td><td>${x.outcome}</td><td>${x.wave}</td><td>${Math.round((x.sec||0)/6)/10}</td></tr>`).join('')}</table>`}
+</script></body></html>

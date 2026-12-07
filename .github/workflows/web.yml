@@ -40,7 +40,7 @@ jobs:
           ../godot --headless --import || true
           ../godot --headless --export-release "Web" build/web/index.html
           # манифест и иконки для «На экран Домой» / во весь экран
-          cp web/manifest.webmanifest web/icon-*.png web/keyart.jpg build/web/
+          cp web/manifest.webmanifest web/icon-*.png web/keyart.jpg web/stats.html build/web/
           ls -la build/web
       - uses: actions/upload-pages-artifact@v3
         with:
