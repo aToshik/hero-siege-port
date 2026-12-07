@@ -738,6 +738,18 @@ func do_execute(a: Dictionary) -> bool:
 	g.fx.append({"type": "shot", "hk": g.H.key, "a": g.hero_pos, "b": t.pos, "t": 0.3, "max": 0.3, "col": Color(1, 0.3, 0.3)})
 	g.fx.append({"type": "ring", "p": t.pos, "r": 50, "t": 0.5, "max": 0.5, "col": Color(1, 0.3, 0.3)})
 	g.damage_target(t, dmg + t.max_hp * pct)
+	# брызги: соседние твари получают долю удара
+	var sp: float = float(a.get("splash_r", 0.0))
+	if sp > 0.0:
+		var share: float = float(a.get("splash", 0.5))
+		var around: Array = []
+		for u in g.enemies:
+			if u != t and not u.ally and u.pos.distance_to(t.pos) <= sp:
+				around.append(u)
+		for u in around:
+			g.damage_target(u, (dmg + t.max_hp * pct) * share)
+		if not around.is_empty():
+			g.fx.append({"type": "ring", "p": t.pos, "r": sp, "t": 0.4, "max": 0.4, "col": Color(1, 0.5, 0.3)})
 	return true
 
 
