@@ -494,6 +494,12 @@ func press(id: String) -> void:
 				else:
 					game.sell_item(slot_sel)
 					slot_sel = -1
+		"repair_0", "repair_1":
+			var rb: String = game.repair_block(int(id.substr(7)))
+			if rb != "":
+				show_banner(rb)
+			else:
+				game.repair_lighthouse(int(id.substr(7)))
 		"buy_power", "buy_agility", "buy_radiance":
 			if not game.at_shop():
 				show_banner(game.SHOP_FAR)
@@ -939,7 +945,7 @@ func _draw_p() -> void:
 			var sw: float = min(R - L + EDGE * 0.5, 1060.0)
 			draw_shop(Rect2(R - sw, T + 54, sw, min(640.0, B - T - 54 + EDGE_B * 0.5)), main_stat)
 		else:
-			draw_shop(Rect2(R - 540, T + 54, 540, 394), main_stat)
+			draw_shop(Rect2(R - 540, T + 54, 540, 482), main_stat)
 	else:
 		shop_open = false
 
@@ -1272,6 +1278,19 @@ func draw_shop(r: Rect2, main_stat: String) -> void:
 	for st in ["power", "agility", "radiance"]:
 		shop_row(Rect2(r.position.x + 12, y, r.size.x - 24, 92), st, st == main_stat)
 		y += 100
+	# ремонт Маяка
+	var rr := Rect2(r.position.x + 12, y + 2, r.size.x - 24, 66)
+	draw_style_box(sbox(Color(1, 1, 1, 0.04), Color(GOLD, 0.25), 2, 12), rr)
+	text(Vector2(rr.position.x + 16, rr.position.y + 28), "Ремонт Маяка", 20, GOLD_HI)
+	text(Vector2(rr.position.x + 16, rr.position.y + 52), "Свет %d / %d" % [int(game.light), int(game.light_max)], 15, Color(INK, 0.7))
+	for ri in game.REPAIRS.size():
+		var rp: Array = game.REPAIRS[ri]
+		var rbn := Rect2(rr.end.x - 292 + ri * 146, rr.position.y + 8, 138, 50)
+		var rok: bool = game.repair_block(ri) == ""
+		buttons.append({"id": "repair_%d" % ri, "rect": rbn})
+		panel(rbn, 12, GOLD_HI if rok else Color(GOLD, 0.3), Color(0.55, 0.38, 0.12, 0.97) if rok else Color(0, 0, 0, 0.3), 2)
+		text_c(Vector2(rbn.get_center().x, rbn.position.y + 22), "+%d света" % int(rp[0]), 16, INK if rok else Color(INK, 0.5))
+		text_c(Vector2(rbn.get_center().x, rbn.position.y + 42), "%d зол." % int(rp[1]), 14, GOLD_HI if game.gold >= int(rp[1]) else Color(1.0, 0.6, 0.5, 0.8))
 	text_c(Vector2(r.get_center().x, r.end.y - 14), "Линза: +%d к стату (Магии +%d) · каждая следующая дороже · куплено %d" % [int(game.C_lens.amount), int(game.C_lens.amount_radiance), int(game.H.lenses)], 13, Color(INK, 0.55))
 
 
