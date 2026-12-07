@@ -60,20 +60,37 @@ jobs:
     needs: deploy
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
     steps:
-      - name: Пост в Telegram-канал
+      - name: Пост в Telegram-канал (только апдейты для игроков)
         env:
+          GH_TOKEN: ${{ github.token }}
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
-          PAGE_URL: ${{ needs.deploy.outputs.page_url || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+          REPO: ${{ github.repository }}
+          PAGE_URL: ${{ format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
         run: |
           if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then
             echo "Секреты Telegram не заданы, пропускаю"; exit 0
           fi
-          # первые строки сообщений коммитов (без служебных «Merge …»), не больше 10
-          changes=$(jq -r '[.commits[].message | split("\n")[0] | select(startswith("Merge") | not)] | .[:10][] | "• " + .' "$GITHUB_EVENT_PATH")
-          [ -z "$changes" ] && changes="• Небольшие правки"
-          text=$(printf '🎮 Обновление игры\n\n%s\n\nИграть: %s' "$changes" "$PAGE_URL")
+          # В описании слитого PR ищем раздел «## Для игроков» и берём его текст до следующего заголовка.
+          # Нет раздела — ничего не постим (технические правки в канал не идут).
+          notes=""
+          for sha in $(jq -r '.commits[].id' "$GITHUB_EVENT_PATH"); do
+            for pr in $(gh api "repos/$REPO/commits/$sha/pulls" --jq '.[].number'); do
+              body=$(gh api "repos/$REPO/pulls/$pr" --jq '.body // ""')
+              part=$(printf '%s\n' "$body" | tr -d '\r' | awk '
+                /^#+[[:space:]]*Для игроков/ {on=1; next}
+                /^#/ {on=0}
+                on {print}' | sed '/^[[:space:]]*$/d')
+              [ -n "$part" ] && notes="$notes$part"$'\n'
+            done
+          done
+          if [ -z "$notes" ]; then
+            echo "Нет раздела «Для игроков» в PR, пропускаю"; exit 0
+          fi
+          text=$(printf '🎮 Обновление игры\n\n%s\nИграть: %s' "$notes" "$PAGE_URL")
           curl -sS --fail-with-body "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TG_CHAT}" \
             --data-urlencode "text=${text}" \
