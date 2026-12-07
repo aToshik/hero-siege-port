@@ -1435,6 +1435,7 @@ func act(slot: int, name: String, arg = null) -> void:
 		"learn": learn(int(arg))
 		"buy": buy_item(String(arg))
 		"sell": sell_item(int(arg))
+		"repair": repair_lighthouse(int(arg))
 		"attack": set_attack(bool(arg))
 		"auto_attack": set_auto_attack(bool(arg))
 	use_hero(local_hero())
@@ -1708,6 +1709,35 @@ func buy_item(id: String) -> void:
 	fx.append({"type": "snd", "id": "craft" if use.size() > 0 else "buy", "p": hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})  # звук (audio.gd)
 	fx.append({"type": "ring", "p": hero_pos, "r": 36, "t": 0.35, "max": 0.35, "col": Color(1, 0.85, 0.4)})
 	recalc_all()
+
+
+## Ремонт Маяка в лавке: [свет, золото].
+const REPAIRS := [[250, 2500], [500, 4000]]
+
+
+func repair_block(i: int) -> String:
+	if i < 0 or i >= REPAIRS.size():
+		return "?"
+	if light >= light_max - 0.5:
+		return "Маяк цел"
+	if gold < int(REPAIRS[i][1]):
+		return "Не хватает %d золота" % (int(REPAIRS[i][1]) - gold)
+	if not at_shop():
+		return SHOP_FAR
+	return ""
+
+
+func repair_lighthouse(i: int) -> void:
+	if net_role == "guest":
+		remote_act.call("repair", i)
+		return
+	if state != "play" or repair_block(i) != "":
+		return
+	gold -= int(REPAIRS[i][1])
+	light = min(light + float(REPAIRS[i][0]), light_max)
+	fx.append({"type": "snd", "id": "buy", "p": hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})
+	fx.append({"type": "ring", "p": LH, "r": 120, "t": 0.6, "max": 0.6, "col": Color(1, 0.9, 0.5)})
+	add_text(LH + Vector2(0, -60), "+%d света" % int(REPAIRS[i][0]), Color(1.0, 0.9, 0.5))
 
 
 func sell_item(slot_i: int) -> void:
