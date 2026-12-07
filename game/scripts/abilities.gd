@@ -235,7 +235,7 @@ func tick(delta: float) -> void:
 		if z.dps > 0.0 and g.storm and g.nest.hp > 0 and g.nest.pos.distance_to(z.pos) <= r + g.nest.size:
 			g.damage_target(g.nest, z.dps * delta, false)
 		if z.light_regen > 0.0 and z.pos.distance_to(g.LH) < g.ISLAND_R + 40:
-			g.light = min(g.light + z.light_regen * delta, g.light_max)
+			g.light = min(g.light + z.light_regen * g.light_regen_mult() * delta, g.light_max)
 		if z.pulse <= 0.0:
 			z.pulse = 0.6
 			if float(z.get("pulse_stun", 0.0)) > 0.0:

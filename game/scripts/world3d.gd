@@ -1878,17 +1878,17 @@ func update_world(delta: float) -> void:
 	abyss_mat.set_shader_parameter("light_r", lr)
 	flicker_t -= delta
 	var fl := 0.4 if flicker_t > 0 else 1.0
-	lamp.light_energy = (0.8 + 1.7 * ratio) * fl
+	lamp.light_energy = 2.5 * ratio * fl   # гаснет вместе с Маяком
 	lamp.omni_range = 8.0 + game.ISLAND_GROW / S + 9.0 * ratio   # свет достаёт до края площади
 	if lh_glow:
 		var gr: float = lr * 0.55
 		lh_glow.scale = Vector3(gr, 1, gr)
-		lh_glow.material_override.set_shader_parameter("fade", (0.15 + 0.3 * ratio) * fl)
-	(lamp_core.material_override as StandardMaterial3D).emission_energy_multiplier = (0.6 + 2.2 * ratio) * fl
+		lh_glow.material_override.set_shader_parameter("fade", 0.45 * ratio * fl)
+	(lamp_core.material_override as StandardMaterial3D).emission_energy_multiplier = 2.8 * ratio * fl
 	beam_pivot.rotation.y += delta * 0.6
-	beam_pivot.visible = ratio > 0.05
+	beam_pivot.visible = ratio > 0.02
 	for b in beam_pivot.get_children():
-		(b as MeshInstance3D).material_override.set_shader_parameter("strength", 0.03 + 0.08 * ratio)
+		(b as MeshInstance3D).material_override.set_shader_parameter("strength", 0.11 * ratio)
 	# Шторм: всё темнеет и краснеет
 	var storm: bool = game.storm
 	sun.light_energy = lerp(sun.light_energy, 0.4 if storm else SUN_E, delta)
