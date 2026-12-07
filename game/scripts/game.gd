@@ -466,10 +466,10 @@ func step(delta: float) -> void:
 		light -= float(C_tl.storm_drain_per_sec) * delta
 		if time >= float(C_tl.storm_deadline) and nests_alive() > 0:
 			finish("lose", "Шторм поглотил Маяк: гнездо не погашено вовремя")
-	light = min(light + float(C_lh.get("regen", 0)) * delta, light_max)
+	light = min(light + float(C_lh.get("regen", 0)) * light_regen_mult() * delta, light_max)
 	for h in heroes:
 		if h.dead <= 0.0 and h.d.get("light_regen", 0.0) > 0.0:
-			light = min(light + h.d.light_regen * delta, light_max)
+			light = min(light + h.d.light_regen * light_regen_mult() * delta, light_max)
 
 	read_local_input()
 	for h in heroes:
@@ -535,6 +535,11 @@ func bridge_point(b: int, along: float, across: float) -> Vector2:
 
 func along(p: Vector2, b: int) -> float:
 	return (p - LH).dot(BRIDGE_DIRS[b])
+
+
+## Чем ниже свет Маяка, тем слабее он восстанавливается (от 100% при полном до 20% у самого дна).
+func light_regen_mult() -> float:
+	return 0.2 + 0.8 * clamp(light / max(light_max, 1.0), 0.0, 1.0)
 
 
 ## Радиус света Маяка (px): тот же круг раздвигает Мглу в world3d, тускнеет вместе с Маяком.
