@@ -43,7 +43,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/health") return new Response("ok");
-    if (url.pathname === "/stat") return stat(req, env);
+    if (url.pathname === "/stat" || url.pathname === "/stats") return stat(req, env);
     if (req.headers.get("Upgrade") !== "websocket") {
       return new Response("Последний Маяк: релей комнат. Нужен WebSocket.", { status: 426 });
     }
