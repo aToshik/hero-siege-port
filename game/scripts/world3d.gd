@@ -2455,7 +2455,7 @@ func make_zone(z: Dictionary) -> Dictionary:
 		hot.emission_enabled = true
 		hot.emission = Color(1.0, 0.45, 0.1)
 		hot.emission_energy_multiplier = 1.2
-		var width: float = game.BRIDGE.size.y / S
+		var width: float = float(z.get("hw", game.BRIDGE_HW)) * 2.0 / S
 		var n := 5
 		for i in n:
 			var zz: float = -width / 2 + width * (i + 0.5) / n
