@@ -1299,6 +1299,8 @@ func spawn_unit_visual(u) -> Dictionary:
 					var om = mi.get_surface_override_material(si)
 					if om is BaseMaterial3D:
 						om.albedo_texture = tx
+	if u is Object and vkey(u) != u.kind:
+		decorate_dboss(n, dun_theme(u.pos))
 	var rim = null
 	var ap := anim_of(n)
 	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -1307,7 +1309,87 @@ func spawn_unit_visual(u) -> Dictionary:
 	if ap:
 		ap.seek(randf() * 1.0, true)
 	n.position = to3(u.pos)
-	return {"node": n, "anim": ap, "prev": u.pos, "prev_cd": u.cd_left, "prev_hp": 0.0, "blood_cd": 0.0, "acc": 0.0, "cfg": c, "kind": u.kind}
+	return {"node": n, "anim": ap, "prev": u.pos, "prev_cd": u.cd_left, "prev_hp": 0.0, "blood_cd": 0.0, "acc": 0.0, "cfg": c, "kind": vkey(u)}
+
+
+## Ключ пула визуала: боссы подземелья у каждой комнаты свои (облик не смешивается с обычными вожаками).
+func vkey(u) -> String:
+	if u is Object and game.dungeon and u.kind == "wave" and u.size >= 30.0:
+		return "dboss%d" % dun_theme(u.pos)
+	return u.kind
+
+
+func dun_theme(p: Vector2) -> int:
+	return clampi(int((p.x - game.DUN_X0) / game.DUN_PERIOD), 0, game.DUN_ROOMS - 1)
+
+
+## Цвета комнат: Ржавчина, Пепел, Прилив, Тишина.
+const DUN_COLS := [Color(0.85, 0.45, 0.2), Color(1.0, 0.3, 0.12), Color(0.25, 0.6, 0.95), Color(0.75, 0.5, 1.0)]
+
+
+## Облик босса комнаты: цвет, светящиеся глаза, рога или корона, свет и аура под ногами.
+func decorate_dboss(n: Node3D, room: int) -> void:
+	var col: Color = DUN_COLS[room]
+	tint(n, col.darkened(0.2))
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = col.lightened(0.3)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = col.darkened(0.7)
+	# глаза
+	for sx in [-1.0, 1.0]:
+		var e := box(Vector3(0.09, 0.05, 0.05), glow)
+		e.position = Vector3(0.08 * sx, 1.52, 0.2)
+		n.add_child(e)
+	# комнаты 0 и 2: рога, 1: шипы вдоль спины, 3: корона из шипов
+	if room == 0 or room == 2:
+		for sx in [-1.0, 1.0]:
+			var h := PrismMesh.new()
+			h.size = Vector3(0.12, 0.45 if room == 2 else 0.32, 0.12)
+			var hm := MeshInstance3D.new()
+			hm.mesh = h
+			hm.material_override = dark
+			hm.position = Vector3(0.18 * sx, 1.78, 0.0)
+			hm.rotation.z = -0.5 * sx
+			n.add_child(hm)
+	elif room == 1:
+		for k in 4:
+			var sp := PrismMesh.new()
+			sp.size = Vector3(0.12, 0.34, 0.12)
+			var sm := MeshInstance3D.new()
+			sm.mesh = sp
+			sm.material_override = glow
+			sm.position = Vector3(0, 1.45 - k * 0.2, -0.28)
+			sm.rotation.x = -0.6
+			n.add_child(sm)
+	else:
+		for k in 5:
+			var a := TAU * k / 5.0
+			var sp2 := PrismMesh.new()
+			sp2.size = Vector3(0.1, 0.38, 0.1)
+			var cm := MeshInstance3D.new()
+			cm.mesh = sp2
+			cm.material_override = glow
+			cm.position = Vector3(cos(a) * 0.2, 1.85, sin(a) * 0.2)
+			n.add_child(cm)
+	# аура на земле
+	var disc := MeshInstance3D.new()
+	disc.mesh = ring_mesh_get()
+	var m := ShaderMaterial.new()
+	m.shader = ring_shader
+	m.set_shader_parameter("col", col)
+	m.set_shader_parameter("fade", 0.45)
+	disc.material_override = m
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	disc.position = Vector3(0, 0.05, 0)
+	disc.scale = Vector3(1.8, 1, 1.8)
+	n.add_child(disc)
+	var lamp := OmniLight3D.new()
+	lamp.light_color = col
+	lamp.omni_range = 5.0
+	lamp.light_energy = 1.2
+	lamp.position = Vector3(0, 1.4, 0)
+	n.add_child(lamp)
 
 
 ## Тень героя: модель хозяина крыла, крупнее, почти чёрная с фиолетовым краем.
@@ -1417,7 +1499,7 @@ const CORPSE_T := 6.5    # сколько тело лежит (с кровью),
 const MAX_CORPSES := 18
 
 func take_visual(u) -> Dictionary:
-	var pool: Array = pools.get(u.kind, [])
+	var pool: Array = pools.get(vkey(u), [])
 	var v: Dictionary
 	if pool.size() > 0:
 		v = pool.pop_back()
@@ -1556,7 +1638,7 @@ func sync_units(delta: float) -> void:
 		if not units.has(u):
 			if spawned >= SPAWN_BUDGET:
 				continue
-			if pools.get(u.kind, []).is_empty():
+			if pools.get(vkey(u), []).is_empty():
 				if fresh >= FRESH_BUDGET:
 					continue
 				fresh += 1

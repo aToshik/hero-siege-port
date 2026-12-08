@@ -303,6 +303,8 @@ class Unit:
 	var haste_t := 0.0     # Боевой рёв на призыве
 	var haste_amt := 0.0
 	var dboss := false     # босс подземелья (только у хоста)
+	var inv_t := 0.0       # босс: неуязвим ещё столько секунд
+	var phase := 0         # босс: фаза боя (0..2)
 	var droom := 0         # комната подземелья, которой принадлежит босс
 	var sk := {}           # босс: состояние умений {имя: {t, w, p}}
 	var wing := false      # тварь натиска в крыле: без героя рядом стоит во тьме, к Маяку не идёт
@@ -782,16 +784,39 @@ func update_dboss(u: Unit, delta: float) -> void:
 	var bc: Dictionary = rc.boss
 	if nearest_hero(u.pos, AGGRO_R * 1.5) == null:
 		return
+	# фазы (босс последней комнаты): по доле HP; фаза меняет набор умений и может дать щит-неуязвимость
+	var rage := 1.0
+	if bc.has("phases"):
+		var frac: float = u.hp / max(u.max_hp, 1.0)
+		var np := 0 if frac > 0.66 else (1 if frac > 0.33 else 2)
+		if np > u.phase:
+			u.phase = np
+			u.sk.clear()
+			var pc: Dictionary = bc.phases[np]
+			announce(String(pc.get("say", "")))
+			if float(pc.get("inv", 0.0)) > 0.0:
+				u.inv_t = float(pc.inv)
+			fx.append({"type": "ring", "p": u.pos, "r": 200, "t": 0.8, "max": 0.8, "col": Color(1, 1, 1)})
+		var cur: Dictionary = bc.phases[u.phase]
+		bc = bc.duplicate()
+		bc.merge(cur, true)
+		rage = float(cur.get("rage", 1.0))
+		if u.inv_t > 0.0:
+			u.inv_t -= delta
+			if int(u.inv_t * 2.0) != int((u.inv_t + delta) * 2.0):
+				fx.append({"type": "ring", "p": u.pos, "r": 70, "t": 0.5, "max": 0.5, "col": Color(1, 0.9, 0.4)})
+			if u.inv_t <= 0.0:
+				announce("Щит Короля спал: бейте его!")
 	var prev = H
 	for sn in bc.skills:
 		var st: Dictionary = u.sk.get(sn, {})
 		if st.is_empty():
-			st = {"t": float(bc.get(sn + "_every", 6.0)), "w": 0.0, "p": u.pos}
+			st = {"t": float(bc.get(sn + "_every", 6.0)) * rage, "w": 0.0, "p": u.pos}
 			u.sk[sn] = st
 		if st.w > 0.0:
 			st.w -= delta
 			if st.w <= 0.0:
-				st.t = float(bc[sn + "_every"])
+				st.t = float(bc[sn + "_every"]) * rage
 				var r: float = float(bc[sn + "_r"])
 				var frac: float = float(bc[sn + "_hp_frac"])
 				for h in heroes:
@@ -814,7 +839,7 @@ func update_dboss(u: Unit, delta: float) -> void:
 				st.w = float(bc.rain_wind)
 				fx.append({"type": "ring", "p": st.p, "r": float(bc.rain_r), "t": st.w, "max": st.w, "col": Color(1, 0.5, 0.2)})
 		elif sn == "summon":
-			st.t = float(bc.summon_every)
+			st.t = float(bc.summon_every) * rage
 			var alive := 0
 			for e in enemies:
 				if not e.dboss and e.wing and e.pos.x >= dun_room_x(u.droom):
@@ -1782,6 +1807,8 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 	if target is Unit:
 		if target.ally or target.hp <= 0.0:
 			return
+		if target.dboss and target.inv_t > 0.0:
+			return   # босс подземелья неуязвим в фазе щита
 		if target.mark_t > 0.0:
 			amount *= 1.0 + target.mark_amt
 		if target.kind == "shadow" and not shadow_exposed(target):

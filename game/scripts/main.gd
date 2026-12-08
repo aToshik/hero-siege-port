@@ -145,6 +145,13 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		perf = bool(JavaScriptBridge.eval("location.search.indexOf('perf') >= 0", true))
 		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
+		# ?dungeon=N (0..3): сразу в подземелье у коридора комнаты N, для теста
+		dungeon_arg = int(JavaScriptBridge.eval("(location.search.match(/[?&]dungeon=(\\d)/) || [0, -1])[1]", true))
+	if dungeon_arg >= 0:   # тест подземелья: герой 20 уровня и золото на лавку
+		if preview_level == 0:
+			preview_level = 20
+		if preview_gold < 0:
+			preview_gold = 3000
 	perf = perf or bench
 	detect_mobile()
 	read_url_params()
