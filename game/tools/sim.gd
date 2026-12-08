@@ -149,7 +149,7 @@ func bot(h) -> void:
 	var b: int = h.slot
 	if g.dungeon:
 		var dt: Vector2 = g.DUN_OUT
-		if not g.dun_fire:
+		if g.dun_cleared < g.DUN_ROOMS:
 			var bd := INF
 			for u in g.enemies:
 				var dd: float = u.pos.distance_to(h.pos)
@@ -157,7 +157,7 @@ func bot(h) -> void:
 					bd = dd
 					dt = u.pos
 			if bd == INF:
-				dt = g.DUN_BOSS
+				dt = g.dun_boss_pos(g.dun_cleared)
 			elif bd < (130.0 if not melee_hero(h) else 40.0):
 				dt = h.pos
 		var dmv: Vector2 = (dt - h.pos).normalized() if h.pos.distance_to(dt) > 30.0 else Vector2.ZERO

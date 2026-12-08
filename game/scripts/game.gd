@@ -43,20 +43,35 @@ const SHOP_SPOTS := [
 const PORTAL_SPOTS := [Vector2(198, 198), Vector2(-198, 198), Vector2(-198, -198), Vector2(198, -198)]
 const SPOT_R := 51.0     # полуширина площадки под лавку
 # Подземелье (PR 2): зал далеко от острова, мир Маяка заморожен. Вход слева, выход справа.
+const DUN_ROOMS := 4
 const DUN_CX := 9000.0
 const DUN_CY := 9000.0
 const DUN_C := Vector2(DUN_CX, DUN_CY)
-const DUN_LEN := 1900.0                # весь зал: коридор + комната
-const DUN_CORR := 1100.0               # длина коридора (слева), дальше комната
+const DUN_CORR := 700.0                # длина коридора перед комнатой
+const DUN_ROOM := 600.0                # длина комнаты
+const DUN_PERIOD := DUN_CORR + DUN_ROOM
+const DUN_LEN := DUN_PERIOD * DUN_ROOMS
 const DUN_HW := 330.0                  # полуширина комнаты
 const DUN_CHW := 150.0                 # полуширина коридора
 const DUN_X0 := DUN_CX - DUN_LEN / 2.0
-const DUN_XR := DUN_X0 + DUN_CORR      # где начинается комната
 const DUN_IN := Vector2(DUN_X0 + 140.0, DUN_CY)
-const DUN_OUT := Vector2(DUN_CX + DUN_LEN / 2.0 - 140.0, DUN_CY)
-const DUN_FIRE := Vector2(DUN_XR + 170.0, DUN_CY)       # костёр комнаты (зажигается убийством босса)
-const DUN_BOSS := Vector2(DUN_XR + 520.0, DUN_CY)
+const DUN_OUT := Vector2(DUN_X0 + DUN_LEN - 120.0, DUN_CY)
 const DUN_OUT_R := 90.0
+
+
+## Начало комнаты i по x; костёр и босс внутри неё.
+static func dun_room_x(i: int) -> float:
+	return DUN_X0 + DUN_CORR + DUN_PERIOD * i
+
+
+static func dun_fire_pos(i: int) -> Vector2:
+	return Vector2(dun_room_x(i) + 170.0, DUN_CY)
+
+
+static func dun_boss_pos(i: int) -> Vector2:
+	return Vector2(dun_room_x(i) + 430.0, DUN_CY)
+
+
 const PORTAL_HOLD := 1.5   # сколько секунд все стоят в порталах до перехода
 const PORTAL_R := 72.0   # радиус круга портала
 
@@ -84,8 +99,9 @@ var local_slot := 0       # чей герой у этого экрана
 var open_bridges: Array = [true, false, false, false]
 # Крыло за гнездом моста b (config/wing.json): открыто после гнезда; факел; костёр (0..1 разжигание, 1 — горит)
 var portal_t := 0.0
-var dun_shop := false   # лавка у костра подземелья добавлена (и у хоста, и у гостя, когда dun_fire)
-var dun_fire := false   # босс комнаты убит, костёр горит, выход открыт
+var dun_shops: Array = []   # лавки у костров подземелья (добавляются по мере dun_cleared, у хоста и гостя)
+var dun_cleared := 0    # сколько боссов подземелья убито (столько костров горит; 4 — выход открыт)
+var dun_spawned := 0    # у хоста: сколько комнат с коридорами уже заселено
 var C_dun: Dictionary
 var dungeon := false   # герои в подземелье: мир Маяка заморожен, волн нет
 var wing_open: Array = [false, false, false, false]
@@ -287,6 +303,8 @@ class Unit:
 	var haste_t := 0.0     # Боевой рёв на призыве
 	var haste_amt := 0.0
 	var dboss := false     # босс подземелья (только у хоста)
+	var droom := 0         # комната подземелья, которой принадлежит босс
+	var sk := {}           # босс: состояние умений {имя: {t, w, p}}
 	var wing := false      # тварь натиска в крыле: без героя рядом стоит во тьме, к Маяку не идёт
 	var nova_t := 0.0      # Тень: до тёмной волны
 	var wind_t := 0.0      # Тень: замах волны (>0 — волна вот-вот)
@@ -674,15 +692,15 @@ func enter_dungeon() -> void:
 		use_hero(h)
 		hero_hp = d.max_hp
 	use_hero(local_hero())
-	dun_fire = false
-	spawn_dungeon()
-	announce("Подземелье: тьма. Твари ждут впереди, в комнате за коридором — хозяин")
+	dun_cleared = 0
+	dun_spawned = 0
+	announce("Подземелье: тьма. Четыре комнаты, в каждой хозяин. Костёр после босса — чекпоинт и лавка")
 
 
-func make_dun_unit(kk: String, pos: Vector2) -> Unit:
-	var tdata: Dictionary = C_en.tiers[clamp(tier + int(C_dun.tier_add), 1, C_en.tiers.size()) - 1]
+func make_dun_unit(kk: String, pos: Vector2, rc: Dictionary) -> Unit:
+	var tdata: Dictionary = C_en.tiers[clamp(tier + int(rc.tier_add), 1, C_en.tiers.size()) - 1]
 	var kd: Dictionary = C_en.kinds[kk]
-	var pm: float = float(C_dun.power_mult)
+	var pm: float = float(rc.power_mult)
 	var u := Unit.new()
 	u.kind = kk
 	u.tier = tier
@@ -703,19 +721,22 @@ func make_dun_unit(kk: String, pos: Vector2) -> Unit:
 	return u
 
 
-## Твари коридора и комната 1 с боссом. Всё стоит и ждёт, пока герой не подойдёт.
-func spawn_dungeon() -> void:
-	for pk in C_dun.packs:
-		var x: float = DUN_X0 + DUN_CORR * float(pk.at)
-		for i in int(pk.melee) + int(pk.ranged):
-			var kk := "melee" if i < int(pk.melee) else "ranged"
-			make_dun_unit(kk, Vector2(x + randf_range(-50, 50), DUN_CY + randf_range(-1, 1) * (DUN_CHW - 30.0)))
-	var bc: Dictionary = C_dun.boss
-	var tdata: Dictionary = C_en.tiers[clamp(tier + int(C_dun.tier_add), 1, C_en.tiers.size()) - 1]
+## Коридор и комната i: пачки по коридору, босс и свита в комнате. Всё стоит и ждёт героя.
+func spawn_dungeon_room(i: int) -> void:
+	var rc: Dictionary = C_dun.rooms[i]
+	var cx0: float = dun_room_x(i) - DUN_CORR
+	for pk in rc.packs:
+		var x: float = cx0 + DUN_CORR * float(pk.at)
+		for k in int(pk.melee) + int(pk.ranged):
+			var kk := "melee" if k < int(pk.melee) else "ranged"
+			make_dun_unit(kk, Vector2(x + randf_range(-50, 50), DUN_CY + randf_range(-1, 1) * (DUN_CHW - 30.0)), rc)
+	var bc: Dictionary = rc.boss
+	var tdata: Dictionary = C_en.tiers[clamp(tier + int(rc.tier_add), 1, C_en.tiers.size()) - 1]
 	var u := Unit.new()
 	u.kind = "wave"
 	u.boss = true
 	u.dboss = true
+	u.droom = i
 	u.wing = true
 	u.tier = tier
 	u.max_hp = tdata.hp * float(C_en.get("hp_scale", 1.0)) * float(bc.hp_mult)
@@ -729,60 +750,105 @@ func spawn_dungeon() -> void:
 	u.size = float(bc.size)
 	u.gold = int(tdata.gold * float(bc.gold_mult))
 	u.xp = int(tdata.xp * float(bc.xp_mult))
-	u.nova_t = float(bc.slam_every)
-	u.pos = DUN_BOSS
+	u.pos = dun_boss_pos(i)
 	add_unit(u, 0)
 	var nm := int(bc.minions_melee)
-	for i in nm + int(bc.minions_ranged):
-		var a := TAU * i / float(nm + int(bc.minions_ranged))
-		make_dun_unit("melee" if i < nm else "ranged", DUN_BOSS + Vector2(cos(a), sin(a)) * 170.0)
+	var nt := nm + int(bc.minions_ranged)
+	for k in nt:
+		var a := TAU * k / float(nt)
+		make_dun_unit("melee" if k < nm else "ranged", dun_boss_pos(i) + Vector2(cos(a), sin(a)) * 140.0, rc)
 
 
-## Удар Стража: замах (красный круг) и урон по всем героям в круге.
+## Умения босса: slam (круг у босса), rain (круг под героем), summon (призыв).
+## Состояние в u.sk[имя] = {t до следующего, w замах, p точка}; ничего не делает, пока героев рядом нет.
 func update_dboss(u: Unit, delta: float) -> void:
-	var bc: Dictionary = C_dun.boss
-	if u.wind_t > 0.0:
-		u.wind_t -= delta
-		if u.wind_t <= 0.0:
-			u.nova_t = float(bc.slam_every)
-			var prev = H
-			for h in heroes:
-				if h.dead <= 0.0 and h.pos.distance_to(u.pos) < float(bc.slam_r) + 14.0:
-					use_hero(h)
-					hero_take_damage(d.max_hp * float(bc.slam_hp_frac))
-			use_hero(prev)
-			fx.append({"type": "impact", "p": u.pos, "k": 1.0, "t": 0.15, "max": 0.15, "col": Color.WHITE})
-		return
+	var rc: Dictionary = C_dun.rooms[u.droom]
+	var bc: Dictionary = rc.boss
 	if nearest_hero(u.pos, AGGRO_R * 1.5) == null:
 		return
-	u.nova_t -= delta
-	if u.nova_t <= 0.0:
-		u.wind_t = float(bc.slam_wind)
-		fx.append({"type": "ring", "p": u.pos, "r": float(bc.slam_r), "t": float(bc.slam_wind), "max": float(bc.slam_wind), "col": Color(1, 0.35, 0.2)})
+	var prev = H
+	for sn in bc.skills:
+		var st: Dictionary = u.sk.get(sn, {})
+		if st.is_empty():
+			st = {"t": float(bc.get(sn + "_every", 6.0)), "w": 0.0, "p": u.pos}
+			u.sk[sn] = st
+		if st.w > 0.0:
+			st.w -= delta
+			if st.w <= 0.0:
+				st.t = float(bc[sn + "_every"])
+				var r: float = float(bc[sn + "_r"])
+				var frac: float = float(bc[sn + "_hp_frac"])
+				for h in heroes:
+					if h.dead <= 0.0 and h.pos.distance_to(st.p) < r + 14.0:
+						use_hero(h)
+						hero_take_damage(d.max_hp * frac)
+				fx.append({"type": "impact", "p": st.p, "k": 1.0, "t": 0.15, "max": 0.15, "col": Color.WHITE})
+			continue
+		st.t -= delta
+		if st.t > 0.0:
+			continue
+		if sn == "slam":
+			st.p = u.pos
+			st.w = float(bc.slam_wind)
+			fx.append({"type": "ring", "p": u.pos, "r": float(bc.slam_r), "t": st.w, "max": st.w, "col": Color(1, 0.35, 0.2)})
+		elif sn == "rain":
+			var th = nearest_hero(u.pos, AGGRO_R * 1.5)
+			if th != null:
+				st.p = th.pos
+				st.w = float(bc.rain_wind)
+				fx.append({"type": "ring", "p": st.p, "r": float(bc.rain_r), "t": st.w, "max": st.w, "col": Color(1, 0.5, 0.2)})
+		elif sn == "summon":
+			st.t = float(bc.summon_every)
+			var alive := 0
+			for e in enemies:
+				if not e.dboss and e.wing and e.pos.x >= dun_room_x(u.droom):
+					alive += 1
+			var room_end: float = dun_room_x(u.droom) + DUN_ROOM
+			if alive < int(bc.summon_cap):
+				for k in int(bc.summon_n):
+					var a := TAU * k / float(bc.summon_n)
+					var pp: Vector2 = u.pos + Vector2(cos(a), sin(a)) * (u.size + 50.0)
+					pp.x = clamp(pp.x, dun_room_x(u.droom) + 30.0, room_end - 30.0)
+					var mu := make_dun_unit("melee", pp, rc)
+					mu.aggro = true
+				fx.append({"type": "ring", "p": u.pos, "r": 120, "t": 0.5, "max": 0.5, "col": Color(0.6, 0.3, 1)})
+	use_hero(prev)
 
 
-## Страж пал: костёр горит (точка возрождения), остатки свиты гаснут, выход открыт.
+## Босс комнаты пал: костёр горит (точка возрождения), остатки комнаты гаснут.
 func dungeon_boss_down(u: Unit) -> void:
-	dun_fire = true
+	dun_cleared = max(dun_cleared, u.droom + 1)
 	for hh in heroes:
-		hh.checkpoint = DUN_FIRE
+		hh.checkpoint = dun_fire_pos(u.droom)
+	var room_end: float = dun_room_x(u.droom) + DUN_ROOM
 	for e in enemies.duplicate():
-		enemies.erase(e)
-		fx.append({"type": "ring", "p": e.pos, "r": 24, "t": 0.3, "max": 0.3, "col": Color(1, 0.6, 0.3)})
-	fx.append({"type": "ring", "p": DUN_FIRE, "r": 140, "t": 0.8, "max": 0.8, "col": Color(1, 0.7, 0.3)})
-	announce("Страж пал, костёр горит! Идите к светящемуся кругу")
+		if e.pos.x <= room_end:
+			enemies.erase(e)
+			fx.append({"type": "ring", "p": e.pos, "r": 24, "t": 0.3, "max": 0.3, "col": Color(1, 0.6, 0.3)})
+	fx.append({"type": "ring", "p": dun_fire_pos(u.droom), "r": 140, "t": 0.8, "max": 0.8, "col": Color(1, 0.7, 0.3)})
+	if dun_cleared >= DUN_ROOMS:
+		announce("%s пал! Идите к светящемуся кругу" % String(C_dun.rooms[u.droom].boss.name))
+	else:
+		announce("%s пал, костёр горит! Дальше следующая комната" % String(C_dun.rooms[u.droom].boss.name))
 
 
-## Лавка у костра подземелья: открывается, когда горит костёр (общий код хоста и гостя).
+## Лавки у горящих костров подземелья (общий код хоста и гостя).
 func ensure_dun_shop() -> void:
-	if dun_fire and not dun_shop:
-		dun_shop = true
-		var sh := add_shop(DUN_FIRE + Vector2(0, -100.0), "Лавка у костра", 150.0)
+	while dun_shops.size() < dun_cleared:
+		var sh := add_shop(dun_fire_pos(dun_shops.size()) + Vector2(0, -100.0), "Лавка у костра", 150.0)
 		sh.spot = -1
+		dun_shops.append(sh)
 
 
 func step_dungeon(delta: float) -> void:
 	ensure_dun_shop()
+	# коридор следующей комнаты заселяем, когда герой в него вошёл
+	if dun_spawned < DUN_ROOMS:
+		for h in heroes:
+			if h.dead <= 0.0 and h.pos.x > dun_room_x(dun_spawned) - DUN_CORR:
+				spawn_dungeon_room(dun_spawned)
+				dun_spawned += 1
+				break
 	read_local_input()
 	for h in heroes:
 		use_hero(h)
@@ -802,8 +868,8 @@ func step_dungeon(delta: float) -> void:
 	for u in enemies.duplicate():
 		if u.dboss and u.hp > 0.0:
 			update_dboss(u, delta)
-	if ok and n > 0 and dun_fire:
-		finish("win", "Страж пал, подземелье пройдено (пока одна комната)")
+	if ok and n > 0 and dun_cleared >= DUN_ROOMS:
+		finish("win", "Все боссы подземелья побеждены (финальный босс с тремя фазами впереди)")
 
 
 func fires_lit() -> int:
@@ -2349,10 +2415,16 @@ func update_ally(u: Unit, delta: float) -> void:
 func clamp_walk(p: Vector2, r: float) -> Vector2:
 	if dungeon:
 		var q := Vector2(clamp(p.x, DUN_X0 + r, DUN_X0 + DUN_LEN - r), clamp(p.y, DUN_CY - DUN_HW + r, DUN_CY + DUN_HW - r))
-		if q.x < DUN_XR + r and abs(q.y - DUN_CY) > DUN_CHW:
-			q.x = DUN_XR + r        # стена между комнатой и коридором
-		elif q.x < DUN_XR:
-			q.y = clamp(q.y, DUN_CY - DUN_CHW + r, DUN_CY + DUN_CHW - r)
+		var idx: int = clamp(floori((q.x - DUN_X0) / DUN_PERIOD), 0, DUN_ROOMS - 1)
+		var rs: float = dun_room_x(idx)
+		var wide: bool = abs(q.y - DUN_CY) > DUN_CHW
+		if q.x < rs + r:
+			if wide and q.x > rs - DUN_CORR + r:
+				q.x = rs + r        # стена между комнатой и коридором (вход)
+			else:
+				q.y = clamp(q.y, DUN_CY - DUN_CHW + r, DUN_CY + DUN_CHW - r)
+		elif q.x > rs + DUN_ROOM - r and idx < DUN_ROOMS - 1 and wide:
+			q.x = rs + DUN_ROOM - r   # стена между комнатой и следующим коридором (выход)
 		return q
 	if p.distance_to(LH) <= ISLAND_R - r:
 		return push_out_shops(p, r)
