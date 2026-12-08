@@ -237,12 +237,13 @@
   "lightning": "молниям"
  },
  "revive": {
-  "delay": 3.0,
+  "delay": 4.5,
   "hp_frac": 0.6,
   "speed_k": 1.3,
   "atk_k": 1.3,
   "rage": 0.45,
   "summon_add": 2,
-  "smoke_dps_frac": 0.03
+  "smoke_dps_frac": 0.05,
+  "smoke_regen_k": 0.0
  }
 }

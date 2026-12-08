@@ -609,9 +609,6 @@ func in_light(p: Vector2) -> bool:
 			return true
 		if fire[b] >= 1.0 and p.distance_to(fire_pos(b)) < float(C_wing.fire_r):
 			return true
-		for k in 2:
-			if float(brazier_t[b][k]) > 0.0 and p.distance_to(brazier_pos(b, k)) < float(C_wing.shadow.brazier_r):
-				return true
 	return false
 
 
@@ -660,6 +657,19 @@ func portal_pos(slot: int) -> Vector2:
 
 func has_key(h) -> bool:
 	return fire[h.slot] >= 1.0
+
+
+## Кто сейчас стоит в своём портале: [стоят, нужно]. Нужно — все живые подключённые с ключом.
+func portal_counts() -> Array:
+	var inside := 0
+	var need := 0
+	for h in heroes:
+		if not h.online or h.dead > 0.0:
+			continue
+		need += 1
+		if has_key(h) and h.pos.distance_to(portal_pos(h.slot)) < PORTAL_R:
+			inside += 1
+	return [inside, need]
 
 
 ## Портал срабатывает, когда все живые подключённые герои с ключом стоят каждый в своём (хотя бы один).
@@ -802,9 +812,16 @@ func spawn_dungeon_room(i: int) -> void:
 func update_dboss(u: Unit, delta: float) -> void:
 	var rc: Dictionary = C_dun.rooms[u.droom]
 	var bc: Dictionary = rc.boss
-	if u.rev_t > 0.0:   # восстаёт из мёртвых: стоит неподвижно и неуязвим
+	if u.rev_t > 0.0:   # восстаёт из мёртвых: лежит, хохочет и неуязвим
+		var was: float = u.rev_t
 		u.rev_t -= delta
 		u.stun_t = max(u.stun_t, 0.2)
+		for lt in [float(C_dun.revive.delay) - 0.1, 3.3, 2.2, 1.1]:   # раскаты смеха
+			if was > lt and u.rev_t <= lt:
+				fx.append({"type": "snd", "id": "roar", "p": u.pos, "t": 0.05, "max": 0.05})
+				fx.append({"type": "ring", "p": u.pos, "r": 260, "t": 0.9, "max": 0.9, "col": Color(0.6, 0.25, 0.9)})
+				if lt < 3.0 and lt > 2.0:
+					announce("Ха-ха-ха-ха-ха!")
 		if u.rev_t <= 0.0:
 			var rv: Dictionary = C_dun.revive
 			u.revived = true
@@ -967,12 +984,14 @@ func step_dungeon(delta: float) -> void:
 				dun_bs |= 1
 			if u.phase >= 2:
 				dun_bs |= 2
+			if u.rev_t > 0.0:
+				dun_bs |= 8   # лежит и смеётся
 			if u.revived:
 				dun_bs |= 6   # ярость и едкий дым
 				for h in heroes:
 					if h.dead <= 0.0 and h.pos.x >= dun_room_x(u.droom) - 20.0:
 						use_hero(h)
-						hero_take_damage(d.max_hp * float(C_dun.revive.smoke_dps_frac) * delta)
+						hero_take_damage(d.max_hp * float(C_dun.revive.smoke_dps_frac) * delta, true)
 				use_hero(local_hero())
 	if ok and n > 0 and dun_cleared >= DUN_ROOMS:
 		finish("win", "Все боссы подземелья побеждены (финальный босс с тремя фазами впереди)")
@@ -1002,25 +1021,7 @@ func update_wings(delta: float) -> void:
 					fx.append({"type": "ring", "p": torch_pos(b), "r": 60, "t": 0.5, "max": 0.5, "col": Color(1, 0.75, 0.35)})
 					add_text(torch_pos(b) + Vector2(0, -40), "Факел горит", Color(1, 0.8, 0.4))
 					break
-		# жаровни у костра: коснулся — горят brazier_time с, в их свете Тень без щита
 		var C_sh: Dictionary = C_wing.shadow
-		# brazier_t > 0 — горит; < 0 — остывает (нельзя зажечь), 0 — готова
-		for k in 2:
-			var bt: float = float(brazier_t[b][k])
-			if bt > 0.0:
-				bt = max(bt - delta, 0.0)
-				if bt <= 0.0:
-					bt = -float(C_sh.brazier_cool)
-			elif bt < 0.0:
-				bt = min(bt + delta, 0.0)
-			brazier_t[b][k] = bt
-			if bt == 0.0:
-				for h in inside:
-					if h.pos.distance_to(brazier_pos(b, k)) < float(C_sh.brazier_touch) + 16.0:
-						brazier_t[b][k] = float(C_sh.brazier_time)
-						fx.append({"type": "ring", "p": brazier_pos(b, k), "r": 50, "t": 0.4, "max": 0.4, "col": Color(1, 0.7, 0.3)})
-						add_text(brazier_pos(b, k) + Vector2(0, -40), "Жаровня", Color(1, 0.8, 0.4))
-						break
 		# холодный костёр: подошёл — из него встаёт Тень героя
 		if shadow_state[b] == 0:
 			for h in inside:
@@ -1054,7 +1055,7 @@ func brazier_pos(b: int, k: int) -> Vector2:
 
 ## Тень на свету жаровни (или костра/факела) — без щита.
 func shadow_exposed(u: Unit) -> bool:
-	return in_light(u.pos)   # жаровни, костёр, факел и Маяк
+	return true   # жаровен больше нет: Тень без щита
 
 
 func spawn_shadow(b: int) -> void:
@@ -1750,6 +1751,8 @@ func update_hero(delta: float) -> void:
 	var regen: float = (0.0 if dt.get("no_regen", false) else d.regen) + d.max_hp * zm[1]
 	if hero_pos.distance_to(LH) < ISLAND_R:
 		regen += d.max_hp * float(C_hero.light_regen_pct)
+	if dungeon and (dun_bs & 4) != 0 and hero_pos.x >= dun_room_x(DUN_ROOMS - 1) - 20.0:
+		regen *= float(C_dun.revive.smoke_regen_k)   # едкий дым не даёт лечиться
 	hero_hp = min(hero_hp + regen * delta, d.max_hp)
 
 	# Атака ближайшей цели: сама (авто) или пока зажата кнопка атаки
@@ -1894,7 +1897,8 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 				target.hp = 1.0   # финальный босс падает, но через 3 секунды восстаёт
 				target.rev_t = float(C_dun.revive.delay)
 				target.inv_t = target.rev_t + 0.5
-				announce("Король пал… но тьма не отпускает его!")
+				announce("Король пал… Ха-ха-ха! Тьма не отпускает его!")
+				fx.append({"type": "snd", "id": "roar", "p": target.pos, "t": 0.05, "max": 0.05})
 				fx.append({"type": "ring", "p": target.pos, "r": 200, "t": 0.8, "max": 0.8, "col": Color(0.6, 0.2, 0.9)})
 			else:
 				kill(target)
@@ -2206,13 +2210,13 @@ func xp_needed() -> int:
 	return int(C_hero.xp_per_level) * level
 
 
-func hero_take_damage(amount: float) -> void:
+func hero_take_damage(amount: float, pierce := false) -> void:
 	if hero_dead > 0.0:
 		return
 	var zm: Array = abil.hero_zone_mods()
 	if zm[2]:
 		return  # зона неуязвимости: урон не проходит
-	var dealt := amount * (1.0 - armor_reduction(d.armor + zm[3])) * (1.0 + float(dark_tier().get("dmg_taken", 0.0)))
+	var dealt := amount if pierce else amount * (1.0 - armor_reduction(d.armor + zm[3])) * (1.0 + float(dark_tier().get("dmg_taken", 0.0)))
 	if hero_shield > 0.0:
 		var ab: float = min(hero_shield, dealt)
 		hero_shield -= ab
