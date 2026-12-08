@@ -1,24 +1,28 @@
 {
-  "_comment": "Подземелье (этап 2, шаг 3): коридор с пачками и комната 1 с боссом. Твари стоят в темноте, пока герой не подойдёт (AGGRO_R). tier_add — на сколько тиров выше тира забега. power_mult — HP и урон обычных тварей, hp_mult/dmg_mult — босса к тварям того же тира. Тюнинг по плейтесту.",
-  "tier_add": 0,
-  "power_mult": 1.2,
-  "packs": [
-    {"at": 0.30, "melee": 3, "ranged": 1},
-    {"at": 0.58, "melee": 3, "ranged": 2},
-    {"at": 0.86, "melee": 4, "ranged": 2}
-  ],
-  "boss": {
-    "name": "Ржавый Страж",
-    "hp_mult": 22.0,
-    "dmg_mult": 2.0,
-    "size": 34,
-    "gold_mult": 12,
-    "xp_mult": 10,
-    "minions_melee": 4,
-    "minions_ranged": 2,
-    "slam_every": 6.0,
-    "slam_wind": 1.0,
-    "slam_r": 150,
-    "slam_hp_frac": 0.3
-  }
+  "_comment": "Подземелье (этап 2): 4 комнаты подряд, перед каждой коридор с пачками. Твари стоят в темноте, пока герой не подойдёт (AGGRO_R) и спавнятся, когда герой входит в коридор. Для комнаты: tier_add — на сколько тиров выше тира забега, power_mult — HP и урон обычных тварей, boss.hp_mult/dmg_mult — босса к тварям того же тира. skills босса: slam (круг у босса, slam_*), rain (круг под героем, rain_*), summon (призыв summon_n тварей, не больше summon_cap живых). Тюнинг по плейтесту.",
+  "rooms": [
+    {"tier_add": 0, "power_mult": 1.2,
+     "packs": [{"at": 0.30, "melee": 3, "ranged": 1}, {"at": 0.62, "melee": 3, "ranged": 2}, {"at": 0.88, "melee": 4, "ranged": 2}],
+     "boss": {"name": "Ржавый Страж", "hp_mult": 22.0, "dmg_mult": 2.0, "size": 34, "gold_mult": 12, "xp_mult": 10,
+              "minions_melee": 4, "minions_ranged": 2, "skills": ["slam"],
+              "slam_every": 6.0, "slam_wind": 1.0, "slam_r": 150, "slam_hp_frac": 0.3}},
+    {"tier_add": 0, "power_mult": 1.4,
+     "packs": [{"at": 0.30, "melee": 3, "ranged": 2}, {"at": 0.62, "melee": 4, "ranged": 2}, {"at": 0.88, "melee": 4, "ranged": 3}],
+     "boss": {"name": "Пепельная Вдова", "hp_mult": 26.0, "dmg_mult": 2.2, "size": 32, "gold_mult": 14, "xp_mult": 12,
+              "minions_melee": 3, "minions_ranged": 3, "skills": ["rain"],
+              "rain_every": 3.5, "rain_wind": 1.2, "rain_r": 110, "rain_hp_frac": 0.25}},
+    {"tier_add": 1, "power_mult": 1.4,
+     "packs": [{"at": 0.30, "melee": 4, "ranged": 2}, {"at": 0.62, "melee": 4, "ranged": 3}, {"at": 0.88, "melee": 5, "ranged": 3}],
+     "boss": {"name": "Приливный Владыка", "hp_mult": 30.0, "dmg_mult": 2.4, "size": 36, "gold_mult": 16, "xp_mult": 14,
+              "minions_melee": 3, "minions_ranged": 2, "skills": ["slam", "summon"],
+              "slam_every": 7.0, "slam_wind": 1.0, "slam_r": 170, "slam_hp_frac": 0.3,
+              "summon_every": 11.0, "summon_n": 3, "summon_cap": 8}},
+    {"tier_add": 1, "power_mult": 1.6,
+     "packs": [{"at": 0.30, "melee": 4, "ranged": 3}, {"at": 0.62, "melee": 5, "ranged": 3}, {"at": 0.88, "melee": 5, "ranged": 4}],
+     "boss": {"name": "Безмолвный Король", "hp_mult": 40.0, "dmg_mult": 2.6, "size": 40, "gold_mult": 20, "xp_mult": 18,
+              "minions_melee": 4, "minions_ranged": 3, "skills": ["slam", "rain", "summon"],
+              "slam_every": 8.0, "slam_wind": 1.0, "slam_r": 180, "slam_hp_frac": 0.3,
+              "rain_every": 4.0, "rain_wind": 1.2, "rain_r": 110, "rain_hp_frac": 0.25,
+              "summon_every": 13.0, "summon_n": 3, "summon_cap": 8}}
+  ]
 }

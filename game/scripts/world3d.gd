@@ -55,9 +55,10 @@ var env: Environment
 var gore: Node3D          # кровь: брызги и лужи (gore.gd), выключается в меню
 var spellfx: Node3D       # эффекты умений, тряска экрана, вспышки (spellfx.gd)
 var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
-var dun_shop_built := false
+var dun_shops_built := 0
+var dun_torch: OmniLight3D   # факел героя в подземелье (иначе тьма непроглядная)
 var dun_built := false
-var dun_fire_node: Node3D
+var dun_fire_nodes: Array = []
 var dun_exit_node: Node3D
 var portal_glows: Array = []   # светящийся диск на площадке портала слота i (горит, когда Тень моста побеждена)
 var shop_rings: Array = []    # [{mat, shop}] круг торговли у каждой лавки (ярче, когда свой герой внутри)
@@ -1929,11 +1930,15 @@ func update_world(delta: float) -> void:
 	if game.dungeon:
 		if not dun_built:
 			build_dungeon()
-		if game.dun_shop and not dun_shop_built:
-			dun_shop_built = true
-			build_shop(game.shops[game.shops.size() - 1])
-		dun_fire_node.visible = game.dun_fire
-		dun_exit_node.visible = game.dun_fire
+		while dun_shops_built < game.dun_shops.size():
+			build_shop(game.dun_shops[dun_shops_built])
+			dun_shops_built += 1
+		for k in dun_fire_nodes.size():
+			dun_fire_nodes[k].visible = k < game.dun_cleared
+		dun_exit_node.visible = game.dun_cleared >= game.DUN_ROOMS
+		var tl = game.local_hero()
+		if tl and dun_torch:
+			dun_torch.position = to3(tl.pos, 2.2)
 	for i in portal_glows.size():
 		portal_glows[i].visible = game.fire[i] >= 1.0
 	for sr in shop_rings:
@@ -1953,8 +1958,8 @@ func update_world(delta: float) -> void:
 		(core.material_override as StandardMaterial3D).emission_energy_multiplier = pulse
 
 
-## Зал подземелья (по требованию, когда game.dungeon): коридор и комната 1, тёмный пол, стены,
-## костёр босса и круг выхода (оба появляются, когда game.dun_fire).
+## Подземелье (по требованию, когда game.dungeon): 4 комнаты, перед каждой коридор; тёмный пол, стены,
+## костёр в каждой комнате (горит после босса) и круг выхода (когда убиты все боссы).
 func build_dungeon() -> void:
 	dun_built = true
 	var fl := StandardMaterial3D.new()
@@ -1962,39 +1967,41 @@ func build_dungeon() -> void:
 	fl.roughness = 1.0
 	var wl := StandardMaterial3D.new()
 	wl.albedo_color = Color(0.1, 0.09, 0.14)
-	var x0: float = game.DUN_X0
-	var xr: float = game.DUN_XR
-	var x1: float = x0 + game.DUN_LEN
 	var cy: float = game.DUN_CY
 	var hw: float = game.DUN_HW
 	var chw: float = game.DUN_CHW
-	# пол коридора и комнаты
-	_dun_box(Vector2(x0, cy - chw), Vector2(xr, cy + chw), -0.15, 0.3, fl)
-	_dun_box(Vector2(xr, cy - hw), Vector2(x1, cy + hw), -0.15, 0.3, fl)
-	# стены: коридор сверху/снизу, комната сверху/снизу, торцы и перегородки у входа в комнату
-	for sgn in [-1.0, 1.0]:
-		_dun_wall(Vector2(x0, cy + sgn * chw), Vector2(xr, cy + sgn * chw), wl)
-		_dun_wall(Vector2(xr, cy + sgn * hw), Vector2(x1, cy + sgn * hw), wl)
-		_dun_wall(Vector2(xr, cy + sgn * chw), Vector2(xr, cy + sgn * hw), wl)
+	var x0: float = game.DUN_X0
+	for i in game.DUN_ROOMS:
+		var rs: float = game.dun_room_x(i)
+		var re: float = rs + game.DUN_ROOM
+		_dun_box(Vector2(rs - game.DUN_CORR, cy - chw), Vector2(rs, cy + chw), -0.15, 0.3, fl)
+		_dun_box(Vector2(rs, cy - hw), Vector2(re, cy + hw), -0.15, 0.3, fl)
+		for sgn in [-1.0, 1.0]:
+			_dun_wall(Vector2(rs - game.DUN_CORR, cy + sgn * chw), Vector2(rs, cy + sgn * chw), wl)
+			_dun_wall(Vector2(rs, cy + sgn * hw), Vector2(re, cy + sgn * hw), wl)
+			_dun_wall(Vector2(rs, cy + sgn * chw), Vector2(rs, cy + sgn * hw), wl)
+			if i < game.DUN_ROOMS - 1:
+				_dun_wall(Vector2(re, cy + sgn * chw), Vector2(re, cy + sgn * hw), wl)
+		# костёр комнаты (горит после босса)
+		var fn := Node3D.new()
+		fn.position = to3(game.dun_fire_pos(i), 0.0)
+		var fm := StandardMaterial3D.new()
+		fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fm.albedo_color = Color(1.0, 0.65, 0.25)
+		var flame := cyl(0.25, 0.5, 0.9, 8, fm)
+		flame.position = Vector3(0, 0.5, 0)
+		fn.add_child(flame)
+		var fl_l := OmniLight3D.new()
+		fl_l.light_color = Color(1.0, 0.7, 0.35)
+		fl_l.omni_range = 10.0
+		fl_l.light_energy = 2.0
+		fl_l.position = Vector3(0, 1.4, 0)
+		fn.add_child(fl_l)
+		fn.visible = false
+		add_child(fn)
+		dun_fire_nodes.append(fn)
 	_dun_wall(Vector2(x0, cy - chw), Vector2(x0, cy + chw), wl)
-	_dun_wall(Vector2(x1, cy - hw), Vector2(x1, cy + hw), wl)
-	# костёр (горит после босса)
-	dun_fire_node = Node3D.new()
-	dun_fire_node.position = to3(game.DUN_FIRE, 0.0)
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.albedo_color = Color(1.0, 0.65, 0.25)
-	var flame := cyl(0.25, 0.5, 0.9, 8, fm)
-	flame.position = Vector3(0, 0.5, 0)
-	dun_fire_node.add_child(flame)
-	var fl_l := OmniLight3D.new()
-	fl_l.light_color = Color(1.0, 0.7, 0.35)
-	fl_l.omni_range = 10.0
-	fl_l.light_energy = 2.0
-	fl_l.position = Vector3(0, 1.4, 0)
-	dun_fire_node.add_child(fl_l)
-	dun_fire_node.visible = false
-	add_child(dun_fire_node)
+	_dun_wall(Vector2(x0 + game.DUN_LEN, cy - hw), Vector2(x0 + game.DUN_LEN, cy + hw), wl)
 	# круг выхода
 	dun_exit_node = Node3D.new()
 	dun_exit_node.position = to3(game.DUN_OUT, 0.05)
@@ -2009,6 +2016,11 @@ func build_dungeon() -> void:
 	dun_exit_node.add_child(lamp)
 	dun_exit_node.visible = false
 	add_child(dun_exit_node)
+	dun_torch = OmniLight3D.new()
+	dun_torch.light_color = Color(1.0, 0.78, 0.5)
+	dun_torch.omni_range = 9.0
+	dun_torch.light_energy = 1.6
+	add_child(dun_torch)
 
 
 func _dun_box(a: Vector2, b: Vector2, y: float, h: float, m: Material) -> void:
