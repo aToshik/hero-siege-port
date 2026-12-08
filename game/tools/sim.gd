@@ -189,7 +189,7 @@ func bot(h) -> void:
 	# Крыло за погашенным гнездом: к факелу, потом к костру и стоять, пока не разгорится
 	if g.wing_open[b] and not shopping:
 		if g.fire[b] >= 1.0:
-			target = g.fire_pos(b)
+			target = g.portal_pos(h.slot)
 		elif not g.torch_lit[b]:
 			target = g.torch_pos(b)
 		elif g.shadow_state[b] == 1 and _shadow_far(b):

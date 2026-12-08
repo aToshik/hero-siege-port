@@ -55,6 +55,7 @@ var env: Environment
 var gore: Node3D          # кровь: брызги и лужи (gore.gd), выключается в меню
 var spellfx: Node3D       # эффекты умений, тряска экрана, вспышки (spellfx.gd)
 var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
+var portal_glows: Array = []   # светящийся диск на площадке портала слота i (горит, когда Тень моста побеждена)
 var shop_rings: Array = []    # [{mat, shop}] круг торговли у каждой лавки (ярче, когда свой герой внутри)
 
 var hero_node: Node3D   # свой герой (для совместимости)
@@ -363,6 +364,14 @@ func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
 		var disc := cyl(pr, pr + 0.15, 0.16, 16, rune)
 		disc.position = p + Vector3(0, 0.06, 0)
 		add_child(disc)
+		var gm := StandardMaterial3D.new()
+		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gm.albedo_color = Color(0.45, 0.75, 1.0)
+		var glow := cyl(pr * 0.85, pr * 0.85, 0.04, 20, gm)
+		glow.position = p + Vector3(0, 0.16, 0)
+		glow.visible = false
+		add_child(glow)
+		portal_glows.append(glow)
 		for i in 6:
 			var a := TAU * i / 6.0 + rng.randf_range(-0.15, 0.15)
 			tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][i % 5], p + Vector3(cos(a), 0, sin(a)) * (pr + 0.25), rng.randf_range(2.2, 3.0), rng.randf() * TAU), ROCK)
@@ -1907,6 +1916,8 @@ func update_world(delta: float) -> void:
 	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.5, 0.22, 0.4) if storm else AMBIENT, delta)
 	# Лавки: круг ярче, когда свой герой может торговать
 	var me = game.local_hero()
+	for i in portal_glows.size():
+		portal_glows[i].visible = game.fire[i] >= 1.0
 	for sr in shop_rings:
 		var inside: bool = me != null and me.dead <= 0 and me.pos.distance_to(sr.shop.pos) <= float(sr.shop.range)
 		var f: float = 0.3 + 0.08 * sin(Time.get_ticks_msec() * 0.004) if inside else 0.1
