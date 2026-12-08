@@ -41,3 +41,11 @@
 ## Эффекты умений
 
 `vfx/` — спрайты эффектов (128–256 px, ~180 КБ), лицензия **CC0 1.0**: Kenney Particle Pack 1.1 (Kenney Vleugels, kenney.nl; копия github.com/Calinou/kenney-particle-pack) и Godot-particle-and-vfx-textures (Raffaele Picca, github.com/RPicster). Перевод в белый с альфой и уменьшение: glow, rune, slash, trace, smoke, twirl, flame, fire, scorch, star, lightning, blood, halo, claws — Kenney; rays, swirl, flare — RPicster. `plus.png` (плюсик лечения) и `shard.png` (осколок) нарисованы скриптом, CC0. Тексты лицензий рядом.
+
+## Музыка (2026-12)
+
+Старые синтезированные дорожки заменены двумя готовыми (перекодированы в ogg, без обработки):
+- `m_siege.ogg` — «Clash» из пака *Essentials Pack for Fantasy Games – LOOP BOX #3*, Of Far Different Nature (https://fardifferent.carrd.co/), CC BY 4.0. Играет у Маяка.
+- `m_dungeon.ogg` — «In Darkness» из того же пака, CC BY 4.0. Играет в подземелье.
+Источник: https://opengameart.org/content/essentials-pack-for-fantasy-games-loop-box-3-orchestral-soundtracks-for-rpgs-and-adventures
+Блок про синтез музыки (`gen_audio.py music`, `gen_music_v2.py`) выше устарел: он больше не нужен и перезапишет эти файлы не должен.

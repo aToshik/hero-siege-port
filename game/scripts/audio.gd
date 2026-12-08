@@ -19,11 +19,11 @@ const SAVE := "user://audio.cfg"
 const POOL := 14
 const POOL_LITE := 6
 
-const STEMS := ["m_pad", "m_bells", "m_drums", "m_drive"]
-const STEM_DB := [-7.0, -9.0, -8.0, -9.0]
+const STEMS := ["m_siege", "m_dungeon"]   # осада у Маяка и подземелье: две готовые дорожки (CC-BY, см. CREDITS)
+const STEM_DB := [-7.0, -7.0]
 # телефон: два готовых микса (спокойный и боевой) вместо четырёх слоёв
-const LITE_STEMS := ["m_calm", "m_battle"]
-const LITE_DB := [-7.0, -8.0]   # потолок каждого слоя: музыка остаётся под эффектами
+const LITE_STEMS := ["m_siege", "m_dungeon"]
+const LITE_DB := [-7.0, -7.0]   # потолок каждого слоя: музыка остаётся под эффектами
 
 # имя -> [группа, приоритет 0..3, громкость дБ, разброс высоты]
 const SOUNDS := {
@@ -71,7 +71,7 @@ var _streams := {}
 var _music: Array = []      # AudioStreamPlayer на слой
 var _pool: Array = []       # [{p, group, prio, t0}]
 var _last := {}             # группа -> время последнего запуска
-var _mix := [0.0, 0.0, 0.0, 0.0]   # текущие громкости слоёв 0..1
+var _mix := [0.0, 0.0]   # текущие громкости слоёв 0..1
 var _battle := 0.0
 var _duck := 0.0
 var _duck_hold := 0.0
@@ -631,35 +631,21 @@ func _update_music(delta: float) -> void:
 	if _ended:
 		target = 0.0
 	_battle = move_toward(_battle, target, delta * (0.5 if target > _battle else 0.14))
-	var tension: float = clamp((float(g.tier) - 1.0) / 3.0, 0.0, 1.0)
-	var want: Array
-	var db: Array = STEM_DB
-	if lite:
-		# два готовых микса: спокойный всегда звучит, боевой вплывает на волне и держится на высоком тире
-		db = LITE_DB
-		want = [
-			(0.95 - 0.7 * _battle) if not _ended else 0.5,
-			0.0 if _ended else max(_battle, tension * 0.35),
-		]
-	else:
-		want = [
-			0.95 if not _ended else 0.5,
-			(0.95 - 0.5 * _battle) if not _ended else 0.25,
-			0.0 if _ended else max(tension * 0.6, _battle),
-			0.0 if _ended else _battle * (0.7 + 0.3 * tension),
-		]
-	var lead: float = _music[0].get_playback_position()
+	var db: Array = LITE_DB if lite else STEM_DB
+	# у Маяка играет «осада» (на большой волне чуть громче), в подземелье только «подземелье»
+	var below: bool = g.dungeon
+	var want: Array = [
+		0.0 if below else ((0.8 + 0.2 * _battle) if not _ended else 0.45),
+		(0.95 if not _ended else 0.45) if below else 0.0,
+	]
 	for i in _music.size():
 		_mix[i] = move_toward(_mix[i], want[i], delta * 0.35)
 		var p: AudioStreamPlayer = _music[i]
 		p.volume_db = db[i] + linear_to_db(max(_mix[i], 0.0001)) if _mix[i] > 0.001 else -80.0
 		# тихий слой не декодируем: на телефоне каждый стрим Vorbis — нагрузка на главный поток.
-		# Просыпаясь, слой встаёт на позицию ведущего, иначе ритм разъедется.
 		var silent: bool = _mix[i] <= 0.001 and want[i] <= 0.001
 		if p.stream_paused != silent:
 			p.stream_paused = silent
-			if not silent and i > 0:
-				p.seek(lead)
 	# дакинг музыки
 	if _duck_hold > 0.0:
 		_duck_hold -= delta
