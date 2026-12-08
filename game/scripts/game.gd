@@ -856,6 +856,14 @@ func ensure_dun_shop() -> void:
 		dun_shops.append(sh)
 
 
+## Лавка у костра подземелья: открывается, когда горит костёр (общий код хоста и гостя).
+func ensure_dun_shop() -> void:
+	if dun_fire and not dun_shop:
+		dun_shop = true
+		var sh := add_shop(DUN_FIRE + Vector2(0, -100.0), "Лавка у костра", 150.0)
+		sh.spot = -1
+
+
 func step_dungeon(delta: float) -> void:
 	ensure_dun_shop()
 	# коридор следующей комнаты заселяем, когда герой в него вошёл
