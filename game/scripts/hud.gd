@@ -1997,7 +1997,13 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 		learn_badges.append([learn_id, c, r])
 	draw_circle(c + Vector2(0, 4), r + 4, Color(0, 0, 0, 0.4))
 	draw_circle(c, r + 4, Color(0.12, 0.09, 0.15))
+	var ec := elem_col(icon)
 	draw_circle(c, r, Color(0.18, 0.22, 0.32) if icon == "recall" else Color(0.25, 0.19, 0.3))
+	if icon != "recall":
+		# цветная плашка по стихии героя: мягкий градиент к центру и тонкая рамка
+		draw_circle(c, r, Color(ec, 0.55))
+		draw_circle(c + Vector2(-r * 0.2, -r * 0.25), r * 0.55, Color(ec.lightened(0.25), 0.3))
+		draw_arc(c, r - 1.5, 0, TAU, 48, Color(ec, 0.9), 3, true)
 	if locked_lvl > 0:
 		icon_tex(icon, c, r * 1.15, Color(0.6, 0.58, 0.62, 0.5))
 		draw_circle(c, r, Color(0, 0, 0, 0.5))
@@ -2123,6 +2129,16 @@ func learn_badge(id: String, c: Vector2, r: float) -> void:
 
 
 var icon_cache := {}
+## Цвет плашки умения по стихии героя (ключ → иконка умения героя).
+const ELEM_COL := {"signal": "f2c14e", "smith": "e0703a", "weaver": "6fb7d6", "bellringer": "d9b44a", "harpooner": "3f8fc4", "ashbearer": "e5532d", "mistblade": "8a6fd1", "houndmaster": "7bb35a", "gunner": "c28a4a", "stormcaller": "5cc8f0"}
+var elem_by_icon := {}
+func elem_col(icon: String) -> Color:
+	if elem_by_icon.is_empty():
+		for k in game.C_heroes.heroes:
+			for a in game.C_heroes.heroes[k].abilities:
+				elem_by_icon[String(a.get("icon", a.type))] = Color.html(ELEM_COL.get(k, "888888"))
+	return elem_by_icon.get(icon, Color(0.45, 0.35, 0.55))
+
 ## Иконка из assets/icons/<name>.svg (белая, красится цветом). false — файла нет.
 func icon_tex(name: String, c: Vector2, sz: float, col: Color) -> bool:
 	if not icon_cache.has(name):

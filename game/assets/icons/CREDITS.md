@@ -12,6 +12,8 @@
 | `hammer.svg` | warhammer | Delapouite |
 | `wall.svg` | stone-wall | Delapouite |
 | `anvil.svg` | anvil-impact | Lorc |
+| `thor_hammer.svg` | thor-hammer | Delapouite |
+| `ifrit.svg` | ifrit | Lorc |
 | `temper.svg` | anvil | Lorc |
 | `veil.svg` | fog | Delapouite |
 | `thrall.svg` | ghost-ally | Lorc |
