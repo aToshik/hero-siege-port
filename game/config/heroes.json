@@ -15,7 +15,7 @@
       "start": {"power": 22, "agility": 38, "radiance": 20},
       "per_level": {"power": 6, "agility": 13, "radiance": 6},
       "base_hp": 100,
-      "attack_range": 170,
+      "attack_range": 195,
       "base_attack_cd": 1.0,
       "abilities": [
         {"id": "flare", "slot": "q", "name": "Сигнальная ракета", "icon": "flare", "type": "line",
@@ -77,7 +77,7 @@
       "start": {"power": 18, "agility": 22, "radiance": 40},
       "per_level": {"power": 5, "agility": 7, "radiance": 13},
       "base_hp": 100,
-      "attack_range": 160,
+      "attack_range": 185,
       "base_attack_cd": 1.2,
       "abilities": [
         {"id": "veil", "slot": "q", "name": "Вязкая пелена", "icon": "veil", "type": "zone",
@@ -110,7 +110,7 @@
       "per_level": {"power": 6, "agility": 6, "radiance": 13},
       "base_hp": 140,
       "base_armor": 4,
-      "attack_range": 150,
+      "attack_range": 172,
       "base_attack_cd": 1.2,
       "abilities": [
         {"id": "soundwave", "slot": "q", "name": "Звуковая волна", "icon": "wave", "type": "cone",
@@ -174,7 +174,7 @@
       "start": {"power": 22, "agility": 16, "radiance": 42},
       "per_level": {"power": 6, "agility": 5, "radiance": 14},
       "base_hp": 100,
-      "attack_range": 160,
+      "attack_range": 185,
       "base_attack_cd": 1.15,
       "abilities": [
         {"id": "puddle", "slot": "q", "name": "Горящая лужа", "icon": "puddle", "type": "zone",
@@ -267,7 +267,7 @@
       "main_stat": "power",
       "start": {"power": 38, "agility": 20, "radiance": 22},
       "per_level": {"power": 13, "agility": 5, "radiance": 7},
-      "base_hp": 140, "base_damage": 13, "attack_range": 170, "base_attack_cd": 1.03,
+      "base_hp": 140, "base_damage": 13, "attack_range": 195, "base_attack_cd": 1.03,
       "base_armor": 2, "cleave": {"pct": 0.35, "radius": 55},
       "abilities": [
         {"id": "shell", "slot": "q", "name": "Тяжёлое ядро", "icon": "shell", "type": "heavy_shot",
@@ -299,7 +299,7 @@
       "main_stat": "radiance",
       "start": {"power": 20, "agility": 22, "radiance": 38},
       "per_level": {"power": 5, "agility": 7, "radiance": 13},
-      "base_hp": 100, "attack_range": 170, "base_attack_cd": 1.1,
+      "base_hp": 100, "attack_range": 195, "base_attack_cd": 1.1,
       "abilities": [
         {"id": "chain_lightning", "slot": "q", "name": "Цепная молния", "icon": "chain", "type": "chain",
          "desc": "Молния скачет между тварями, теряя 8% урона за скачок",

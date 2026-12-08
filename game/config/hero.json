@@ -22,7 +22,7 @@
   "hp_per_power": 2.5,
   "base_damage": 12,
   "damage_per_main": 0.35,
-  "attack_range": 170,
+  "attack_range": 195,
   "base_attack_cd": 1.0,
   "attack_speed_per_agility": 0.004,
   "attack_speed_cap": 3.0,
