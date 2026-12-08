@@ -659,6 +659,38 @@ func panel(r: Rect2, radius := 10, border := GOLD, bg := PANEL, bw := 2) -> void
 	draw_style_box(sbox(Color.TRANSPARENT, Color(border, 0.25), 1, max(radius - 3, 0), 0, false), r.grow(-4))
 
 
+## Подземелье: вместо полоски Маяка — босс рядом (имя, HP, режим) или подсказка про костры.
+func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
+	var gold_x := R - 58 - 300.0
+	var lw: float = min(440.0, gold_x - 12 - (hp_r.end.x + 16))
+	var lr := Rect2(clamp(get_viewport_rect().size.x / uk / 2 - lw / 2, hp_r.end.x + 16, gold_x - 12 - lw), T, lw, 70)
+	var me = game.local_hero()
+	var boss = game.dun_boss_near(me.pos) if me else null
+	var inv: bool = (game.dun_bs & 1) != 0
+	var rage: bool = (game.dun_bs & 2) != 0
+	panel(lr, 14, Color(0.95, 0.4, 0.3) if rage else (GOLD_HI if inv else GOLD))
+	if boss == null:
+		var rooms: int = game.dun_cleared
+		var msg := "Подземелье · боссов повержено %d из %d" % [rooms, game.DUN_ROOMS]
+		if rooms >= game.DUN_ROOMS:
+			msg = "Все боссы повержены: к порталу!"
+		text_c(Vector2(lr.get_center().x, T + 40), msg, 17, INK)
+		return
+	var room: int = clampi(int((boss.pos.x - game.DUN_X0) / game.DUN_PERIOD), 0, game.DUN_ROOMS - 1)
+	var nm: String = String(game.C_dun.rooms[room].boss.name)
+	text_c(Vector2(lr.get_center().x, T + 24), nm, 19, GOLD_HI)
+	var col := Color(0.85, 0.25, 0.2) if rage else (Color(0.95, 0.85, 0.4) if inv else Color(0.8, 0.3, 0.25))
+	gem_bar(Rect2(lr.position.x + 14, T + 34, lw - 28, 16), boss.hp / max(boss.max_hp, 1.0), col)
+	text_c(Vector2(lr.get_center().x, T + 47), "%d / %d" % [int(boss.hp), int(boss.max_hp)], 12, INK)
+	var mode := ""
+	if inv:
+		mode = "НЕУЯЗВИМ"
+	elif rage:
+		mode = "В ЯРОСТИ"
+	if mode != "":
+		text_c(Vector2(lr.get_center().x, T + 66), mode, 14, Color(1.0, 0.9, 0.5) if inv else Color(1.0, 0.5, 0.4))
+
+
 func gem_bar(r: Rect2, v: float, col: Color, back := Color(0.05, 0.04, 0.07)) -> void:
 	draw_style_box(sbox(back, Color(GOLD, 0.8), 2, int(r.size.y / 2)), r)
 	var w: float = (r.size.x - 6) * clamp(v, 0.0, 1.0)
@@ -840,42 +872,45 @@ func _draw_p() -> void:
 		gem_bar(Rect2(dr.position.x + 34, T + 116, dr.size.x - 46, 12), me.dark / 100.0, Color(0.55, 0.3, 0.95))
 		text(Vector2(dr.position.x + 34, T + 143), tip, 13, Color(0.85, 0.78, 1.0) if lvl < 3 else Color(1.0, 0.6, 0.85))
 
-	# --- Центр: Свет Маяка ---
-	var ratio: float = clamp(game.light / game.light_max, 0, 1)
-	# между панелью героя и баром золота (на узких экранах бар сжимается)
-	var gold_x := R - 58 - 300.0
-	var lw: float = min(380.0, gold_x - 12 - (hp_r.end.x + 16))
-	var lr := Rect2(clamp(S.x / 2 - lw / 2, hp_r.end.x + 16, gold_x - 12 - lw), T, lw, 70)
-	panel(lr, 14, MIST if game.storm else GOLD)
-	lighthouse_icon(Vector2(lr.position.x + 30, T + 34), ratio)
-	gem_bar(Rect2(lr.position.x + 56, T + 12, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
-	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 29), "%d" % int(game.light), 15, Color(0.15, 0.08, 0.02) if ratio > 0.5 else INK)
-	var to_wave: float = game.next_wave_at - game.time
-	var sub := "%s · угроза %d · волна %d через %s" % [game.fmt_time(game.time), game.tier, game.wave_n + 1, game.fmt_time(ceil(to_wave))]
-	if game.storm:
-		sub = "ШТОРМ · погасите гнездо до %s" % game.fmt_time(game.C_tl.storm_deadline)
-	var wme = game.local_hero()
-	var wb: int = wme.slot if wme else 0
-	if game.wing_open[wb]:
-		# крыло открыто: цель — костёр в конце тёмного пути
-		if game.fire[wb] >= 1.0:
-			sub = "Костёр горит · ждём остальных"
-		elif game.shadow_state[wb] == 1:
-			sub = "Тень · бей её в свете жаровен"
-		else:
-			sub = "Тёмный путь · зажги костёр в конце" if not game.torch_lit[wb] else "Факел горит · дальше костёр"
-	text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 58), sub, 16, MIST.lightened(0.4) if game.storm else INK)
-	# Тень своего крыла: полоса здоровья под Маяком; щит во тьме — серая рамка, на свету — яркая
-	for su in game.enemies:
-		if su.kind == "shadow" and su.bridge == wb:
-			var exposed: bool = game.shadow_exposed(su)
-			var srr := Rect2(lr.position.x, T + 76, lw, 34)
-			panel(srr, 10, MIST if exposed else Color(0.4, 0.38, 0.45))
-			text(Vector2(srr.position.x + 12, T + 99), "Тень", 16, MIST.lightened(0.3))
-			gem_bar(Rect2(srr.position.x + 60, T + 85, lw - 72, 16), su.hp / max(su.max_hp, 1.0), Color(0.6, 0.25, 0.95) if exposed else Color(0.35, 0.3, 0.45))
-			if not exposed:
-				text_c(Vector2(srr.position.x + 60 + (lw - 72) / 2, T + 98), "щит · нужен свет", 12, INK)
-			break
+	# --- Центр: в подземелье босс (имя, HP, режим), иначе Свет Маяка ---
+	if game.dungeon:
+		draw_boss_bar(hp_r, R, T)
+	else:
+		var ratio: float = clamp(game.light / game.light_max, 0, 1)
+		# между панелью героя и баром золота (на узких экранах бар сжимается)
+		var gold_x := R - 58 - 300.0
+		var lw: float = min(380.0, gold_x - 12 - (hp_r.end.x + 16))
+		var lr := Rect2(clamp(S.x / 2 - lw / 2, hp_r.end.x + 16, gold_x - 12 - lw), T, lw, 70)
+		panel(lr, 14, MIST if game.storm else GOLD)
+		lighthouse_icon(Vector2(lr.position.x + 30, T + 34), ratio)
+		gem_bar(Rect2(lr.position.x + 56, T + 12, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
+		text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 29), "%d" % int(game.light), 15, Color(0.15, 0.08, 0.02) if ratio > 0.5 else INK)
+		var to_wave: float = game.next_wave_at - game.time
+		var sub := "%s · угроза %d · волна %d через %s" % [game.fmt_time(game.time), game.tier, game.wave_n + 1, game.fmt_time(ceil(to_wave))]
+		if game.storm:
+			sub = "ШТОРМ · погасите гнездо до %s" % game.fmt_time(game.C_tl.storm_deadline)
+		var wme = game.local_hero()
+		var wb: int = wme.slot if wme else 0
+		if game.wing_open[wb]:
+			# крыло открыто: цель — костёр в конце тёмного пути
+			if game.fire[wb] >= 1.0:
+				sub = "Костёр горит · ждём остальных"
+			elif game.shadow_state[wb] == 1:
+				sub = "Тень · бей её в свете жаровен"
+			else:
+				sub = "Тёмный путь · зажги костёр в конце" if not game.torch_lit[wb] else "Факел горит · дальше костёр"
+		text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 58), sub, 16, MIST.lightened(0.4) if game.storm else INK)
+		# Тень своего крыла: полоса здоровья под Маяком; щит во тьме — серая рамка, на свету — яркая
+		for su in game.enemies:
+			if su.kind == "shadow" and su.bridge == wb:
+				var exposed: bool = game.shadow_exposed(su)
+				var srr := Rect2(lr.position.x, T + 76, lw, 34)
+				panel(srr, 10, MIST if exposed else Color(0.4, 0.38, 0.45))
+				text(Vector2(srr.position.x + 12, T + 99), "Тень", 16, MIST.lightened(0.3))
+				gem_bar(Rect2(srr.position.x + 60, T + 85, lw - 72, 16), su.hp / max(su.max_hp, 1.0), Color(0.6, 0.25, 0.95) if exposed else Color(0.35, 0.3, 0.45))
+				if not exposed:
+					text_c(Vector2(srr.position.x + 60 + (lw - 72) / 2, T + 98), "щит · нужен свет", 12, INK)
+				break
 
 	# --- Справа сверху: золото и служебные кнопки ---
 	var top_w := 300.0
@@ -932,7 +967,8 @@ func _draw_p() -> void:
 		ability("passive", Vector2(spots[0][0].x - 118, B - 46), 32.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
 	# ряд действий
 	# «К Маяку» — слева сверху под рядом вещей (просьба пользователя 2026-12-06), кулдаун как у умений
-	ability("recall", Vector2(L + 38, T + 200), 38, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall", 0, 1)
+	if not game.dungeon:
+		ability("recall", Vector2(L + 38, T + 200), 38, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall", 0, 1)
 	for lb in learn_badges:
 		learn_badge(lb[0], lb[1], lb[2])
 	learn_badges.clear()

@@ -47,12 +47,12 @@ const DUN_ROOMS := 4
 const DUN_CX := 9000.0
 const DUN_CY := 9000.0
 const DUN_C := Vector2(DUN_CX, DUN_CY)
-const DUN_CORR := 700.0                # длина коридора перед комнатой
-const DUN_ROOM := 600.0                # длина комнаты
+const DUN_CORR := 800.0                # длина коридора перед комнатой
+const DUN_ROOM := 900.0                # длина комнаты
 const DUN_PERIOD := DUN_CORR + DUN_ROOM
 const DUN_LEN := DUN_PERIOD * DUN_ROOMS
-const DUN_HW := 330.0                  # полуширина комнаты
-const DUN_CHW := 150.0                 # полуширина коридора
+const DUN_HW := 500.0                  # полуширина комнаты
+const DUN_CHW := 240.0                 # полуширина коридора
 const DUN_X0 := DUN_CX - DUN_LEN / 2.0
 const DUN_IN := Vector2(DUN_X0 + 140.0, DUN_CY)
 const DUN_OUT := Vector2(DUN_X0 + DUN_LEN - 120.0, DUN_CY)
@@ -69,7 +69,7 @@ static func dun_fire_pos(i: int) -> Vector2:
 
 
 static func dun_boss_pos(i: int) -> Vector2:
-	return Vector2(dun_room_x(i) + 430.0, DUN_CY)
+	return Vector2(dun_room_x(i) + 600.0, DUN_CY)
 
 
 const PORTAL_HOLD := 1.5   # сколько секунд все стоят в порталах до перехода
@@ -101,6 +101,7 @@ var open_bridges: Array = [true, false, false, false]
 var portal_t := 0.0
 var dun_shops: Array = []   # лавки у костров подземелья (добавляются по мере dun_cleared, у хоста и гостя)
 var dun_cleared := 0    # сколько боссов подземелья убито (столько костров горит; 4 — выход открыт)
+var dun_bs := 0         # состояние босса для HUD: бит 1 — неуязвим, бит 2 — ярость (синхронизируется)
 var dun_spawned := 0    # у хоста: сколько комнат с коридорами уже заселено
 var C_dun: Dictionary
 var dungeon := false   # герои в подземелье: мир Маяка заморожен, волн нет
@@ -704,6 +705,13 @@ func debug_dungeon(n: int) -> void:
 	enter_dungeon()
 	dun_cleared = n
 	ensure_dun_shop()
+	if n >= DUN_ROOMS:   # превью выхода: все боссы убиты, герой у портала
+		dun_cleared = DUN_ROOMS
+		ensure_dun_shop()
+		enemies.clear()
+		for h in heroes:
+			h.pos = DUN_OUT - Vector2(260.0, 0.0)
+		return
 	dun_spawned = n + 1
 	enemies.clear()
 	spawn_dungeon_room(n)
@@ -729,7 +737,7 @@ func make_dun_unit(kk: String, pos: Vector2, rc: Dictionary) -> Unit:
 	u.damage = tdata.damage * kd.damage_mult * float(C_en.get("damage_scale", 1.0)) * pm
 	u.range = kd.range
 	u.attack_cd = kd.attack_cd
-	u.speed = kd.speed * randf_range(0.9, 1.1)
+	u.speed = kd.speed * randf_range(0.9, 1.1) * float(rc.get("speed_mult", 1.0))
 	u.size = kd.size
 	u.gold = int(tdata.gold)
 	u.xp = int(tdata.xp)
@@ -764,7 +772,7 @@ func spawn_dungeon_room(i: int) -> void:
 	u.damage = tdata.damage * float(C_en.get("damage_scale", 1.0)) * float(bc.dmg_mult)
 	u.range = float(C_wv.range) + 6.0
 	u.attack_cd = float(C_wv.attack_cd)
-	u.speed = float(C_wv.speed) * 0.9
+	u.speed = float(C_wv.speed) * 0.9 * float(bc.get("speed_mult", 1.0))
 	u.size = float(bc.size)
 	u.gold = int(tdata.gold * float(bc.gold_mult))
 	u.xp = int(tdata.xp * float(bc.xp_mult))
@@ -774,7 +782,7 @@ func spawn_dungeon_room(i: int) -> void:
 	var nt := nm + int(bc.minions_ranged)
 	for k in nt:
 		var a := TAU * k / float(nt)
-		make_dun_unit("melee" if k < nm else "ranged", dun_boss_pos(i) + Vector2(cos(a), sin(a)) * 140.0, rc)
+		make_dun_unit("melee" if k < nm else "ranged", dun_boss_pos(i) + Vector2(cos(a), sin(a)) * 190.0, rc)
 
 
 ## Умения босса: slam (круг у босса), rain (круг под героем), summon (призыв).
@@ -874,6 +882,19 @@ func dungeon_boss_down(u: Unit) -> void:
 
 
 ## Лавки у горящих костров подземелья (общий код хоста и гостя).
+## Босс подземелья, которого видит HUD: ближайший к герою живой босс в пределах 900 (у гостя dboss нет, ищем по виду твари).
+func dun_boss_near(p: Vector2):
+	var best = null
+	var bd := 900.0
+	for u in enemies:
+		if u.kind == "wave" and u.size >= 30.0 and u.hp > 0.0:
+			var dd: float = u.pos.distance_to(p)
+			if dd < bd:
+				bd = dd
+				best = u
+	return best
+
+
 func ensure_dun_shop() -> void:
 	while dun_shops.size() < dun_cleared:
 		var sh := add_shop(dun_fire_pos(dun_shops.size()) + Vector2(0, -100.0), "Лавка у костра", 150.0)
@@ -906,9 +927,14 @@ func step_dungeon(delta: float) -> void:
 			n += 1
 		else:
 			ok = false
+	dun_bs = 0
 	for u in enemies.duplicate():
 		if u.dboss and u.hp > 0.0:
 			update_dboss(u, delta)
+			if u.inv_t > 0.0:
+				dun_bs |= 1
+			if u.phase >= 2:
+				dun_bs |= 2
 	if ok and n > 0 and dun_cleared >= DUN_ROOMS:
 		finish("win", "Все боссы подземелья побеждены (финальный босс с тремя фазами впереди)")
 
@@ -2218,6 +2244,8 @@ func spawn_guardian(p: Vector2, hp: float, dmg: float, dur: float) -> void:
 
 
 func recall() -> void:
+	if dungeon:
+		return   # из подземелья к Маяку не вернуться
 	if net_role == "guest":
 		remote_act.call("recall", null)
 		return
