@@ -65,7 +65,7 @@ static func dun_room_x(i: int) -> float:
 
 
 static func dun_fire_pos(i: int) -> Vector2:
-	return Vector2(dun_room_x(i) + 170.0, DUN_CY)
+	return Vector2(dun_room_x(i) + 110.0, DUN_CY - (DUN_HW - 130.0))   # левый верхний угол комнаты
 
 
 static func dun_boss_pos(i: int) -> Vector2:
@@ -306,6 +306,8 @@ class Unit:
 	var dboss := false     # босс подземелья (только у хоста)
 	var inv_t := 0.0       # босс: неуязвим ещё столько секунд
 	var phase := 0         # босс: фаза боя (0..2)
+	var rev_t := 0.0       # финальный босс: до восстания из мёртвых
+	var revived := false   # финальный босс уже восстал (ярость, едкий дым)
 	var droom := 0         # комната подземелья, которой принадлежит босс
 	var sk := {}           # босс: состояние умений {имя: {t, w, p}}
 	var wing := false      # тварь натиска в крыле: без героя рядом стоит во тьме, к Маяку не идёт
@@ -727,6 +729,7 @@ func make_dun_unit(kk: String, pos: Vector2, rc: Dictionary) -> Unit:
 	var tdata: Dictionary = C_en.tiers[clamp(tier + int(rc.tier_add), 1, C_en.tiers.size()) - 1]
 	var kd: Dictionary = C_en.kinds[kk]
 	var pm: float = float(rc.power_mult) * float(C_dun.get("mon_mult", 1.0))
+	var arm: float = float(C_dun.get("mon_armor_add", 0.0))
 	var np: int = n_players() - 1
 	var phm: float = 1.0 + float(C_dun.get("per_player_hp", 0.0)) * np
 	var pdm: float = 1.0 + float(C_dun.get("per_player_dmg", 0.0)) * np
@@ -735,8 +738,8 @@ func make_dun_unit(kk: String, pos: Vector2, rc: Dictionary) -> Unit:
 	u.tier = tier
 	u.max_hp = tdata.hp * kd.hp_mult * float(C_en.get("hp_scale", 1.0)) * pm * phm
 	u.hp = u.max_hp
-	u.reduction = tdata.reduction
-	u.mres = tdata.reduction
+	u.reduction = min(tdata.reduction + arm, 0.9)
+	u.mres = min(tdata.reduction + arm, 0.9)
 	u.damage = tdata.damage * kd.damage_mult * float(C_en.get("damage_scale", 1.0)) * pm * pdm
 	u.range = kd.range
 	u.attack_cd = kd.attack_cd
@@ -756,8 +759,10 @@ func spawn_dungeon_room(i: int) -> void:
 	var cx0: float = dun_room_x(i) - DUN_CORR
 	for pk in rc.packs:
 		var x: float = cx0 + DUN_CORR * float(pk.at)
-		for k in int(pk.melee) + int(pk.ranged):
-			var kk := "melee" if k < int(pk.melee) else "ranged"
+		var cm: float = 1.0 + float(C_dun.get("mon_count_per_player", 0.0)) * (n_players() - 1)
+		var pmel: int = ceili(float(pk.melee) * cm)
+		for k in pmel + ceili(float(pk.ranged) * cm):
+			var kk := "melee" if k < pmel else "ranged"
 			make_dun_unit(kk, Vector2(x + randf_range(-50, 50), DUN_CY + randf_range(-1, 1) * (DUN_CHW - 30.0)), rc)
 	var bc: Dictionary = rc.boss
 	var tdata: Dictionary = C_en.tiers[clamp(tier + int(rc.tier_add), 1, C_en.tiers.size()) - 1]
@@ -769,23 +774,24 @@ func spawn_dungeon_room(i: int) -> void:
 	u.wing = true
 	u.tier = tier
 	var bnp: int = n_players() - 1
-	u.max_hp = tdata.hp * float(C_en.get("hp_scale", 1.0)) * float(bc.hp_mult) * float(C_dun.get("boss_mult", 1.0)) \
+	u.max_hp = tdata.hp * float(C_en.get("hp_scale", 1.0)) * float(bc.hp_mult) * float(C_dun.get("boss_mult", 1.0)) * float(C_dun.boss_ramp[i]) \
 		* (1.0 + float(C_dun.get("per_player_hp", 0.0)) * bnp)
 	u.hp = u.max_hp
 	u.reduction = tdata.reduction
 	u.mres = tdata.reduction
-	u.damage = tdata.damage * float(C_en.get("damage_scale", 1.0)) * float(bc.dmg_mult) * float(C_dun.get("boss_mult", 1.0)) \
+	u.damage = tdata.damage * float(C_en.get("damage_scale", 1.0)) * float(bc.dmg_mult) * float(C_dun.get("boss_mult", 1.0)) * float(C_dun.boss_ramp[i]) \
 		* (1.0 + float(C_dun.get("per_player_dmg", 0.0)) * bnp)
 	u.range = float(C_wv.range) + 6.0
-	u.attack_cd = float(C_wv.attack_cd)
-	u.speed = float(C_wv.speed) * 0.9 * float(bc.get("speed_mult", 1.0))
+	u.attack_cd = float(C_wv.attack_cd) / float(C_dun.get("boss_atk_k", 1.0))
+	u.speed = float(C_wv.speed) * 0.9 * float(bc.get("speed_mult", 1.0)) * float(C_dun.get("boss_speed_k", 1.0))
 	u.size = float(bc.size)
 	u.gold = int(tdata.gold * float(bc.gold_mult))
 	u.xp = int(tdata.xp * float(bc.xp_mult))
 	u.pos = dun_boss_pos(i)
 	add_unit(u, 0)
-	var nm := int(bc.minions_melee)
-	var nt := nm + int(bc.minions_ranged)
+	var mcm: float = 1.0 + float(C_dun.get("mon_count_per_player", 0.0)) * (n_players() - 1)
+	var nm := ceili(float(bc.minions_melee) * mcm)
+	var nt := nm + ceili(float(bc.minions_ranged) * mcm)
 	for k in nt:
 		var a := TAU * k / float(nt)
 		make_dun_unit("melee" if k < nm else "ranged", dun_boss_pos(i) + Vector2(cos(a), sin(a)) * 190.0, rc)
@@ -796,6 +802,20 @@ func spawn_dungeon_room(i: int) -> void:
 func update_dboss(u: Unit, delta: float) -> void:
 	var rc: Dictionary = C_dun.rooms[u.droom]
 	var bc: Dictionary = rc.boss
+	if u.rev_t > 0.0:   # восстаёт из мёртвых: стоит неподвижно и неуязвим
+		u.rev_t -= delta
+		u.stun_t = max(u.stun_t, 0.2)
+		if u.rev_t <= 0.0:
+			var rv: Dictionary = C_dun.revive
+			u.revived = true
+			u.inv_t = 0.0
+			u.hp = u.max_hp * float(rv.hp_frac)
+			u.speed *= float(rv.speed_k)
+			u.attack_cd /= float(rv.atk_k)
+			u.sk.clear()
+			announce("Король поднялся вновь, и комнату наполняет едкий дым!")
+			fx.append({"type": "ring", "p": u.pos, "r": 320, "t": 1.0, "max": 1.0, "col": Color(0.5, 1.0, 0.3)})
+		return
 	if nearest_hero(u.pos, AGGRO_R * 1.5) == null:
 		return
 	# фазы (босс последней комнаты): по доле HP; фаза меняет набор умений и может дать щит-неуязвимость
@@ -815,6 +835,10 @@ func update_dboss(u: Unit, delta: float) -> void:
 		bc = bc.duplicate()
 		bc.merge(cur, true)
 		rage = float(cur.get("rage", 1.0))
+		if u.revived:
+			rage = float(C_dun.revive.rage)
+			if bc.has("summon_n"):
+				bc["summon_n"] = int(bc.summon_n) + int(C_dun.revive.summon_add)
 		if u.inv_t > 0.0:
 			u.inv_t -= delta
 			if int(u.inv_t * 2.0) != int((u.inv_t + delta) * 2.0):
@@ -832,7 +856,7 @@ func update_dboss(u: Unit, delta: float) -> void:
 			if st.w <= 0.0:
 				st.t = float(bc[sn + "_every"]) * rage
 				var r: float = float(bc[sn + "_r"])
-				var frac: float = float(bc[sn + "_hp_frac"])
+				var frac: float = float(bc[sn + "_hp_frac"]) * float(C_dun.get("skill_dmg_mult", 1.0))
 				for h in heroes:
 					if h.dead <= 0.0 and h.pos.distance_to(st.p) < r + 14.0:
 						use_hero(h)
@@ -902,10 +926,12 @@ func dun_boss_near(p: Vector2):
 
 
 func ensure_dun_shop() -> void:
-	while dun_shops.size() < dun_cleared:
-		var sh := add_shop(dun_fire_pos(dun_shops.size()) + Vector2(0, -100.0), "Лавка у костра", 150.0)
+	while dun_shops.size() < DUN_ROOMS:   # лавки стоят сразу, но молчат, пока босс комнаты жив
+		var sh := add_shop(dun_fire_pos(dun_shops.size()) + Vector2(200.0, 0.0), "Лавка у костра", 150.0)
 		sh.spot = -1
 		dun_shops.append(sh)
+	for k in dun_shops.size():
+		dun_shops[k].off = k >= dun_cleared
 
 
 func step_dungeon(delta: float) -> void:
@@ -941,6 +967,13 @@ func step_dungeon(delta: float) -> void:
 				dun_bs |= 1
 			if u.phase >= 2:
 				dun_bs |= 2
+			if u.revived:
+				dun_bs |= 6   # ярость и едкий дым
+				for h in heroes:
+					if h.dead <= 0.0 and h.pos.x >= dun_room_x(u.droom) - 20.0:
+						use_hero(h)
+						hero_take_damage(d.max_hp * float(C_dun.revive.smoke_dps_frac) * delta)
+				use_hero(local_hero())
 	if ok and n > 0 and dun_cleared >= DUN_ROOMS:
 		finish("win", "Все боссы подземелья побеждены (финальный босс с тремя фазами впереди)")
 
@@ -1846,6 +1879,10 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 		if target.kind == "shadow" and not shadow_exposed(target):
 			amount *= float(C_wing.shadow.dark_shield)  # во тьме Тень под щитом
 		var dealt: float = amount * (1.0 - (target.reduction if kind == "phys" else target.mres))
+		if target.dboss and kind == "magic":   # каждый босс на 50% стойкий к одной стихии героев
+			var el: String = String(C_dun.hero_elem.get(hero_key, ""))
+			if el != "" and el == String(C_dun.rooms[target.droom].boss.get("resist", "")):
+				dealt *= 1.0 - float(C_dun.resist_pct)
 		target.hp -= dealt
 		if kind == "magic" and d.get("spell_vamp", 0.0) > 0.0 and hero_dead <= 0.0:
 			hero_hp = min(hero_hp + dealt * d.spell_vamp, d.max_hp)  # вампиризм умений (Янтарная лампада)
@@ -1853,7 +1890,14 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 		target.aggro = true
 		target.last_hit = H.slot
 		if target.hp <= 0.0:
-			kill(target)
+			if target.dboss and target.droom == DUN_ROOMS - 1 and not target.revived:
+				target.hp = 1.0   # финальный босс падает, но через 3 секунды восстаёт
+				target.rev_t = float(C_dun.revive.delay)
+				target.inv_t = target.rev_t + 0.5
+				announce("Король пал… но тьма не отпускает его!")
+				fx.append({"type": "ring", "p": target.pos, "r": 200, "t": 0.8, "max": 0.8, "col": Color(0.6, 0.2, 0.9)})
+			else:
+				kill(target)
 	elif target is Dictionary and target.has("bridge"):
 		var ns: Dictionary = target
 		if ns.hp <= 0.0:
@@ -2012,6 +2056,8 @@ func add_shop(pos: Vector2, name := "Лавка", use_r := SHOP_USE_R) -> Dictio
 func nearest_shop(p: Vector2) -> Dictionary:
 	var best := {}
 	for sh in shops:
+		if sh.get("off", false):
+			continue
 		if best.is_empty() or p.distance_to(sh.pos) < p.distance_to(best.pos):
 			best = sh
 	return best
