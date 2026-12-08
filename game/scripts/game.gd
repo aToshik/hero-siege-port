@@ -84,6 +84,7 @@ var local_slot := 0       # чей герой у этого экрана
 var open_bridges: Array = [true, false, false, false]
 # Крыло за гнездом моста b (config/wing.json): открыто после гнезда; факел; костёр (0..1 разжигание, 1 — горит)
 var portal_t := 0.0
+var dun_shop := false   # лавка у костра подземелья добавлена (и у хоста, и у гостя, когда dun_fire)
 var dun_fire := false   # босс комнаты убит, костёр горит, выход открыт
 var C_dun: Dictionary
 var dungeon := false   # герои в подземелье: мир Маяка заморожен, волн нет
@@ -772,7 +773,16 @@ func dungeon_boss_down(u: Unit) -> void:
 	announce("Страж пал, костёр горит! Идите к светящемуся кругу")
 
 
+## Лавка у костра подземелья: открывается, когда горит костёр (общий код хоста и гостя).
+func ensure_dun_shop() -> void:
+	if dun_fire and not dun_shop:
+		dun_shop = true
+		var sh := add_shop(DUN_FIRE + Vector2(0, -100.0), "Лавка у костра", 150.0)
+		sh.spot = -1
+
+
 func step_dungeon(delta: float) -> void:
+	ensure_dun_shop()
 	read_local_input()
 	for h in heroes:
 		use_hero(h)

@@ -195,6 +195,7 @@ func apply(g, data: PackedByteArray) -> void:
 	g.paused = (sb & 0x80) != 0
 	g.dungeon = (sb & 0x40) != 0
 	g.dun_fire = (sb & 0x20) != 0
+	g.ensure_dun_shop()
 	g.state = STATES[clamp(sb & 0x1f, 0, 2)]
 	g.tier = b.get_u8()
 	g.wave_n = b.get_u8()

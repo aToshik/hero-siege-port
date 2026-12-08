@@ -55,6 +55,7 @@ var env: Environment
 var gore: Node3D          # кровь: брызги и лужи (gore.gd), выключается в меню
 var spellfx: Node3D       # эффекты умений, тряска экрана, вспышки (spellfx.gd)
 var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
+var dun_shop_built := false
 var dun_built := false
 var dun_fire_node: Node3D
 var dun_exit_node: Node3D
@@ -387,6 +388,12 @@ const SHOP_SCALE := 2.1
 ## Лавки не на площади (будущие костры) получают здание здесь же.
 func build_shops() -> void:
 	for sh in game.shops:
+		build_shop(sh)
+
+
+## Здание и круг торговли одной лавки (лавки подземелья добавляются позже, update_world).
+func build_shop(sh: Dictionary) -> void:
+	if true:
 		if int(sh.spot) < 0:
 			put("res://assets/env/building_market_yellow.gltf", to3(sh.pos, 0.0), SHOP_SCALE, 0.0)
 		var disc := MeshInstance3D.new()
@@ -1922,6 +1929,9 @@ func update_world(delta: float) -> void:
 	if game.dungeon:
 		if not dun_built:
 			build_dungeon()
+		if game.dun_shop and not dun_shop_built:
+			dun_shop_built = true
+			build_shop(game.shops[game.shops.size() - 1])
 		dun_fire_node.visible = game.dun_fire
 		dun_exit_node.visible = game.dun_fire
 	for i in portal_glows.size():
