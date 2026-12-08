@@ -726,15 +726,18 @@ func debug_dungeon(n: int) -> void:
 func make_dun_unit(kk: String, pos: Vector2, rc: Dictionary) -> Unit:
 	var tdata: Dictionary = C_en.tiers[clamp(tier + int(rc.tier_add), 1, C_en.tiers.size()) - 1]
 	var kd: Dictionary = C_en.kinds[kk]
-	var pm: float = float(rc.power_mult)
+	var pm: float = float(rc.power_mult) * float(C_dun.get("mon_mult", 1.0))
+	var np: int = n_players() - 1
+	var phm: float = 1.0 + float(C_dun.get("per_player_hp", 0.0)) * np
+	var pdm: float = 1.0 + float(C_dun.get("per_player_dmg", 0.0)) * np
 	var u := Unit.new()
 	u.kind = kk
 	u.tier = tier
-	u.max_hp = tdata.hp * kd.hp_mult * float(C_en.get("hp_scale", 1.0)) * pm
+	u.max_hp = tdata.hp * kd.hp_mult * float(C_en.get("hp_scale", 1.0)) * pm * phm
 	u.hp = u.max_hp
 	u.reduction = tdata.reduction
 	u.mres = tdata.reduction
-	u.damage = tdata.damage * kd.damage_mult * float(C_en.get("damage_scale", 1.0)) * pm
+	u.damage = tdata.damage * kd.damage_mult * float(C_en.get("damage_scale", 1.0)) * pm * pdm
 	u.range = kd.range
 	u.attack_cd = kd.attack_cd
 	u.speed = kd.speed * randf_range(0.9, 1.1) * float(rc.get("speed_mult", 1.0))
@@ -765,11 +768,14 @@ func spawn_dungeon_room(i: int) -> void:
 	u.droom = i
 	u.wing = true
 	u.tier = tier
-	u.max_hp = tdata.hp * float(C_en.get("hp_scale", 1.0)) * float(bc.hp_mult)
+	var bnp: int = n_players() - 1
+	u.max_hp = tdata.hp * float(C_en.get("hp_scale", 1.0)) * float(bc.hp_mult) * float(C_dun.get("boss_mult", 1.0)) \
+		* (1.0 + float(C_dun.get("per_player_hp", 0.0)) * bnp)
 	u.hp = u.max_hp
 	u.reduction = tdata.reduction
 	u.mres = tdata.reduction
-	u.damage = tdata.damage * float(C_en.get("damage_scale", 1.0)) * float(bc.dmg_mult)
+	u.damage = tdata.damage * float(C_en.get("damage_scale", 1.0)) * float(bc.dmg_mult) * float(C_dun.get("boss_mult", 1.0)) \
+		* (1.0 + float(C_dun.get("per_player_dmg", 0.0)) * bnp)
 	u.range = float(C_wv.range) + 6.0
 	u.attack_cd = float(C_wv.attack_cd)
 	u.speed = float(C_wv.speed) * 0.9 * float(bc.get("speed_mult", 1.0))
