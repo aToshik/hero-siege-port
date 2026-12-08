@@ -3,32 +3,32 @@
  "rooms": [
   {
    "tier_add": 0,
-   "power_mult": 1.2,
+   "power_mult": 1.9,
    "packs": [
     {
      "at": 0.3,
-     "melee": 3,
+     "melee": 4,
      "ranged": 1
     },
     {
      "at": 0.62,
-     "melee": 3,
+     "melee": 4,
      "ranged": 2
     },
     {
      "at": 0.88,
-     "melee": 4,
+     "melee": 5,
      "ranged": 2
     }
    ],
    "boss": {
     "name": "Ржавый Страж",
-    "hp_mult": 22.0,
-    "dmg_mult": 2.0,
+    "hp_mult": 38,
+    "dmg_mult": 3.0,
     "size": 34,
     "gold_mult": 12,
     "xp_mult": 10,
-    "minions_melee": 4,
+    "minions_melee": 6,
     "minions_ranged": 2,
     "skills": [
      "slam"
@@ -36,50 +36,14 @@
     "slam_every": 6.0,
     "slam_wind": 1.0,
     "slam_r": 150,
-    "slam_hp_frac": 0.3
-   }
+    "slam_hp_frac": 0.3,
+    "speed_mult": 1.4
+   },
+   "speed_mult": 1.35
   },
   {
    "tier_add": 0,
-   "power_mult": 1.4,
-   "packs": [
-    {
-     "at": 0.3,
-     "melee": 3,
-     "ranged": 2
-    },
-    {
-     "at": 0.62,
-     "melee": 4,
-     "ranged": 2
-    },
-    {
-     "at": 0.88,
-     "melee": 4,
-     "ranged": 3
-    }
-   ],
-   "boss": {
-    "name": "Пепельная Вдова",
-    "hp_mult": 26.0,
-    "dmg_mult": 2.2,
-    "size": 32,
-    "gold_mult": 14,
-    "xp_mult": 12,
-    "minions_melee": 3,
-    "minions_ranged": 3,
-    "skills": [
-     "rain"
-    ],
-    "rain_every": 3.5,
-    "rain_wind": 1.2,
-    "rain_r": 110,
-    "rain_hp_frac": 0.25
-   }
-  },
-  {
-   "tier_add": 1,
-   "power_mult": 1.4,
+   "power_mult": 2.2,
    "packs": [
     {
      "at": 0.3,
@@ -88,8 +52,8 @@
     },
     {
      "at": 0.62,
-     "melee": 4,
-     "ranged": 3
+     "melee": 5,
+     "ranged": 2
     },
     {
      "at": 0.88,
@@ -98,13 +62,53 @@
     }
    ],
    "boss": {
+    "name": "Пепельная Вдова",
+    "hp_mult": 44,
+    "dmg_mult": 3.2,
+    "size": 32,
+    "gold_mult": 14,
+    "xp_mult": 12,
+    "minions_melee": 5,
+    "minions_ranged": 3,
+    "skills": [
+     "rain"
+    ],
+    "rain_every": 3.5,
+    "rain_wind": 1.2,
+    "rain_r": 110,
+    "rain_hp_frac": 0.25,
+    "speed_mult": 1.4
+   },
+   "speed_mult": 1.35
+  },
+  {
+   "tier_add": 1,
+   "power_mult": 2.6,
+   "packs": [
+    {
+     "at": 0.3,
+     "melee": 5,
+     "ranged": 2
+    },
+    {
+     "at": 0.62,
+     "melee": 5,
+     "ranged": 3
+    },
+    {
+     "at": 0.88,
+     "melee": 6,
+     "ranged": 3
+    }
+   ],
+   "boss": {
     "name": "Приливный Владыка",
-    "hp_mult": 30.0,
-    "dmg_mult": 2.4,
+    "hp_mult": 52,
+    "dmg_mult": 3.4,
     "size": 36,
     "gold_mult": 16,
     "xp_mult": 14,
-    "minions_melee": 3,
+    "minions_melee": 5,
     "minions_ranged": 2,
     "skills": [
      "slam",
@@ -116,37 +120,39 @@
     "slam_hp_frac": 0.3,
     "summon_every": 11.0,
     "summon_n": 3,
-    "summon_cap": 8
-   }
+    "summon_cap": 8,
+    "speed_mult": 1.4
+   },
+   "speed_mult": 1.35
   },
   {
    "tier_add": 1,
-   "power_mult": 1.6,
+   "power_mult": 3.0,
    "packs": [
     {
      "at": 0.3,
-     "melee": 4,
+     "melee": 5,
      "ranged": 3
     },
     {
      "at": 0.62,
-     "melee": 5,
+     "melee": 6,
      "ranged": 3
     },
     {
      "at": 0.88,
-     "melee": 5,
+     "melee": 6,
      "ranged": 4
     }
    ],
    "boss": {
     "name": "Безмолвный Король",
-    "hp_mult": 40.0,
-    "dmg_mult": 2.6,
+    "hp_mult": 70,
+    "dmg_mult": 3.6,
     "size": 40,
     "gold_mult": 20,
     "xp_mult": 18,
-    "minions_melee": 4,
+    "minions_melee": 6,
     "minions_ranged": 3,
     "skills": [
      "slam",
@@ -191,8 +197,10 @@
        "summon"
       ]
      }
-    ]
-   }
+    ],
+    "speed_mult": 1.4
+   },
+   "speed_mult": 1.35
   }
  ]
 }

@@ -6,7 +6,7 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 7
+const VERSION := 8
 const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone", "shadow"]
 const STATES := ["play", "win", "lose"]
 
@@ -58,6 +58,7 @@ func encode(g) -> PackedByteArray:
 	b.put_float(g.time)
 	b.put_u8(STATES.find(g.state) | (0x80 if g.paused else 0) | (0x40 if g.dungeon else 0))
 	b.put_u8(g.dun_cleared)
+	b.put_u8(g.dun_bs)
 	b.put_u8(g.tier)
 	b.put_u8(g.wave_n)
 	b.put_float(g.next_wave_at)
@@ -197,6 +198,7 @@ func apply(g, data: PackedByteArray) -> void:
 	g.dungeon = (sb & 0x40) != 0
 	g.state = STATES[clamp(sb & 0x3f, 0, 2)]
 	g.dun_cleared = b.get_u8()
+	g.dun_bs = b.get_u8()
 	g.ensure_dun_shop()
 	g.tier = b.get_u8()
 	g.wave_n = b.get_u8()

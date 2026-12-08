@@ -57,6 +57,10 @@ var spellfx: Node3D       # эффекты умений, тряска экран
 var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
 var dun_shops_built := 0
 var dun_torch: OmniLight3D   # факел героя в подземелье (иначе тьма непроглядная)
+var portal_fx: Array = []        # [{fx, rings}] порталы (арка + водоворот), animate_portals
+var dun_torches: Array = []      # позиции факелов подземелья (Vector3)
+var dun_torch_lights: Array = []
+var dun_torch_t := 0.0
 var dun_built := false
 var dun_fire_nodes: Array = []
 var dun_exit_node: Node3D
@@ -369,14 +373,11 @@ func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
 		var disc := cyl(pr, pr + 0.15, 0.16, 16, rune)
 		disc.position = p + Vector3(0, 0.06, 0)
 		add_child(disc)
-		var gm := StandardMaterial3D.new()
-		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		gm.albedo_color = Color(0.45, 0.75, 1.0)
-		var glow := cyl(pr * 0.85, pr * 0.85, 0.04, 20, gm)
-		glow.position = p + Vector3(0, 0.16, 0)
-		glow.visible = false
-		add_child(glow)
-		portal_glows.append(glow)
+		var to_lh := Vector3(-sp.x, 0, -sp.y)
+		var gate := make_portal(Color(0.45, 0.75, 1.0), 0.0)   # все арки лицом к камере
+		gate.node.position = p + Vector3(0, 0.12, 0)
+		add_child(gate.node)
+		portal_glows.append(gate.fx)
 		for i in 6:
 			var a := TAU * i / 6.0 + rng.randf_range(-0.15, 0.15)
 			tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][i % 5], p + Vector3(cos(a), 0, sin(a)) * (pr + 0.25), rng.randf_range(2.2, 3.0), rng.randf() * TAU), ROCK)
@@ -2021,8 +2022,13 @@ func update_world(delta: float) -> void:
 		var tl = game.local_hero()
 		if tl and dun_torch:
 			dun_torch.position = to3(tl.pos, 2.2)
+			dun_torch_t -= delta
+			if dun_torch_t <= 0.0:
+				dun_torch_t = 0.4
+				update_torch_lights(to3(tl.pos))
 	for i in portal_glows.size():
 		portal_glows[i].visible = game.fire[i] >= 1.0
+	animate_portals()
 	for sr in shop_rings:
 		var inside: bool = me != null and me.dead <= 0 and me.pos.distance_to(sr.shop.pos) <= float(sr.shop.range)
 		var f: float = 0.3 + 0.08 * sin(Time.get_ticks_msec() * 0.004) if inside else 0.1
@@ -2064,45 +2070,258 @@ func build_dungeon() -> void:
 			_dun_wall(Vector2(rs, cy + sgn * chw), Vector2(rs, cy + sgn * hw), wl)
 			if i < game.DUN_ROOMS - 1:
 				_dun_wall(Vector2(re, cy + sgn * chw), Vector2(re, cy + sgn * hw), wl)
-		# костёр комнаты (горит после босса)
-		var fn := Node3D.new()
-		fn.position = to3(game.dun_fire_pos(i), 0.0)
-		var fm := StandardMaterial3D.new()
-		fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		fm.albedo_color = Color(1.0, 0.65, 0.25)
-		var flame := cyl(0.25, 0.5, 0.9, 8, fm)
-		flame.position = Vector3(0, 0.5, 0)
-		fn.add_child(flame)
+		# костёр комнаты: те же брёвна и камни, что у костров крыльев; пламя и свет — после босса
+		var fire_root := Node3D.new()
+		fire_root.position = to3(game.dun_fire_pos(i), 0.0)
+		add_child(fire_root)
+		var wood := StandardMaterial3D.new()
+		wood.albedo_color = Color(0.3, 0.2, 0.13)
+		for k in 4:
+			var lg := box(Vector3(2.0, 0.28, 0.28), wood)
+			lg.rotation = Vector3(0, k * PI / 4.0, 0.35 if k % 2 == 0 else -0.35)
+			lg.position.y = 0.35
+			fire_root.add_child(lg)
+		for k in 8:
+			var ang := TAU * k / 8.0
+			var rk := put("res://assets/env/rock_single_" + ["A", "B", "C"][k % 3] + ".gltf", Vector3(cos(ang) * 1.4, 0, sin(ang) * 1.4), 0.35, ang, fire_root)
+			tint(rk, Color(0.45, 0.42, 0.5))
+		var lit := Node3D.new()
+		fire_root.add_child(lit)
+		if flame_mat == null:
+			flame_mat = StandardMaterial3D.new()
+		flame_mat.albedo_color = Color(1.0, 0.55, 0.15)
+		flame_mat.emission_enabled = true
+		flame_mat.emission = Color(1.0, 0.55, 0.15)
+		flame_mat.emission_energy_multiplier = 2.5
+		flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var flame_mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0
+		cm.bottom_radius = 0.75
+		cm.height = 2.0
+		cm.radial_segments = 6
+		cm.rings = 1
+		flame_mi.mesh = cm
+		flame_mi.material_override = flame_mat
+		flame_mi.position.y = 1.2
+		flame_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lit.add_child(flame_mi)
+		var glow_mi := MeshInstance3D.new()
+		var gpm := PlaneMesh.new()
+		gpm.size = Vector2(9.0, 9.0)
+		glow_mi.mesh = gpm
+		var glow_mat := ShaderMaterial.new()
+		glow_mat.shader = load("res://shaders/warm_glow.gdshader")
+		glow_mi.material_override = glow_mat
+		glow_mi.position.y = 0.06
+		glow_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lit.add_child(glow_mi)
 		var fl_l := OmniLight3D.new()
 		fl_l.light_color = Color(1.0, 0.7, 0.35)
 		fl_l.omni_range = 10.0
 		fl_l.light_energy = 2.0
-		fl_l.position = Vector3(0, 1.4, 0)
-		fn.add_child(fl_l)
-		fn.visible = false
-		add_child(fn)
-		dun_fire_nodes.append(fn)
+		fl_l.position = Vector3(0, 1.8, 0)
+		lit.add_child(fl_l)
+		lit.visible = false
+		dun_fire_nodes.append(lit)
 	_dun_wall(Vector2(x0, cy - chw), Vector2(x0, cy + chw), wl)
 	_dun_wall(Vector2(x0 + game.DUN_LEN, cy - hw), Vector2(x0 + game.DUN_LEN, cy + hw), wl)
-	# круг выхода
-	dun_exit_node = Node3D.new()
-	dun_exit_node.position = to3(game.DUN_OUT, 0.05)
-	var gm := StandardMaterial3D.new()
-	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	gm.albedo_color = Color(0.45, 0.75, 1.0)
-	dun_exit_node.add_child(cyl(game.DUN_OUT_R / S, game.DUN_OUT_R / S, 0.06, 24, gm))
-	var lamp := OmniLight3D.new()
-	lamp.light_color = Color(0.5, 0.75, 1.0)
-	lamp.omni_range = 7.0
-	lamp.position = Vector3(0, 1.5, 0)
-	dun_exit_node.add_child(lamp)
+	# портал выхода: арка и водоворот (появляется, когда убиты все боссы)
+	var ex := make_portal(Color(0.5, 0.8, 1.0), 0.0)
+	ex.node.position = to3(game.DUN_OUT, 0.05)
+	add_child(ex.node)
+	dun_exit_node = ex.fx
 	dun_exit_node.visible = false
-	add_child(dun_exit_node)
+	build_dungeon_decor()
 	dun_torch = OmniLight3D.new()
 	dun_torch.light_color = Color(1.0, 0.78, 0.5)
 	dun_torch.omni_range = 9.0
 	dun_torch.light_energy = 1.6
 	add_child(dun_torch)
+
+
+## Каменная арка и водоворот света (три расходящихся кольца, лучи, искры, свет). node.rotation.y смотрит порталом
+## в сторону z локальной оси; fx — то, что включается, когда портал открыт.
+func make_portal(col: Color, yaw: float) -> Dictionary:
+	var root := Node3D.new()
+	root.rotation.y = yaw
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.5, 0.48, 0.5)
+	stone.roughness = 1.0
+	for sx in [-1.0, 1.0]:
+		var pl := box(Vector3(0.6, 3.6, 0.7), stone)
+		pl.position = Vector3(1.75 * sx, 1.8, 0)
+		root.add_child(pl)
+		var cap := box(Vector3(0.9, 0.3, 1.0), stone)
+		cap.position = Vector3(1.75 * sx, 3.7, 0)
+		root.add_child(cap)
+	var lintel := box(Vector3(4.6, 0.5, 0.8), stone)
+	lintel.position = Vector3(0, 3.75, 0)
+	root.add_child(lintel)
+	var fx := Node3D.new()
+	root.add_child(fx)
+	var rings: Array = []
+	for k in 3:
+		var disc := MeshInstance3D.new()
+		disc.mesh = ring_mesh_get()
+		var m := ShaderMaterial.new()
+		m.shader = ring_shader
+		m.set_shader_parameter("col", col)
+		m.set_shader_parameter("fade", 0.8)
+		disc.material_override = m
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		disc.rotation.x = PI / 2.0
+		disc.position = Vector3(0, 1.9, 0)
+		fx.add_child(disc)
+		rings.append({"disc": disc, "mat": m})
+	var beam_m := StandardMaterial3D.new()
+	beam_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_m.albedo_color = Color(col.r, col.g, col.b, 0.07)
+	var beam := cyl(0.9, 0.9, 6.0, 16, beam_m)
+	beam.position = Vector3(0, 3.5, 0)
+	fx.add_child(beam)
+	var ps := CPUParticles3D.new()
+	ps.amount = 14
+	ps.lifetime = 1.6
+	ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	ps.emission_sphere_radius = 1.1
+	ps.direction = Vector3(0, 1, 0)
+	ps.spread = 25.0
+	ps.initial_velocity_min = 1.0
+	ps.initial_velocity_max = 2.2
+	ps.gravity = Vector3(0, 0.4, 0)
+	ps.scale_amount_min = 0.5
+	ps.scale_amount_max = 1.0
+	var sm := SphereMesh.new()
+	sm.radius = 0.07
+	sm.height = 0.14
+	sm.radial_segments = 6
+	sm.rings = 3
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.albedo_color = col.lightened(0.4)
+	sm.material = pm
+	ps.mesh = sm
+	ps.position = Vector3(0, 1.0, 0)
+	fx.add_child(ps)
+	var lamp := OmniLight3D.new()
+	lamp.light_color = col
+	lamp.omni_range = 8.0
+	lamp.light_energy = 1.8
+	lamp.position = Vector3(0, 2.0, 1.2)
+	fx.add_child(lamp)
+	fx.visible = false
+	portal_fx.append({"fx": fx, "rings": rings})
+	return {"node": root, "fx": fx}
+
+
+## Анимация порталов: кольца расходятся от центра и гаснут.
+func animate_portals() -> void:
+	var t := Time.get_ticks_msec() * 0.001
+	for pf in portal_fx:
+		if not pf.fx.visible:
+			continue
+		for k in pf.rings.size():
+			var s: float = fposmod(t * 0.55 + k / float(pf.rings.size()), 1.0)
+			var sc := 0.25 + 1.25 * s
+			pf.rings[k].disc.scale = Vector3(sc, 1, sc)
+			pf.rings[k].mat.set_shader_parameter("fade", 1.2 * (1.0 - s))
+
+
+## Атмосфера подземелья: факелы на стенах (свет у ближайших), кости, ящики и бочки, шкуры, колонны.
+func build_dungeon_decor() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var cy: float = game.DUN_CY
+	var bracket := StandardMaterial3D.new()
+	bracket.albedo_color = Color(0.12, 0.1, 0.09)
+	var flame_m := StandardMaterial3D.new()
+	flame_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_m.albedo_color = Color(1.0, 0.62, 0.2)
+	var hide_m := StandardMaterial3D.new()
+	hide_m.albedo_color = Color(0.34, 0.2, 0.14)
+	var wood_m := StandardMaterial3D.new()
+	wood_m.albedo_color = Color(0.3, 0.2, 0.12)
+	var segs: Array = []   # [x от, x до, полуширина]
+	for i in game.DUN_ROOMS:
+		var rs: float = game.dun_room_x(i)
+		segs.append([rs - game.DUN_CORR, rs, game.DUN_CHW, true])
+		segs.append([rs, rs + game.DUN_ROOM, game.DUN_HW, false])
+	for sg in segs:
+		var x0: float = sg[0]
+		var x1: float = sg[1]
+		var hw: float = sg[2]
+		var is_corr: bool = sg[3]
+		for sgn in [-1.0, 1.0]:
+			# факелы вдоль стены через ~300 px, стороны вразнобой
+			var x := x0 + (110.0 if sgn < 0 else 260.0)
+			while x < x1 - 40.0:
+				var tp := to3(Vector2(x, cy + sgn * (hw - 24.0)), 1.9)
+				var br := box(Vector3(0.12, 0.5, 0.12), bracket)
+				br.position = tp - Vector3(0, 0.25, 0)
+				add_child(br)
+				var fl := cyl(0.1, 0.18, 0.3, 6, flame_m)
+				fl.position = tp + Vector3(0, 0.1, 0)
+				add_child(fl)
+				dun_torches.append(tp + Vector3(0, 0.4, -sgn * 0.8))
+				x += 300.0
+			# мусор у стены
+			var n := 4 if is_corr else 7
+			for k in n:
+				var px: float = rng.randf_range(x0 + 60.0, x1 - 60.0)
+				var py: float = cy + sgn * (hw - rng.randf_range(40.0, 90.0))
+				var pos := to3(Vector2(px, py), 0.0)
+				var rot: float = rng.randf() * TAU
+				match rng.randi() % 7:
+					0:
+						put("res://assets/halloween/skull.gltf", pos, 1.6, rot)
+					1:
+						put("res://assets/halloween/bone_A.gltf", pos, 1.8, rot)
+					2:
+						put("res://assets/halloween/ribcage.gltf", pos, 1.4, rot)
+					3:
+						put("res://assets/env/crate_B_small.gltf", pos, 1.5, rot)
+					4:
+						put("res://assets/env/barrel.gltf", pos, 1.4, rot)
+					5:
+						# пустой сундук: крышка открыта
+						var cb := box(Vector3(1.1, 0.6, 0.7), wood_m)
+						cb.position = pos + Vector3(0, 0.3, 0)
+						cb.rotation.y = rot
+						add_child(cb)
+						var lid := box(Vector3(1.1, 0.12, 0.7), wood_m)
+						lid.position = pos + Vector3(0, 0.95, -0.45).rotated(Vector3.UP, rot)
+						lid.rotation = Vector3(-1.1, rot, 0)
+						add_child(lid)
+					_:
+						# шкура на стене
+						var hd := box(Vector3(1.3, 1.7, 0.08), hide_m)
+						hd.position = to3(Vector2(px, cy + sgn * (hw - 6.0)), 1.8)
+						add_child(hd)
+		if not is_corr:
+			# колонны по углам комнаты
+			for sgn in [-1.0, 1.0]:
+				var pl := put("res://assets/halloween/pillar.gltf", to3(Vector2(x0 + 70.0, cy + sgn * (hw - 70.0)), 0.0), 0.9, 0.0)
+				tint(pl, Color(0.4, 0.36, 0.45))
+	# лёгкие огни: 4 штуки, ходят за ближайшими к герою факелами (в Compatibility много света дорого)
+	for k in 4:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.6, 0.25)
+		l.omni_range = 7.0
+		l.light_energy = 1.3
+		add_child(l)
+		dun_torch_lights.append(l)
+
+
+## Раз в пол секунды ставим 4 огня к ближайшим к герою факелам.
+func update_torch_lights(p: Vector3) -> void:
+	if dun_torches.is_empty():
+		return
+	var idx: Array = range(dun_torches.size())
+	idx.sort_custom(func(a, b): return dun_torches[a].distance_squared_to(p) < dun_torches[b].distance_squared_to(p))
+	for k in dun_torch_lights.size():
+		dun_torch_lights[k].position = dun_torches[idx[k]]
 
 
 func _dun_box(a: Vector2, b: Vector2, y: float, h: float, m: Material) -> void:
