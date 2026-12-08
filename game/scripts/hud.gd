@@ -901,7 +901,7 @@ func _draw_p() -> void:
 			if game.fire[wb] >= 1.0:
 				sub = "Костёр горит · ждём остальных"
 			elif game.shadow_state[wb] == 1:
-				sub = "Тень · бей её в свете жаровен"
+				sub = "Тень · победи её, и костёр загорится"
 			else:
 				sub = "Тёмный путь · зажги костёр в конце" if not game.torch_lit[wb] else "Факел горит · дальше костёр"
 		text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 58), sub, 16, MIST.lightened(0.4) if game.storm else INK)
@@ -1012,6 +1012,16 @@ func _draw_p() -> void:
 		var br := Rect2(S.x / 2 - bw / 2, T + 160, bw, 44)
 		panel(br, 22, Color(GOLD, a), Color(0.1, 0.06, 0.14, 0.85 * a))
 		text_c(Vector2(S.x / 2, T + 189), banner, 22, Color(INK, a))
+
+	if not game.dungeon:   # герой в своём портале: понятно, что всё верно, ждём остальных
+		var me2 = game.local_hero()
+		if me2 and me2.dead <= 0.0 and game.has_key(me2) and me2.pos.distance_to(game.portal_pos(me2.slot)) < game.PORTAL_R:
+			var pcn: Array = game.portal_counts()
+			var pm: String = "Портал откроется… " if pcn[0] >= pcn[1] else "Ты в портале · ждём остальных: %d из %d" % [pcn[0], pcn[1]]
+			var pw: float = font.get_string_size(pm, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 60
+			var pr2 := Rect2(S.x / 2 - pw / 2, T + 214, pw, 40)
+			panel(pr2, 20, GOLD_HI, Color(0.1, 0.06, 0.14, 0.88))
+			text_c(Vector2(S.x / 2, T + 241), pm, 20, GOLD_HI)
 
 	if cover_t > 0:
 		var ca: float = clamp(cover_t / 0.7, 0.0, 1.0)
