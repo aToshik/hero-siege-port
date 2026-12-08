@@ -678,12 +678,17 @@ func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
 		return
 	var room: int = clampi(int((boss.pos.x - game.DUN_X0) / game.DUN_PERIOD), 0, game.DUN_ROOMS - 1)
 	var nm: String = String(game.C_dun.rooms[room].boss.name)
+	var rs: String = String(game.C_dun.rooms[room].boss.get("resist", ""))
+	if rs != "":
+		nm += " · стойкий к %s" % String(game.C_dun.elem_names.get(rs, rs))
 	text_c(Vector2(lr.get_center().x, T + 24), nm, 19, GOLD_HI)
 	var col := Color(0.85, 0.25, 0.2) if rage else (Color(0.95, 0.85, 0.4) if inv else Color(0.8, 0.3, 0.25))
 	gem_bar(Rect2(lr.position.x + 14, T + 34, lw - 28, 16), boss.hp / max(boss.max_hp, 1.0), col)
 	text_c(Vector2(lr.get_center().x, T + 47), "%d / %d" % [int(boss.hp), int(boss.max_hp)], 12, INK)
 	var mode := ""
-	if inv:
+	if (game.dun_bs & 4) != 0:
+		mode = "В ЯРОСТИ · ЕДКИЙ ДЫМ"
+	elif inv:
 		mode = "НЕУЯЗВИМ"
 	elif rage:
 		mode = "В ЯРОСТИ"

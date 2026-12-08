@@ -411,7 +411,17 @@ func build_shop(sh: Dictionary) -> void:
 		disc.scale = Vector3(rr, 1, rr)
 		disc.add_to_group("dyn")
 		add_child(disc)
-		shop_rings.append({"mat": m, "shop": sh})
+		var ent := {"mat": m, "shop": sh}
+		if game.dungeon:   # лавка подземелья светит, только когда открыта
+			var lamp := OmniLight3D.new()
+			lamp.light_color = Color(1.0, 0.8, 0.45)
+			lamp.omni_range = 9.0
+			lamp.light_energy = 1.4
+			lamp.position = to3(sh.pos, 2.4)
+			lamp.visible = false
+			add_child(lamp)
+			ent["lamp"] = lamp
+		shop_rings.append(ent)
 
 
 func build_lighthouse(lh: Vector3) -> void:
@@ -2032,7 +2042,11 @@ func update_world(delta: float) -> void:
 	for sr in shop_rings:
 		var inside: bool = me != null and me.dead <= 0 and me.pos.distance_to(sr.shop.pos) <= float(sr.shop.range)
 		var f: float = 0.3 + 0.08 * sin(Time.get_ticks_msec() * 0.004) if inside else 0.1
+		if sr.shop.get("off", false):
+			f = 0.0
 		sr.mat.set_shader_parameter("fade", f)
+		if sr.has("lamp"):
+			sr.lamp.visible = not sr.shop.get("off", false)
 	# Гнездо
 	for nc in nest_cores:
 		var core: MeshInstance3D = nc.core
