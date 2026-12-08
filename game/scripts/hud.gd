@@ -33,6 +33,9 @@ var shop_drag := {}
 var shop_row_h := 88.0   # высота ряда витрины (плитка + цена), считается от высоты окна
 var banner := ""
 var banner_t := 0.0
+var cover_t := 0.0         # заглушка загрузки при спуске в подземелье, с
+var was_dungeon := false
+var cover_tex: Texture2D
 var speed_steps := [1.0, 2.0, 4.0]
 var speed_i := 0
 var menu_open := false   # меню: скорость, звук, во весь экран, заново/выйти; в одиночной игре ставит паузу
@@ -141,6 +144,13 @@ func _process_p(delta: float) -> void:
 		update_insets()
 		hide_sound_button()
 	banner_t -= delta / max(Engine.time_scale, 0.001)
+	if game != null:
+		if game.dungeon and not was_dungeon:
+			cover_t = 2.2
+			if cover_tex == null:
+				cover_tex = load("res://assets/ui/keyart.jpg")
+		was_dungeon = game.dungeon
+	cover_t -= delta / max(Engine.time_scale, 0.001)
 	# на телефоне интерфейс перерисовываем через кадр (15 раз в секунду), кроме моментов,
 	# когда игрок касается экрана или целится: это самая дорогая часть скриптов кадра
 	redraw_odd = not redraw_odd
@@ -961,6 +971,15 @@ func _draw_p() -> void:
 		var br := Rect2(S.x / 2 - bw / 2, T + 160, bw, 44)
 		panel(br, 22, Color(GOLD, a), Color(0.1, 0.06, 0.14, 0.85 * a))
 		text_c(Vector2(S.x / 2, T + 189), banner, 22, Color(INK, a))
+
+	if cover_t > 0:
+		var ca: float = clamp(cover_t / 0.7, 0.0, 1.0)
+		draw_rect(Rect2(Vector2.ZERO, S), Color(0.03, 0.02, 0.06, ca))
+		if cover_tex:
+			draw_texture_rect(cover_tex, Rect2(Vector2.ZERO, S), false, Color(1, 1, 1, 0.35 * ca))
+		flush_text()
+		text_c(Vector2(S.x / 2, S.y / 2), "Спуск во тьму…", 28, Color(INK, ca))
+		flush_text()
 
 	if game.paused and game.state == "play":
 		var pr := Rect2(S.x / 2 - 150, T + 100, 300, 44)
