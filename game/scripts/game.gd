@@ -42,6 +42,13 @@ const SHOP_SPOTS := [
 ]
 const PORTAL_SPOTS := [Vector2(198, 198), Vector2(-198, 198), Vector2(-198, -198), Vector2(198, -198)]
 const SPOT_R := 51.0     # полуширина площадки под лавку
+# Подземелье (PR 2): зал далеко от острова, мир Маяка заморожен. Вход слева, выход справа.
+const DUN_C := Vector2(9000, 9000)
+const DUN_LEN := 1600.0
+const DUN_HW := 320.0
+const DUN_IN := DUN_C + Vector2(-DUN_LEN / 2.0 + 140.0, 0.0)
+const DUN_OUT := DUN_C + Vector2(DUN_LEN / 2.0 - 140.0, 0.0)
+const DUN_OUT_R := 90.0
 const PORTAL_HOLD := 1.5   # сколько секунд все стоят в порталах до перехода
 const PORTAL_R := 72.0   # радиус круга портала
 
@@ -69,6 +76,7 @@ var local_slot := 0       # чей герой у этого экрана
 var open_bridges: Array = [true, false, false, false]
 # Крыло за гнездом моста b (config/wing.json): открыто после гнезда; факел; костёр (0..1 разжигание, 1 — горит)
 var portal_t := 0.0
+var dungeon := false   # герои в подземелье: мир Маяка заморожен, волн нет
 var wing_open: Array = [false, false, false, false]
 var torch_lit: Array = [false, false, false, false]
 var fire: Array = [0.0, 0.0, 0.0, 0.0]
@@ -432,6 +440,9 @@ func _process(delta: float) -> void:
 
 func step(delta: float) -> void:
 	time += delta
+	if dungeon:
+		step_dungeon(delta)
+		return
 	# Тир угрозы по таймлайну
 	var t := 0
 	for at in C_tl.threat_tier_times:
@@ -617,6 +628,8 @@ func has_key(h) -> bool:
 
 ## Портал срабатывает, когда все живые подключённые герои с ключом стоят каждый в своём (хотя бы один).
 func update_portals(delta: float) -> void:
+	if dungeon:
+		return
 	var n := 0
 	var ok := true
 	for h in heroes:
@@ -629,9 +642,47 @@ func update_portals(delta: float) -> void:
 	if ok and n > 0:
 		portal_t += delta
 		if portal_t >= PORTAL_HOLD:
-			finish("win", "Все встали в порталы: Маяк позади, впереди подземелье")
+			enter_dungeon()
 	else:
 		portal_t = 0.0
+
+
+## Все в порталах: мир Маяка замирает, герои в зале подземелья (возрождение у входа).
+func enter_dungeon() -> void:
+	dungeon = true
+	enemies.clear()
+	zones.clear()
+	for i in heroes.size():
+		var h = heroes[i]
+		h.pos = DUN_IN + Vector2(0, (i - (heroes.size() - 1) * 0.5) * 70.0)
+		h.dead = 0.0
+		h.dark = 0.0
+		h.checkpoint = h.pos
+		use_hero(h)
+		hero_hp = d.max_hp
+	use_hero(local_hero())
+	announce("Подземелье: тьма и тишина. Идите вперёд, к светящемуся кругу")
+
+
+func step_dungeon(delta: float) -> void:
+	read_local_input()
+	for h in heroes:
+		use_hero(h)
+		update_hero(delta)
+	use_hero(local_hero())
+	update_enemies(delta)
+	use_hero(local_hero())
+	var n := 0
+	var ok := true
+	for h in heroes:
+		if not h.online or h.dead > 0.0:
+			continue
+		if h.pos.distance_to(DUN_OUT) < DUN_OUT_R:
+			n += 1
+		else:
+			ok = false
+	if ok and n > 0:
+		finish("win", "Подземелье пройдено (пока одна пустая комната)")
 
 
 func fires_lit() -> int:
@@ -1387,7 +1438,7 @@ func update_hero(delta: float) -> void:
 		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * hero_speed_k() * delta, 16.0)
 
 	# Тьма: вне света копится, в свете спадает; на порогах — дебафы
-	var lit := in_light(hero_pos)
+	var lit := dungeon or in_light(hero_pos)   # в подземелье Тьма не копится (пока без света костров)
 	H.dark = clamp(H.dark + (-float(C_dark.decay_per_sec) if lit else float(C_dark.gain_per_sec)) * delta, 0.0, 100.0)
 	var dt: Dictionary = dark_tier()
 	if dt.has("strike_pct"):
@@ -2173,6 +2224,8 @@ func update_ally(u: Unit, delta: float) -> void:
 
 ## Держим точку на острове или на открытом мосту.
 func clamp_walk(p: Vector2, r: float) -> Vector2:
+	if dungeon:
+		return Vector2(clamp(p.x, DUN_C.x - DUN_LEN / 2.0 + r, DUN_C.x + DUN_LEN / 2.0 - r), clamp(p.y, DUN_C.y - DUN_HW + r, DUN_C.y + DUN_HW - r))
 	if p.distance_to(LH) <= ISLAND_R - r:
 		return push_out_shops(p, r)
 	var b := bridge_at(p)

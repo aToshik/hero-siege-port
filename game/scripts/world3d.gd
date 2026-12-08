@@ -55,6 +55,7 @@ var env: Environment
 var gore: Node3D          # кровь: брызги и лужи (gore.gd), выключается в меню
 var spellfx: Node3D       # эффекты умений, тряска экрана, вспышки (spellfx.gd)
 var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
+var dun_built := false
 var portal_glows: Array = []   # светящийся диск на площадке портала слота i (горит, когда Тень моста побеждена)
 var shop_rings: Array = []    # [{mat, shop}] круг торговли у каждой лавки (ярче, когда свой герой внутри)
 
@@ -1911,11 +1912,14 @@ func update_world(delta: float) -> void:
 		(b as MeshInstance3D).material_override.set_shader_parameter("strength", 0.11 * ratio)
 	# Шторм: всё темнеет и краснеет
 	var storm: bool = game.storm
-	sun.light_energy = lerp(sun.light_energy, 0.4 if storm else SUN_E, delta)
+	sun.light_energy = lerp(sun.light_energy, 0.1 if game.dungeon else (0.4 if storm else SUN_E), delta)
 	sun.light_color = sun.light_color.lerp(Color(0.85, 0.5, 0.7) if storm else MOON, delta)
-	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.5, 0.22, 0.4) if storm else AMBIENT, delta)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.22, 0.2, 0.34) if game.dungeon else (Color(0.5, 0.22, 0.4) if storm else AMBIENT), delta)
 	# Лавки: круг ярче, когда свой герой может торговать
 	var me = game.local_hero()
+	if game.dungeon:
+		if not dun_built:
+			build_dungeon()
 	for i in portal_glows.size():
 		portal_glows[i].visible = game.fire[i] >= 1.0
 	for sr in shop_rings:
@@ -1935,7 +1939,50 @@ func update_world(delta: float) -> void:
 		(core.material_override as StandardMaterial3D).emission_energy_multiplier = pulse
 
 
+## Зал подземелья (по требованию, когда game.dungeon): тёмный пол, стены, светящийся круг выхода.
+func build_dungeon() -> void:
+	dun_built = true
+	var fl := StandardMaterial3D.new()
+	fl.albedo_color = Color(0.2, 0.18, 0.24)
+	fl.roughness = 1.0
+	var wl := StandardMaterial3D.new()
+	wl.albedo_color = Color(0.1, 0.09, 0.14)
+	var c: Vector2 = game.DUN_C
+	var lx: float = game.DUN_LEN / S
+	var wz: float = game.DUN_HW / S
+	var floor_m := box(Vector3(lx + 2.0, 0.3, wz * 2.0 + 2.0), fl)
+	floor_m.position = to3(c, -0.15)
+	add_child(floor_m)
+	for sgn in [-1.0, 1.0]:
+		var wm := box(Vector3(lx + 2.0, 3.0, 1.0), wl)
+		wm.position = to3(c, 1.3) + Vector3(0, 0, sgn * (wz + 0.5))
+		add_child(wm)
+	for sgn in [-1.0, 1.0]:
+		var em := box(Vector3(1.0, 3.0, wz * 2.0 + 2.0), wl)
+		em.position = to3(c, 1.3) + Vector3(sgn * (lx / 2.0 + 0.5), 0, 0)
+		add_child(em)
+	var gm := StandardMaterial3D.new()
+	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gm.albedo_color = Color(0.45, 0.75, 1.0)
+	var exit_m := cyl(game.DUN_OUT_R / S, game.DUN_OUT_R / S, 0.06, 24, gm)
+	exit_m.position = to3(game.DUN_OUT, 0.05)
+	add_child(exit_m)
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color(0.5, 0.75, 1.0)
+	lamp.omni_range = 7.0
+	lamp.position = to3(game.DUN_OUT, 1.5)
+	add_child(lamp)
+
+
 func update_camera(delta: float) -> void:
+	if game.dungeon:
+		var dl = game.local_hero()
+		var dp: Vector2 = dl.pos if dl else game.DUN_IN
+		cam_target = cam_target.lerp(to3(dp) + Vector3(1.5, 0, 0), clamp(delta * 6.0, 0.0, 1.0))
+		var dpitch := deg_to_rad(54.0)
+		cam.position = cam_target + Vector3(0, sin(dpitch) * cam_dist, cos(dpitch) * cam_dist)
+		cam.look_at(cam_target, Vector3.UP)
+		return
 	# свой герой; держим кадр чуть впереди по ходу его моста (у Маяка — его мост)
 	var lh = game.local_hero()
 	var p: Vector2 = lh.pos if lh and lh.dead <= 0 else game.LH
