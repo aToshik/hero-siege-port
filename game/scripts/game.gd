@@ -697,6 +697,22 @@ func enter_dungeon() -> void:
 	announce("Подземелье: тьма. Четыре комнаты, в каждой хозяин. Костёр после босса — чекпоинт и лавка")
 
 
+## Отладка и превью: сразу в подземелье у коридора комнаты n (-- --dungeon=n), боссы до неё убиты.
+func debug_dungeon(n: int) -> void:
+	enter_dungeon()
+	dun_cleared = n
+	ensure_dun_shop()
+	dun_spawned = n + 1
+	enemies.clear()
+	spawn_dungeon_room(n)
+	for e in enemies.duplicate():
+		if e.pos.x < dun_room_x(n):
+			enemies.erase(e)   # пачки коридора не нужны на превью: смотрим комнату и босса
+	for h in heroes:
+		h.pos = Vector2(dun_room_x(n) + 60.0, DUN_CY)
+		h.checkpoint = dun_fire_pos(n - 1) if n > 0 else h.pos
+
+
 func make_dun_unit(kk: String, pos: Vector2, rc: Dictionary) -> Unit:
 	var tdata: Dictionary = C_en.tiers[clamp(tier + int(rc.tier_add), 1, C_en.tiers.size()) - 1]
 	var kd: Dictionary = C_en.kinds[kk]

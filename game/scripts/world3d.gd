@@ -56,6 +56,7 @@ var gore: Node3D          # кровь: брызги и лужи (gore.gd), вы
 var spellfx: Node3D       # эффекты умений, тряска экрана, вспышки (spellfx.gd)
 var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
 var dun_shops_built := 0
+var dun_torch: OmniLight3D   # факел героя в подземелье (иначе тьма непроглядная)
 var dun_built := false
 var dun_fire_nodes: Array = []
 var dun_exit_node: Node3D
@@ -1935,6 +1936,9 @@ func update_world(delta: float) -> void:
 		for k in dun_fire_nodes.size():
 			dun_fire_nodes[k].visible = k < game.dun_cleared
 		dun_exit_node.visible = game.dun_cleared >= game.DUN_ROOMS
+		var tl = game.local_hero()
+		if tl and dun_torch:
+			dun_torch.position = to3(tl.pos, 2.2)
 	for i in portal_glows.size():
 		portal_glows[i].visible = game.fire[i] >= 1.0
 	for sr in shop_rings:
@@ -2012,6 +2016,11 @@ func build_dungeon() -> void:
 	dun_exit_node.add_child(lamp)
 	dun_exit_node.visible = false
 	add_child(dun_exit_node)
+	dun_torch = OmniLight3D.new()
+	dun_torch.light_color = Color(1.0, 0.78, 0.5)
+	dun_torch.omni_range = 9.0
+	dun_torch.light_energy = 1.6
+	add_child(dun_torch)
 
 
 func _dun_box(a: Vector2, b: Vector2, y: float, h: float, m: Material) -> void:
