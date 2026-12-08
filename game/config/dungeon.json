@@ -1,0 +1,24 @@
+{
+  "_comment": "Подземелье (этап 2, шаг 3): коридор с пачками и комната 1 с боссом. Твари стоят в темноте, пока герой не подойдёт (AGGRO_R). tier_add — на сколько тиров выше тира забега. power_mult — HP и урон обычных тварей, hp_mult/dmg_mult — босса к тварям того же тира. Тюнинг по плейтесту.",
+  "tier_add": 0,
+  "power_mult": 1.2,
+  "packs": [
+    {"at": 0.30, "melee": 3, "ranged": 1},
+    {"at": 0.58, "melee": 3, "ranged": 2},
+    {"at": 0.86, "melee": 4, "ranged": 2}
+  ],
+  "boss": {
+    "name": "Ржавый Страж",
+    "hp_mult": 22.0,
+    "dmg_mult": 2.0,
+    "size": 34,
+    "gold_mult": 12,
+    "xp_mult": 10,
+    "minions_melee": 4,
+    "minions_ranged": 2,
+    "slam_every": 6.0,
+    "slam_wind": 1.0,
+    "slam_r": 150,
+    "slam_hp_frac": 0.3
+  }
+}
