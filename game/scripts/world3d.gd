@@ -56,6 +56,8 @@ var gore: Node3D          # кровь: брызги и лужи (gore.gd), вы
 var spellfx: Node3D       # эффекты умений, тряска экрана, вспышки (spellfx.gd)
 var lh_glow: MeshInstance3D   # тёплое пятно света Маяка на земле
 var dun_built := false
+var dun_fire_node: Node3D
+var dun_exit_node: Node3D
 var portal_glows: Array = []   # светящийся диск на площадке портала слота i (горит, когда Тень моста побеждена)
 var shop_rings: Array = []    # [{mat, shop}] круг торговли у каждой лавки (ярче, когда свой герой внутри)
 
@@ -1920,6 +1922,8 @@ func update_world(delta: float) -> void:
 	if game.dungeon:
 		if not dun_built:
 			build_dungeon()
+		dun_fire_node.visible = game.dun_fire
+		dun_exit_node.visible = game.dun_fire
 	for i in portal_glows.size():
 		portal_glows[i].visible = game.fire[i] >= 1.0
 	for sr in shop_rings:
@@ -1939,7 +1943,8 @@ func update_world(delta: float) -> void:
 		(core.material_override as StandardMaterial3D).emission_energy_multiplier = pulse
 
 
-## Зал подземелья (по требованию, когда game.dungeon): тёмный пол, стены, светящийся круг выхода.
+## Зал подземелья (по требованию, когда game.dungeon): коридор и комната 1, тёмный пол, стены,
+## костёр босса и круг выхода (оба появляются, когда game.dun_fire).
 func build_dungeon() -> void:
 	dun_built = true
 	var fl := StandardMaterial3D.new()
@@ -1947,31 +1952,68 @@ func build_dungeon() -> void:
 	fl.roughness = 1.0
 	var wl := StandardMaterial3D.new()
 	wl.albedo_color = Color(0.1, 0.09, 0.14)
-	var c: Vector2 = game.DUN_C
-	var lx: float = game.DUN_LEN / S
-	var wz: float = game.DUN_HW / S
-	var floor_m := box(Vector3(lx + 2.0, 0.3, wz * 2.0 + 2.0), fl)
-	floor_m.position = to3(c, -0.15)
-	add_child(floor_m)
+	var x0: float = game.DUN_X0
+	var xr: float = game.DUN_XR
+	var x1: float = x0 + game.DUN_LEN
+	var cy: float = game.DUN_CY
+	var hw: float = game.DUN_HW
+	var chw: float = game.DUN_CHW
+	# пол коридора и комнаты
+	_dun_box(Vector2(x0, cy - chw), Vector2(xr, cy + chw), -0.15, 0.3, fl)
+	_dun_box(Vector2(xr, cy - hw), Vector2(x1, cy + hw), -0.15, 0.3, fl)
+	# стены: коридор сверху/снизу, комната сверху/снизу, торцы и перегородки у входа в комнату
 	for sgn in [-1.0, 1.0]:
-		var wm := box(Vector3(lx + 2.0, 3.0, 1.0), wl)
-		wm.position = to3(c, 1.3) + Vector3(0, 0, sgn * (wz + 0.5))
-		add_child(wm)
-	for sgn in [-1.0, 1.0]:
-		var em := box(Vector3(1.0, 3.0, wz * 2.0 + 2.0), wl)
-		em.position = to3(c, 1.3) + Vector3(sgn * (lx / 2.0 + 0.5), 0, 0)
-		add_child(em)
+		_dun_wall(Vector2(x0, cy + sgn * chw), Vector2(xr, cy + sgn * chw), wl)
+		_dun_wall(Vector2(xr, cy + sgn * hw), Vector2(x1, cy + sgn * hw), wl)
+		_dun_wall(Vector2(xr, cy + sgn * chw), Vector2(xr, cy + sgn * hw), wl)
+	_dun_wall(Vector2(x0, cy - chw), Vector2(x0, cy + chw), wl)
+	_dun_wall(Vector2(x1, cy - hw), Vector2(x1, cy + hw), wl)
+	# костёр (горит после босса)
+	dun_fire_node = Node3D.new()
+	dun_fire_node.position = to3(game.DUN_FIRE, 0.0)
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color = Color(1.0, 0.65, 0.25)
+	var flame := cyl(0.25, 0.5, 0.9, 8, fm)
+	flame.position = Vector3(0, 0.5, 0)
+	dun_fire_node.add_child(flame)
+	var fl_l := OmniLight3D.new()
+	fl_l.light_color = Color(1.0, 0.7, 0.35)
+	fl_l.omni_range = 10.0
+	fl_l.light_energy = 2.0
+	fl_l.position = Vector3(0, 1.4, 0)
+	dun_fire_node.add_child(fl_l)
+	dun_fire_node.visible = false
+	add_child(dun_fire_node)
+	# круг выхода
+	dun_exit_node = Node3D.new()
+	dun_exit_node.position = to3(game.DUN_OUT, 0.05)
 	var gm := StandardMaterial3D.new()
 	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	gm.albedo_color = Color(0.45, 0.75, 1.0)
-	var exit_m := cyl(game.DUN_OUT_R / S, game.DUN_OUT_R / S, 0.06, 24, gm)
-	exit_m.position = to3(game.DUN_OUT, 0.05)
-	add_child(exit_m)
+	dun_exit_node.add_child(cyl(game.DUN_OUT_R / S, game.DUN_OUT_R / S, 0.06, 24, gm))
 	var lamp := OmniLight3D.new()
 	lamp.light_color = Color(0.5, 0.75, 1.0)
 	lamp.omni_range = 7.0
-	lamp.position = to3(game.DUN_OUT, 1.5)
-	add_child(lamp)
+	lamp.position = Vector3(0, 1.5, 0)
+	dun_exit_node.add_child(lamp)
+	dun_exit_node.visible = false
+	add_child(dun_exit_node)
+
+
+func _dun_box(a: Vector2, b: Vector2, y: float, h: float, m: Material) -> void:
+	var n := box(Vector3((b.x - a.x) / S, h, (b.y - a.y) / S), m)
+	n.position = to3((a + b) * 0.5, y)
+	add_child(n)
+
+
+## Стена вдоль отрезка a-b (по x или по y), толщина 1 м, высота 3 м.
+func _dun_wall(a: Vector2, b: Vector2, m: Material) -> void:
+	var horiz: bool = abs(b.x - a.x) >= abs(b.y - a.y)
+	var len: float = (abs(b.x - a.x) if horiz else abs(b.y - a.y)) / S + 1.0
+	var n := box(Vector3(len, 3.0, 1.0) if horiz else Vector3(1.0, 3.0, len), m)
+	n.position = to3((a + b) * 0.5, 1.3)
+	add_child(n)
 
 
 func update_camera(delta: float) -> void:

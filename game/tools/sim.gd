@@ -148,7 +148,19 @@ func _all_parts(id: String) -> Array:
 func bot(h) -> void:
 	var b: int = h.slot
 	if g.dungeon:
-		var dmv: Vector2 = (g.DUN_OUT - h.pos).normalized() if h.pos.distance_to(g.DUN_OUT) > 30.0 else Vector2.ZERO
+		var dt: Vector2 = g.DUN_OUT
+		if not g.dun_fire:
+			var bd := INF
+			for u in g.enemies:
+				var dd: float = u.pos.distance_to(h.pos)
+				if dd < bd:
+					bd = dd
+					dt = u.pos
+			if bd == INF:
+				dt = g.DUN_BOSS
+			elif bd < (130.0 if not melee_hero(h) else 40.0):
+				dt = h.pos
+		var dmv: Vector2 = (dt - h.pos).normalized() if h.pos.distance_to(dt) > 30.0 else Vector2.ZERO
 		if h.slot == g.local_slot:
 			g.hud.joy_vector = dmv
 		else:
@@ -256,3 +268,7 @@ func _shadow_pos(b: int) -> Vector2:
 
 func _shadow_far(b: int) -> bool:
 	return _shadow_pos(b).distance_to(g.fire_pos(b)) > 450.0
+
+
+func melee_hero(_h) -> bool:
+	return float(g.C_hero.attack_range) < 100

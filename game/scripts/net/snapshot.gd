@@ -56,7 +56,7 @@ func encode(g) -> PackedByteArray:
 	b.big_endian = false
 	b.put_u8(VERSION)
 	b.put_float(g.time)
-	b.put_u8(STATES.find(g.state) | (0x80 if g.paused else 0) | (0x40 if g.dungeon else 0))
+	b.put_u8(STATES.find(g.state) | (0x80 if g.paused else 0) | (0x40 if g.dungeon else 0) | (0x20 if g.dun_fire else 0))
 	b.put_u8(g.tier)
 	b.put_u8(g.wave_n)
 	b.put_float(g.next_wave_at)
@@ -194,7 +194,8 @@ func apply(g, data: PackedByteArray) -> void:
 	var sb := b.get_u8()
 	g.paused = (sb & 0x80) != 0
 	g.dungeon = (sb & 0x40) != 0
-	g.state = STATES[clamp(sb & 0x3f, 0, 2)]
+	g.dun_fire = (sb & 0x20) != 0
+	g.state = STATES[clamp(sb & 0x1f, 0, 2)]
 	g.tier = b.get_u8()
 	g.wave_n = b.get_u8()
 	g.next_wave_at = b.get_float()
