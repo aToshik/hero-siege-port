@@ -84,7 +84,7 @@ jobs:
               part=$(printf '%s\n' "$body" | tr -d '\r' | awk '
                 /^#+[[:space:]]*Для игроков/ {on=1; next}
                 /^#/ {on=0}
-                on {print}' | sed '/^[[:space:]]*$/d')
+                on {print}' | sed '/^[[:space:]]*$/d' | grep -v -i -E 'claude.(ai|com)|Generated with|https?://' || true)
               [ -n "$part" ] && notes="$notes$part"$'\n'
             done
           done
