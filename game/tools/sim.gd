@@ -148,7 +148,11 @@ func _all_parts(id: String) -> Array:
 func bot(h) -> void:
 	var b: int = h.slot
 	if g.dungeon:
-		h.mv = (g.DUN_OUT - h.pos).normalized() if h.pos.distance_to(g.DUN_OUT) > 30.0 else Vector2.ZERO
+		var dmv: Vector2 = (g.DUN_OUT - h.pos).normalized() if h.pos.distance_to(g.DUN_OUT) > 30.0 else Vector2.ZERO
+		if h.slot == g.local_slot:
+			g.hud.joy_vector = dmv
+		else:
+			h.mv = dmv
 		return
 	var target: Vector2 = g.bridge_point(b, g.BRIDGE_START + 130, 0)
 	# как живой игрок: сначала гоняется за юнитами волны и вестниками
