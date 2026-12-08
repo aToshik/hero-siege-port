@@ -42,6 +42,7 @@ const SHOP_SPOTS := [
 ]
 const PORTAL_SPOTS := [Vector2(198, 198), Vector2(-198, 198), Vector2(-198, -198), Vector2(198, -198)]
 const SPOT_R := 51.0     # полуширина площадки под лавку
+const PORTAL_HOLD := 1.5   # сколько секунд все стоят в порталах до перехода
 const PORTAL_R := 72.0   # радиус круга портала
 
 # --- Лавки: где можно покупать и продавать вещи ---
@@ -67,6 +68,7 @@ var H                     # текущий герой
 var local_slot := 0       # чей герой у этого экрана
 var open_bridges: Array = [true, false, false, false]
 # Крыло за гнездом моста b (config/wing.json): открыто после гнезда; факел; костёр (0..1 разжигание, 1 — горит)
+var portal_t := 0.0
 var wing_open: Array = [false, false, false, false]
 var torch_lit: Array = [false, false, false, false]
 var fire: Array = [0.0, 0.0, 0.0, 0.0]
@@ -479,6 +481,7 @@ func step(delta: float) -> void:
 		update_hero(delta)
 	use_hero(local_hero())
 	update_wings(delta)
+	update_portals(delta)
 	use_hero(local_hero())
 	update_enemies(delta)
 	use_hero(local_hero())
@@ -601,6 +604,34 @@ func wing_heroes(b: int) -> Array:
 		if h.dead <= 0.0 and bridge_at(h.pos) == b and along(h.pos, b) > BRIDGE_END - 40.0:
 			r.append(h)
 	return r
+
+
+## Портал героя слота s у Маяка. Ключ = побеждённая Тень своего моста (fire[s] горит).
+func portal_pos(slot: int) -> Vector2:
+	return LH + PORTAL_SPOTS[slot % PORTAL_SPOTS.size()]
+
+
+func has_key(h) -> bool:
+	return fire[h.slot] >= 1.0
+
+
+## Портал срабатывает, когда все живые подключённые герои с ключом стоят каждый в своём (хотя бы один).
+func update_portals(delta: float) -> void:
+	var n := 0
+	var ok := true
+	for h in heroes:
+		if not h.online or h.dead > 0.0:
+			continue
+		if has_key(h) and h.pos.distance_to(portal_pos(h.slot)) < PORTAL_R:
+			n += 1
+		else:
+			ok = false
+	if ok and n > 0:
+		portal_t += delta
+		if portal_t >= PORTAL_HOLD:
+			finish("win", "Все встали в порталы: Маяк позади, впереди подземелье")
+	else:
+		portal_t = 0.0
 
 
 func fires_lit() -> int:
@@ -813,8 +844,7 @@ func light_fire(b: int) -> void:
 			enemies.erase(e)
 			fx.append({"type": "ring", "p": e.pos, "r": 24, "t": 0.3, "max": 0.3, "col": Color(1, 0.6, 0.3)})
 	if fires_lit() >= n_players():
-		announce("Тень повержена, костёр горит!" if n_players() == 1 else "Все Тени повержены, костры горят!")
-		finish("win", "Тень повержена, костёр в конце тёмного пути горит" if n_players() == 1 else "Все Тени повержены, костры крыльев горят")
+		announce("Тень повержена! Ключ у вас: встаньте в свой портал у Маяка" if n_players() == 1 else "Все Тени повержены! Встаньте каждый в свой портал у Маяка")
 		return
 	announce("Тень повержена! Костров горит: %d из %d" % [fires_lit(), n_players()])
 
