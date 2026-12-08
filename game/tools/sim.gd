@@ -23,9 +23,21 @@ const BUILDS := {
 	"radiance": ["lamp", "storm_staff", "vest", "cuirass", "belt", "charm", "dawn_censer", "sail_cloak", "lh_armor", "mist_eye", "lh_heart", "amber_lamp", "gather_bell", "balance_crown"],
 }
 
+## Наборы сборок для сравнения (--build=имя): тот же бот, но порядок покупок задан набором, а не основным статом.
+const BUILD_SETS := {
+	"tank": ["hp_charm", "life_stone", "wood_shield", "tower_shield", "vest", "cuirass", "lh_armor", "gather_bell", "lh_heart", "ankh", "balance_crown"],
+	"attack": ["gloves", "cutlass", "harpoon_blade", "boots", "breakwater", "gaff", "sail_cloak", "herald_fang", "lh_heart"],
+	"magic": ["lamp", "storm_staff", "charm", "dawn_censer", "mist_eye", "amber_lamp", "lh_heart", "gather_bell"],
+	"mix": ["charm", "hp_charm", "balance_crown", "life_stone", "cuirass", "lh_armor", "mist_eye", "gather_bell", "ankh"],
+}
+var build_name := ""
+
 func _initialize():
 	quiet = "--quiet" in OS.get_cmdline_user_args()
 	no_items = "--no-items" in OS.get_cmdline_user_args()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--build="):
+			build_name = a.substr(8)
 	# --tune=файл.ключ.ключ=число — правка конфига на один прогон (можно несколько)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--tune="):
@@ -111,7 +123,7 @@ func bot_spend(main_stat: String) -> void:
 
 ## Лавка бота: покупает вещи по сборке. true — копит на следующую (линзы не берёт).
 func bot_shop(main_stat: String) -> bool:
-	for id in BUILDS[main_stat]:
+	for id in (BUILD_SETS[build_name] if build_name != "" else BUILDS[main_stat]):
 		if g.items.has(id) or _built_into(id):
 			continue
 		var why: String = g.item_block(id)
