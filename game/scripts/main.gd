@@ -200,6 +200,9 @@ func detect_mobile() -> void:
 		mobile = mobile or OS.has_feature("mobile")
 
 
+var web_idle := false   # для тихого обновления страницы: в меню/паузе можно перезагрузить
+
+
 func target_fps() -> int:
 	var idle: bool = picking or (lobby != null and lobby.visible) or game == null or game.state != "play" \
 		or (Engine.time_scale == 0.0 and not coop)
@@ -212,6 +215,11 @@ func target_fps() -> int:
 
 func update_fps() -> void:
 	var f := target_fps()
+	if OS.has_feature("web"):
+		var idle_now: bool = f == 20
+		if idle_now != web_idle:
+			web_idle = idle_now
+			JavaScriptBridge.eval("window.lmIdle = %s" % ("true" if idle_now else "false"))
 	if Engine.max_fps != f:
 		Engine.max_fps = f
 
