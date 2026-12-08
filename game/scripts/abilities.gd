@@ -390,6 +390,8 @@ func cast(i: int, quiet := false, off = null) -> bool:
 	aim_off = null
 	if ok:
 		cd_left[a.id] = cooldown(a)
+		if a.has("wall"):
+			do_wall(a.wall)
 		if sealed(a):
 			apply_seal(a)
 		# метка для звука (audio.gd) и анимации каста (world3d.gd): невидимый эффект; по сети доходит до гостей вместе с остальными
@@ -688,16 +690,21 @@ func zone_color(a: Dictionary) -> Color:
 
 
 func do_wall(a: Dictionary) -> bool:
-	# стенка встаёт поперёк моста, на котором стоит герой; x — расстояние от Маяка вдоль моста
-	var b: int = g.bridge_at(g.hero_pos)
+	# Кованая стенка: встаёт перед героем лицом к тварям — на мосту поперёк него, в подземелье поперёк коридора
+	var dir: Vector2 = g.hero_dir if g.hero_dir.length() > 0.1 else Vector2.RIGHT
+	var near = nearest(420.0)
+	if g.dungeon:
+		if near != null:
+			dir = (near.pos - g.hero_pos).normalized()
+	else:
+		dir = g.BRIDGE_DIRS[g.bridge_at(g.hero_pos)]
 	for z in g.zones.duplicate():
-		if z.type == "wall" and int(z.get("b", 0)) == b:
+		if z.type == "wall" and int(z.get("own", 0)) == int(g.H.slot):
 			g.zones.erase(z)
-	var x: float = clamp(g.along(g.hero_pos, b) + float(a.get("offset", 70.0)), g.BRIDGE_START + 20, g.BRIDGE_END - 60)
 	var hp: float = power_of(a, "hp") / g.d.spell_amp  # прочность от Силы, не от Магии
-	var wp: Vector2 = g.bridge_point(b, x, 0.0)
+	var wp: Vector2 = g.clamp_walk(g.hero_pos + dir * float(a.get("offset", 70.0)), 10.0)
 	last_to = wp
-	g.zones.append({"type": "wall", "pos": wp, "r": g.BRIDGE_HW, "x": x, "b": b, "dir": g.BRIDGE_DIRS[b],
+	g.zones.append({"type": "wall", "pos": wp, "r": g.BRIDGE_HW, "hw": g.BRIDGE_HW if not g.dungeon else 130.0, "dir": dir,
 		"hp": hp, "max_hp": hp, "t": float(val(a, "dur", 6.0)), "pulse": 0.0, "col": Color(0.8, 0.8, 0.85), "own": g.H.slot})
 	g.fx.append({"type": "ring", "p": wp, "r": 60, "t": 0.4, "max": 0.4, "col": Color(0.9, 0.9, 1.0)})
 	return true
@@ -790,8 +797,7 @@ func apply_seal(a: Dictionary) -> void:
 			buffs["seal"] = {"t": float(s.dur), "dmg_mult": float(s.mult)}
 		"double":  # Кузнечное мастерство: второй удар и Кованая стенка
 			pending.append({"t": 0.5, "a": a, "kind": "nova"})
-			if g.along(g.hero_pos, g.bridge_at(g.hero_pos)) > g.BRIDGE_START:
-				do_wall(s.wall)
+			do_wall(s.wall)
 		"rage":  # Ярость глубин
 			buffs["seal"] = {"t": float(s.dur), "haste": float(s.haste), "speed": float(s.speed)}
 		"reset":  # Благовест: перезарядки союзникам в радиусе

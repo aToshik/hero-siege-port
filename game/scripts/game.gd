@@ -2262,7 +2262,7 @@ func raise_thrall(src: Unit, dur: float) -> void:
 	u.tier = src.tier
 	u.max_hp = src.max_hp * 0.6
 	u.hp = u.max_hp
-	u.damage = src.damage
+	u.damage = src.damage * 0.9  # Морок: -10%
 	u.range = src.range
 	u.attack_cd = src.attack_cd
 	u.speed = src.speed
@@ -2351,10 +2351,10 @@ static func stat_name(s: String) -> String:
 # ================= Твари =================
 
 func update_enemies(delta: float) -> void:
-	var walls := {}   # мост -> стенка
+	var walls: Array = []   # стенки героев
 	for z in zones:
 		if z.type == "wall":
-			walls[int(z.get("b", 0))] = z
+			walls.append(z)
 	var allies: Array = enemies.filter(func(a): return a.ally and a.hp > 0.0)
 	build_sep_grid()
 	for u in enemies.duplicate():
@@ -2406,28 +2406,32 @@ func update_enemies(delta: float) -> void:
 		var trad: float = tal.size if tal != null else (16.0 if to_hero else LH_R)
 		var dist: float = u.pos.distance_to(tpos) - trad - u.size
 		# Кованая стенка: тварь по ту сторону упирается в неё, если цель за стенкой
-		var wall = walls.get(u.bridge)
-		var at_wall := false
+		var wall = null
 		var ua := 0.0
 		var ta := 0.0
-		if wall != null:
-			ua = along(u.pos, u.bridge)
-			ta = along(tpos, u.bridge)
-			if ua > wall.x and ta < wall.x:
-				at_wall = ua - u.size - wall.x <= max(u.range, 6.0)
+		for w in walls:
+			var wd: Vector2 = w.dir
+			var wu: float = (u.pos - w.pos).dot(wd)
+			var wt: float = (tpos - w.pos).dot(wd)
+			var lat: float = absf((u.pos - w.pos).dot(Vector2(-wd.y, wd.x)))
+			if wu > 0.0 and wt < 0.0 and lat <= float(w.hw) + u.size:
+				wall = w
+				ua = wu
+				break
+		var at_wall: bool = wall != null and ua - u.size <= max(u.range, 6.0)
 		if at_wall:
 			if u.cd_left <= 0.0:
 				u.cd_left = u.attack_cd * (1.0 + u.atk_slow)
 				wall.hp -= u.damage
 				if u.kind == "ranged":
-					fx.append({"type": "shot", "a": u.pos, "b": u.pos - BRIDGE_DIRS[u.bridge] * (ua - wall.x), "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
+					fx.append({"type": "shot", "a": u.pos, "b": u.pos - wall.dir * ua, "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
 		elif dist > u.range:
 			var dir: Vector2 = (tpos - u.pos).normalized()
 			u.pos = clamp_walk(u.pos + (dir * spd + separation(u) * 60.0) * delta, u.size)
-			if wall != null and ta < wall.x and ua >= wall.x:
-				var na := along(u.pos, u.bridge)
-				if na < wall.x + u.size:
-					u.pos += BRIDGE_DIRS[u.bridge] * (wall.x + u.size - na)
+			if wall != null:
+				var na: float = (u.pos - wall.pos).dot(wall.dir)
+				if na < u.size:
+					u.pos += wall.dir * (u.size - na)
 		elif u.cd_left <= 0.0:
 			u.cd_left = u.attack_cd * (1.0 + u.atk_slow)
 			if u.kind == "ranged":
