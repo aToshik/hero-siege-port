@@ -49,3 +49,5 @@
 - `m_dungeon.ogg` — «In Darkness» из того же пака, CC BY 4.0. Играет в подземелье.
 Источник: https://opengameart.org/content/essentials-pack-for-fantasy-games-loop-box-3-orchestral-soundtracks-for-rpgs-and-adventures
 Блок про синтез музыки (`gen_audio.py music`, `gen_music_v2.py`) выше устарел: он больше не нужен и перезапишет эти файлы не должен.
+
+Иконки новых вещей лавки (`items/hp_charm, wood_shield, life_stone, tower_shield, balance_crown, ankh`) — game-icons.net, CC BY 3.0: heart-necklace, heart-armor, cross-shield (Delapouite), round-shield (Willdabeast), crown, ankh (Lorc). Изменения: убран фон, добавлен цвет.
