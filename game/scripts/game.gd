@@ -2262,7 +2262,7 @@ func raise_thrall(src: Unit, dur: float) -> void:
 	u.tier = src.tier
 	u.max_hp = src.max_hp * 0.6
 	u.hp = u.max_hp
-	u.damage = src.damage
+	u.damage = src.damage * 0.9  # Морок: -10%
 	u.range = src.range
 	u.attack_cd = src.attack_cd
 	u.speed = src.speed
