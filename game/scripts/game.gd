@@ -199,6 +199,9 @@ var hero_shield: float:   # щит поглощает урон
 var hero_shield_t: float:
 	get: return H.shield_t
 	set(v): H.shield_t = v
+var revives_used: int:   # Кресты возрождения, уже сработавшие за забег
+	get: return H.revives_used
+	set(v): H.revives_used = v
 var deaths: int:
 	get: return H.deaths
 	set(v): H.deaths = v
@@ -242,6 +245,7 @@ class Hero:
 	var shield := 0.0
 	var shield_t := 0.0
 	var deaths := 0
+	var revives_used := 0
 	var d := {}
 	var abil
 	var mv := Vector2.ZERO    # стик: свой с HUD, чужой из сети
@@ -416,6 +420,8 @@ func recalc() -> void:
 	d.crit_chance = float(fx.get("crit_chance", 0.0))
 	d.crit_mult = float(fx.get("crit_mult", 2.0))
 	d.light_regen = float(fx.get("light_regen", 0.0))
+	d.block = float(fx.get("block", 0.0))
+	d.revive = int(fx.get("revive", 0.0))
 	# ауры предметов: лучшая среди всех героев
 	var aa := 0.0
 	var ar := 0.0
@@ -2212,13 +2218,22 @@ func hero_take_damage(amount: float) -> void:
 	var zm: Array = abil.hero_zone_mods()
 	if zm[2]:
 		return  # зона неуязвимости: урон не проходит
+	# блок щитов: плоское снижение каждого удара, но не больше 70%
+	if d.get("block", 0.0) > 0.0:
+		amount = max(amount - d.block, amount * 0.3)
 	var dealt := amount * (1.0 - armor_reduction(d.armor + zm[3])) * (1.0 + float(dark_tier().get("dmg_taken", 0.0)))
 	if hero_shield > 0.0:
 		var ab: float = min(hero_shield, dealt)
 		hero_shield -= ab
 		dealt -= ab
 	hero_hp -= dealt
-	if hero_hp <= 0.0:
+	if hero_hp <= 0.0 and int(d.get("revive", 0)) > revives_used:
+		revives_used += 1  # Крест возрождения: встаёт на месте с половиной здоровья
+		hero_hp = d.max_hp * 0.5
+		hero_shield = max(hero_shield, d.max_hp * 0.3)
+		hero_shield_t = 3.0
+		announce("Крест возрождения спас Смотрителя")
+	elif hero_hp <= 0.0:
 		hero_hp = 0.0
 		deaths += 1
 		hero_dead = float(C_hero.respawn_base) + float(C_hero.respawn_per_level) * level

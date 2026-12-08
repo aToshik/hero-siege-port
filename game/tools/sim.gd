@@ -18,9 +18,9 @@ var retreat := {}    # slot -> true: отходит в свет от Тьмы
 var dark_t := [0.0, 0.0, 0.0, 0.0, 0.0]   # секунды на каждом пороге Тьмы (герой 0)
 ## Сборки бота по основному стату: вещи по порядку (сборка докупает недостающие части).
 const BUILDS := {
-	"power": ["vest", "cuirass", "gloves", "harpoon_blade", "ring", "gaff", "sail_cloak", "lh_armor", "breakwater", "gather_bell", "lh_heart", "herald_fang"],
+	"power": ["hp_charm", "life_stone", "vest", "wood_shield", "tower_shield", "cuirass", "gloves", "harpoon_blade", "ring", "gaff", "sail_cloak", "lh_armor", "breakwater", "gather_bell", "lh_heart", "herald_fang"],
 	"agility": ["gloves", "cutlass", "harpoon_blade", "boots", "sail_cloak", "breakwater", "vest", "cuirass", "gaff", "herald_fang", "lh_heart", "mist_eye"],
-	"radiance": ["lamp", "storm_staff", "vest", "cuirass", "belt", "charm", "dawn_censer", "sail_cloak", "lh_armor", "mist_eye", "lh_heart", "amber_lamp", "gather_bell"],
+	"radiance": ["lamp", "storm_staff", "vest", "cuirass", "belt", "charm", "dawn_censer", "sail_cloak", "lh_armor", "mist_eye", "lh_heart", "amber_lamp", "gather_bell", "balance_crown"],
 }
 
 func _initialize():
