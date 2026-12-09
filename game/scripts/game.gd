@@ -1835,6 +1835,7 @@ func update_hero(delta: float) -> void:
 			if H.mv.length() <= 0.05 and tp != hero_pos:
 				hero_dir = (tp - hero_pos).normalized()  # стоя разворачивается к цели (видно удар, у гостей тоже)
 			fx.append({"type": "shot", "a": hero_pos, "b": tp, "t": 0.12, "max": 0.12, "col": Color(0.95, 0.95, 0.8)})
+			var tgt_inv: bool = target is Unit and target.dboss and target.inv_t > 0.0   # босс неуязвим: ни урона, ни вампиризма
 			var dmg: float = abil.on_attack(target, d.damage * zm[4])
 			if H.stealth_t > 0.0:
 				# удар из тумана: бонус и туман спадает
@@ -1845,7 +1846,7 @@ func update_hero(delta: float) -> void:
 				dmg *= d.crit_mult
 				add_text(tp + Vector2(0, -24), "%d!" % int(dmg), Color(1, 0.5, 0.3))
 			dmg += d.get("onhit", 0.0)  # Сфера: добавка к каждому удару
-			if d.get("lifesteal", 0.0) > 0.0:
+			if d.get("lifesteal", 0.0) > 0.0 and not tgt_inv:
 				hero_hp = min(hero_hp + dmg * d.lifesteal, d.max_hp)
 			# Ближний бой: размашистый удар задевает соседей цели (cleave в hero/heroes.json)
 			var cl: Dictionary = C_hero.get("cleave", {})
@@ -2521,6 +2522,11 @@ func update_enemies(delta: float) -> void:
 				tal = al
 		var to_hero: bool = th != null and tal == null
 		if tal == null and th == null and u.wing:
+			if u.dboss and dungeon:
+				# босс потерял цель: возвращается в центр своей комнаты (поводок), а не зависает у двери
+				var home := Vector2(dun_room_x(u.droom) + DUN_ROOM * 0.5, DUN_CY)
+				if u.pos.distance_to(home) > 40.0:
+					u.pos = clamp_walk(u.pos + dun_steer(u.pos, home, u.size) * spd * delta, u.size)
 			continue  # натиск крыла ждёт во тьме
 		var tpos: Vector2 = tal.pos if tal != null else (th.pos if to_hero else LH)
 		var trad: float = tal.size if tal != null else (16.0 if to_hero else LH_R)
@@ -2547,6 +2553,8 @@ func update_enemies(delta: float) -> void:
 					fx.append({"type": "shot", "a": u.pos, "b": u.pos - wall.dir * ua, "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
 		elif dist > u.range:
 			var dir: Vector2 = (tpos - u.pos).normalized()
+			if dungeon:
+				dir = dun_steer(u.pos, tpos, u.size)
 			u.pos = clamp_walk(u.pos + (dir * spd + separation(u) * 60.0) * delta, u.size)
 			if wall != null:
 				var na: float = (u.pos - wall.pos).dot(wall.dir)
@@ -2656,6 +2664,26 @@ func update_ally(u: Unit, delta: float) -> void:
 		# двойник бьёт долей текущего урона хозяина
 		damage_target(best, d.damage * u.dmg_pct if u.dmg_pct > 0.0 else u.damage, false, "phys")
 		use_hero(prev)
+
+
+## Подземелье: направление к цели с обходом стен. Если цель в другом отрезке (комната/коридор) и тварь стоит
+## вне полосы коридора, сначала идёт к проходу, иначе упирается в стену у двери.
+func dun_steer(p: Vector2, tp: Vector2, r: float) -> Vector2:
+	var seg := func(x: float) -> int:
+		var i: int = clamp(floori((x - DUN_X0) / DUN_PERIOD), 0, DUN_ROOMS - 1)
+		var rs: float = dun_room_x(i)
+		return i * 2 + (1 if x >= rs else 0)   # чётное — коридор, нечётное — комната
+	var sp: int = seg.call(p.x)
+	var st: int = seg.call(tp.x)
+	var lane: float = DUN_CHW - r - 4.0
+	if sp != st and absf(p.y - DUN_CY) > lane:
+		var rs: float = dun_room_x(sp / 2)
+		var door_x: float = (rs + DUN_ROOM + 2.0) if (sp % 2 == 1 and st > sp) else ((rs - 2.0) if (sp % 2 == 1) else (rs if st > sp else p.x))
+		var w := Vector2(door_x, DUN_CY)
+		if absf(p.x - door_x) < 30.0 or (sp % 2 == 0 and st > sp):
+			w = Vector2(p.x + signf(tp.x - p.x) * 20.0, DUN_CY)
+		return (w - p).normalized()
+	return (tp - p).normalized()
 
 
 ## Держим точку на острове или на открытом мосту.
