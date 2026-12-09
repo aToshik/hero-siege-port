@@ -11,6 +11,7 @@ const BUILD := "__BUILD__"   # подставляется сборкой (web.ym
 var rid := ""
 var dev := false
 var device := ""
+var uid := ""                # анонимный id браузера (localStorage), для уникальных игроков и ретеншна
 var fps_t := 0.0
 var fps_s: Array = []        # кадры/с раз в секунду
 var fps_wave := {}           # волна -> [сумма, число]
@@ -26,12 +27,14 @@ func begin(g, relay_ws: String) -> void:
 	dev_clear = []
 	dev = false
 	device = ""
+	uid = ""
 	if OS.has_feature("web"):
+		uid = String(JavaScriptBridge.eval("(function(){try{var k='bhs_uid',v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2,10)+Date.now().toString(36);localStorage.setItem(k,v)}return v}catch(e){return ''}})()", true))
 		var guest: bool = g.net_role == "guest"
 		dev = bool(JavaScriptBridge.eval("/\\/dev(\\/|$)/.test(location.pathname) || /[?&]dev\\b/.test(location.search) || location.hostname === 'localhost'", true))   # то же правило, что Main.is_dev
 		device = String(JavaScriptBridge.eval("(('ontouchstart' in window)?'touch':'pc')+' '+Math.min(screen.width,screen.height)+'x'+Math.max(screen.width,screen.height)+' dpr'+(window.devicePixelRatio||1)", true))
 		if not guest:
-			JavaScriptBridge.eval("navigator.sendBeacon(%s,%s);" % [JSON.stringify(relay_ws.replace("wss://", "https://").replace("ws://", "http://").trim_suffix("/") + "/stat"), JSON.stringify(JSON.stringify({"outcome": "start", "rid": rid, "ver": BUILD, "dev": dev, "device": device}))], true)
+			JavaScriptBridge.eval("navigator.sendBeacon(%s,%s);" % [JSON.stringify(relay_ws.replace("wss://", "https://").replace("ws://", "http://").trim_suffix("/") + "/stat"), JSON.stringify(JSON.stringify({"outcome": "start", "rid": rid, "uid": uid, "ver": BUILD, "dev": dev, "device": device}))], true)
 	relay_http = relay_ws.replace("wss://", "https://").replace("ws://", "http://").trim_suffix("/")
 
 
@@ -60,7 +63,7 @@ func _payload(outcome: String) -> Dictionary:
 	var fw := {}
 	for k in fps_wave:
 		fw[str(k)] = snappedf(fps_wave[k][0] / fps_wave[k][1], 0.1)
-	return {"v": 2, "rid": rid, "ver": BUILD, "dev": dev, "device": device,
+	return {"v": 2, "rid": rid, "uid": uid, "ver": BUILD, "dev": dev, "device": device,
 		"hs": hs, "deaths_log": game.stat_deaths, "dun_clear": dev_clear, "dun_cleared": game.dun_cleared,
 		"in_dun": game.dungeon, "light_pct": int(100.0 * game.light / max(1.0, game.light_max)),
 		"fps": {"avg": snappedf(avg, 0.1), "p5": snappedf(sm[int(sm.size() * 0.05)] if sm.size() > 0 else 0.0, 0.1), "by_wave": fw},
