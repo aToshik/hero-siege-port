@@ -148,6 +148,8 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		perf = bool(JavaScriptBridge.eval("location.search.indexOf('perf') >= 0", true))
 		is_dev = bool(JavaScriptBridge.eval("/\\/dev(\\/|$)/.test(location.pathname) || /[?&]dev\\b/.test(location.search) || location.hostname === 'localhost'", true))
+	if not OS.has_feature("web") and "--dev" in OS.get_cmdline_user_args():
+		is_dev = true   # превью на ПК: новые экраны (меню, выбор героя, лавка)
 	if OS.has_feature("web") and is_dev:
 		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
 		if bool(JavaScriptBridge.eval("/[?&]new\\b/.test(location.search)", true)):

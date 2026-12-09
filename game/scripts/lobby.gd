@@ -48,6 +48,8 @@ const EDGE_B := 18.0
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	for a in args:
+		if a == "--confirm-exit":
+			confirm_exit = true
 		if a.begins_with("--note="):   # превью плашки: -- --menu --note=текст
 			show_note(a.substr(7), 60.0)
 		elif a.begins_with("--pick-hero="):
@@ -180,6 +182,14 @@ func press(id: String) -> void:
 	match id:
 		"solo":
 			open_pick("solo")
+		"quit":
+			confirm_exit = true
+		"exit_cancel":
+			confirm_exit = false
+		"exit_yes":
+			do_quit()
+		"exit_panel":
+			pass
 		"create":
 			session.host(main.relay_url(), main.hero_key)
 			screen = "lobby"
@@ -276,7 +286,7 @@ func _draw() -> void:
 	var box := Rect2(Vector2(ins.l / k + EDGE, ins.t / k + EDGE_T), Vector2.ZERO)
 	box.end = Vector2(S.x - ins.r / k - EDGE, S.y - ins.b / k - EDGE_B)
 	match screen:
-		"menu": draw_menu(S, box)
+		"menu": draw_menu(S, box) if main.is_dev else draw_menu_old(S, box)
 		"pick": draw_pick(S, box)
 		"join": draw_join(S)
 		"lobby": draw_lobby(S, box)
@@ -318,7 +328,52 @@ func grad_h(r: Rect2, left: Color, right: Color) -> void:
 		PackedColorArray([left, right, right, left]))
 
 
+var confirm_exit := false
+
 func draw_menu(S: Vector2, box: Rect2) -> void:
+	# Название слева сверху, над небом арта; кнопки справа внизу, герои и Маяк остаются открыты
+	var tp := box.position + Vector2(6, 62)
+	text(tp, "Последний Маяк", 58, GOLD_HI)
+	var lw: float = font.get_string_size("Последний Маяк", HORIZONTAL_ALIGNMENT_LEFT, -1, 58).x
+	draw_line(tp + Vector2(2, 16), tp + Vector2(lw, 16), Color(GOLD, 0.7), 2, true)
+	for dx in [-1, 1]:
+		var c := tp + Vector2(lw / 2 + dx * (lw / 2 + 0), 16)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6), c + Vector2(6, 0), c + Vector2(0, 6), c + Vector2(-6, 0)]), GOLD_HI)
+	text(tp + Vector2(2, 50), "Удержите свет вместе: до 4 Смотрителей, по мосту на каждого", 18, INK)
+	var gap := 12.0
+	var w: float = clamp(box.size.x * 0.3, 300.0, 380.0)
+	var x: float = box.end.x - w
+	var h1 := 78.0
+	var h2 := 54.0
+	var y: float = box.end.y - 8 - h1 - gap - h2 - gap - 40.0
+	# главная кнопка с «играть»
+	var pr := Rect2(x, y, w, h1)
+	big_btn("solo", pr, "Играть одному")
+	draw_colored_polygon(PackedVector2Array([pr.position + Vector2(26, h1 / 2 - 14), pr.position + Vector2(26, h1 / 2 + 14), pr.position + Vector2(50, h1 / 2)]), GOLD_HI)
+	# вторая строка: комната и вход рядом
+	var hw := (w - gap) / 2
+	var r2 := Rect2(x, y + h1 + gap, hw, h2)
+	big_btn2("create", r2, "Создать комнату")
+	big_btn2("join", Rect2(x + hw + gap, r2.position.y, hw, h2), "Войти по коду")
+	# выход — тихая кнопка под ними
+	var er := Rect2(x, r2.end.y + gap, w, 40)
+	buttons.append({"id": "quit", "rect": er})
+	panel(er, 10, Color(GOLD, 0.35), Color(0, 0, 0, 0.35), 2)
+	text_c(er.get_center() + Vector2(0, 6), "Выход", 18, DIM)
+	if confirm_exit:
+		var ov := Rect2(box.position - Vector2(40, 40), box.size + Vector2(80, 80))
+		buttons.append({"id": "exit_cancel", "rect": ov})   # тап мимо — остаться
+		draw_rect(ov, Color(0, 0, 0, 0.55))
+		var dr := Rect2(S.x / 2 - 210, S.y / 2 - 96, 420, 192)
+		buttons.append({"id": "exit_panel", "rect": dr})
+		panel(dr, 16, GOLD_HI, Color(0.09, 0.07, 0.12, 0.98), 3)
+		text_c(Vector2(dr.get_center().x, dr.position.y + 54), "Выйти из игры?", 28, GOLD_HI)
+		text_c(Vector2(dr.get_center().x, dr.position.y + 86), "Забег не сохраняется", 16, DIM)
+		big_btn2("exit_cancel", Rect2(dr.position.x + 20, dr.end.y - 78, 180, 56), "Остаться")
+		big_btn("exit_yes", Rect2(dr.end.x - 200, dr.end.y - 78, 180, 56), "Выйти")
+
+
+func draw_menu_old(S: Vector2, box: Rect2) -> void:
 	# Название слева сверху, над небом арта; кнопки рядом внизу, не закрывают героев
 	text(box.position + Vector2(6, 58), "Последний Маяк", 54, GOLD_HI)
 	text(box.position + Vector2(8, 92), "Удержите свет вместе: до 4 Смотрителей, по мосту на каждого", 18, INK)
@@ -331,6 +386,14 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 	big_btn("solo", Rect2(x, y, w, h), "Играть одному")
 	big_btn("create", Rect2(x, y + h + gap, w, h), "Создать комнату", false)
 	big_btn("join", Rect2(x, y + 2 * (h + gap), w, h), "Войти по коду", false)
+
+
+func do_quit() -> void:
+	if OS.has_feature("web"):
+		# вкладку скриптом закрыть можно не всегда: если не вышло — пустая страница
+		JavaScriptBridge.eval("window.close(); setTimeout(function(){ location.href = 'about:blank'; }, 200);")
+	else:
+		get_tree().quit()
 
 
 # ---------------- Выбор Смотрителя ----------------
@@ -454,12 +517,29 @@ func draw_hero_card(r: Rect2, key: String) -> void:
 	if chips_w(labels, cfs) > w:   # совсем узко: без прироста за уровень
 		for i in 3:
 			labels[i] = String(labels[i]).get_slice("  ", 0)
-	var sx := x
-	var i3 := 0
-	for s in ["power", "agility", "radiance"]:
-		sx += chip(Vector2(sx, y), labels[i3], STAT_COL[s] if s == main_st else INK, Color(STAT_COL[s], 0.14 if s == main_st else 0.06), "stat_" + s, cfs) + 8
-		i3 += 1
-	y += 34 + 10
+	if main.is_dev:
+		# полоски статов: старт и рост за уровень
+		var bw2: float = min(w, 420.0)
+		for s in ["power", "agility", "radiance"]:
+			var col: Color = STAT_COL[s]
+			var main_s: bool = s == main_st
+			icon("stat_" + s, Vector2(x + 11, y + 8), 20, col)
+			text(Vector2(x + 28, y + 14), STAT_NAME[s], 14, col if main_s else DIM)
+			var bx := x + 106
+			var bwid: float = bw2 - 106 - 96
+			draw_style_box(sbox(Color(1, 1, 1, 0.07), Color.TRANSPARENT, 0, 4), Rect2(bx, y + 2, bwid, 12))
+			var fr: float = clamp(float(st.get(s, 0)) / 60.0, 0.04, 1.0)
+			draw_style_box(sbox(Color(col, 0.85 if main_s else 0.5), Color.TRANSPARENT, 0, 4), Rect2(bx, y + 2, bwid * fr, 12))
+			text(Vector2(bx + bwid + 10, y + 14), "%d  +%d/ур" % [int(st.get(s, 0)), int(pl.get(s, 0))], 14, INK if main_s else DIM)
+			y += 22
+		y += 10
+	else:
+		var sx := x
+		var i3 := 0
+		for s in ["power", "agility", "radiance"]:
+			sx += chip(Vector2(sx, y), labels[i3], STAT_COL[s] if s == main_st else INK, Color(STAT_COL[s], 0.14 if s == main_st else 0.06), "stat_" + s, cfs) + 8
+			i3 += 1
+		y += 34 + 10
 	# Умения
 	var abil: Array = hd.get("abilities", [])
 	var ul: Dictionary = hd.get("unlock_levels", {"q": 1, "w": 1, "passive": 4, "ult": 10})
@@ -704,6 +784,12 @@ func big_btn(id: String, r: Rect2, label: String, active := true) -> void:
 	buttons.append({"id": id, "rect": r})
 	panel(r, 14, GOLD_HI if active else Color(GOLD, 0.7), Color(0.55, 0.38, 0.12, 0.96) if active else Color(0.1, 0.08, 0.13, 0.9), 3)
 	text_c(r.get_center() + Vector2(0, 8), label, 22, INK if active else Color(INK, 0.85))
+
+
+func big_btn2(id: String, r: Rect2, label: String) -> void:
+	buttons.append({"id": id, "rect": r})
+	panel(r, 12, Color(GOLD, 0.8), Color(0.1, 0.08, 0.13, 0.9), 2)
+	text_c(r.get_center() + Vector2(0, 7), label, 18, INK)
 
 
 func text(p: Vector2, s: String, fs: int, c: Color) -> void:
