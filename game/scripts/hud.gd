@@ -1012,9 +1012,9 @@ func _draw_p() -> void:
 		var pcan: bool = ab_l.can_learn(pa)
 		ability("passive", Vector2(spots[0][0].x - 118, B - 46), 32.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
 	# ряд действий
-	# «К Маяку» — слева сверху под рядом вещей (просьба пользователя 2026-12-06), кулдаун как у умений
+	# «К Маяку» — внизу по центру (просьба пользователя 2026-12-09: слева сверху под панелью будут бары союзников), кулдаун как у умений
 	if not game.dungeon:
-		ability("recall", Vector2(L + 38, T + 200), 38, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall", 0, 1)
+		ability("recall", Vector2(S.x / 2.0, B - 62), 38, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall", 0, 1)
 	for lb in learn_badges:
 		learn_badge(lb[0], lb[1], lb[2])
 	learn_badges.clear()
