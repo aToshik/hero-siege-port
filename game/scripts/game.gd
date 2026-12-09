@@ -464,6 +464,7 @@ func recalc() -> void:
 		var aw: Dictionary = C_hero.get("awaken", {})
 		d.spell_amp *= 1.0 + float(aw.get("spell_amp", 0.3))
 		d.cd_mult *= float(aw.get("cd_mult", 0.85))
+	d.cd_mult = max(d.cd_mult, float(C_hero.get("cd_floor", 0.5)))  # общий потолок: КД не короче половины
 	if old_max > 0.0 and hero_dead <= 0.0:
 		hero_hp = min(hero_hp + max(0.0, d.max_hp - old_max), d.max_hp)
 
@@ -2208,7 +2209,7 @@ func item_block(id: String) -> String:
 	if items.size() - pl.use.size() + 1 > int(C_items.slots):
 		return "Нет свободного слота"
 	if amber < int(pl.amber):
-		return "Нужно %d янтаря" % (int(pl.amber) - amber)
+		return "Нужен янтарь: падает с Тени и боссов подземелья"
 	if gold < int(pl.gold):
 		return "Не хватает %d золота" % (int(pl.gold) - gold)
 	if not at_shop():
@@ -2289,14 +2290,13 @@ func recalc_all() -> void:
 
 
 func gain_amber(u: Unit) -> void:
+	# Янтарь только за Тень и боссов подземелья (по 1 — на одну реликвию)
 	var a: Dictionary = C_items.get("amber", {})
 	var n := 0
-	if u.kind == "herald":
-		n = int(a.get("herald", 3))
-	elif u.boss:
-		n = int(C_wv.get("boss", {}).get("amber", 2))
-	elif u.kind == "wave" and randf() < float(a.get("wave_chance", 0.25)):
-		n = int(a.get("wave", 1))
+	if u.kind == "shadow":
+		n = int(a.get("shadow", 1))
+	elif u.dboss:
+		n = int(a.get("dungeon_boss", 1))
 	if n > 0:
 		amber += n
 		add_text(u.pos + Vector2(0, -18), "+%d янтаря" % n, Color(1.0, 0.65, 0.2))

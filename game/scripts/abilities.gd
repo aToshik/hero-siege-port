@@ -142,7 +142,10 @@ func power_of(a: Dictionary, key := "dmg") -> float:
 
 
 func cooldown(a: Dictionary) -> float:
-	return float(a.get("cd", 0.0)) * float(g.C_hero.get("ability_cd_mult", 1.0)) * g.d.cd_mult
+	var m: float = g.d.cd_mult
+	if a.get("slot", "") == "ult":
+		m = max(m, float(g.C_hero.get("ult_cd_floor", 0.75)))  # ульта сокращается не больше чем на 25%
+	return float(a.get("cd", 0.0)) * float(g.C_hero.get("ability_cd_mult", 1.0)) * m
 
 
 ## Печать 20-го уровня открыта (уровень героя ≥ seal_level из hero.json).
