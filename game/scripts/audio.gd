@@ -136,9 +136,6 @@ func _ready() -> void:
 	for i in (POOL_LITE if lite else POOL):
 		var p := AudioStreamPlayer.new()
 		p.bus = "SFX"
-		# веб без потоков: эффекты играет сам браузер (Web Audio), а не смешиваем в главном потоке
-		if OS.has_feature("web"):
-			p.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
 		add_child(p)
 		_pool.append({"p": p, "group": "", "prio": 0, "t0": 0.0})
 	_apply_bus()
