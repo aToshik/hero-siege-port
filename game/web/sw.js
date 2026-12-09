@@ -1,6 +1,9 @@
 // Сервис-воркер «Последнего Маяка». __BUILD__ подставляет CI (хэш коммита), у каждой выкладки свой кэш.
 const BUILD = '__BUILD__';
-const CACHE = 'lm-' + BUILD;
+// у dev-версии (/dev/) свой кэш и свой префикс, чтобы две версии не стирали кэш друг друга
+const DEV = new URL(self.registration.scope).pathname.endsWith('/dev/');
+const PREFIX = DEV ? 'lmdev-' : 'lm-';
+const CACHE = PREFIX + BUILD;
 const SHELL = ['./', 'index.html', 'index.js', 'index.wasm', 'index.pck', 'index.audio.worklet.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-180.png', 'keyart.jpg'];
 
@@ -12,7 +15,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(ks => Promise.all(ks.filter(k => k.startsWith('lm-') && k !== CACHE).map(k => caches.delete(k))))
+    .then(ks => Promise.all(ks.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -21,7 +24,7 @@ self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   // чужие домены (релей, статистика Cloudflare), не-GET и stats.html — мимо кэша
-  if (r.method !== 'GET' || u.origin !== location.origin || u.pathname.endsWith('/stats.html') || u.pathname.endsWith('/sw.js')) return;
+  if (r.method !== 'GET' || u.origin !== location.origin || u.pathname.endsWith('/stats.html') || u.pathname.endsWith('/sw.js') || (!DEV && /\/dev(\/|$)/.test(u.pathname))) return;
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(r, {ignoreSearch: true});
     if (hit) return hit;

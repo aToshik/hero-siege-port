@@ -40,6 +40,7 @@ var ui_scale := 0.0     # масштаб HUD; 0 = авто (от физичес�
 var css_h_arg := 0.0    # превью: -- --css-h=390 — короткая сторона экрана телефона в CSS px
 var mobile := false     # телефон/планшет: 30 кадров, меньше пикселей в 3D, один слой Мглы
 var fps_arg := 0        # ?fps=60 в адресе или -- --fps=60: свой потолок кадров (0 = по умолчанию)   # превью: герой сам жмёт умения
+var is_dev := false   # dev-версия (адрес .../dev/ или ?dev): тестовые ссылки ?new, ?dungeon, ?wing работают только здесь
 var perf := false   # счётчик FPS: ?perf в адресе страницы или клавиша F3
 var off: PackedStringArray = []
 var bench_t := 0.0
@@ -146,10 +147,12 @@ func _ready() -> void:
 			keyart_heroes = Array(a.substr(16).split(","))
 	if OS.has_feature("web"):
 		perf = bool(JavaScriptBridge.eval("location.search.indexOf('perf') >= 0", true))
+		is_dev = bool(JavaScriptBridge.eval("/\\/dev(\\/|$)/.test(location.pathname) || /[?&]dev\\b/.test(location.search) || location.hostname === 'localhost'", true))
+	if OS.has_feature("web") and is_dev:
 		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
 		if bool(JavaScriptBridge.eval("/[?&]new\\b/.test(location.search)", true)):
-			SessionScript.secret_on = true   # ?new=1: открыть секретных героев (Светоносица, Минёр)
-		# ?dungeon=N (0..3): сразу в подземелье у коридора комнаты N, для теста
+			SessionScript.secret_on = true   # ?new=1 (только dev): открыть секретных героев (Светоносица, Минёр)
+		# ?dungeon=N (0..3, только dev): сразу в подземелье у коридора комнаты N, для теста
 		dungeon_arg = int(JavaScriptBridge.eval("(location.search.match(/[?&]dungeon=(\\d)/) || [0, -1])[1]", true))
 	if dungeon_arg >= 0:   # тест подземелья: герой 20 уровня и золото на лавку
 		if preview_level == 0:
