@@ -1978,7 +1978,7 @@ func item_card(cr: Rect2, id: String) -> float:
 						owned_badge(sr)
 		y += tree_h + 6
 	elif int(it.get("amber", 0)) > 0:
-		fit_text(Vector2(x, y + big + 24), "Реликвия: нужен янтарь", 14, Color(1.0, 0.75, 0.35), inner)
+		fit_text(Vector2(x, y + big + 24), "Реликвия: 1 янтарь (даёт Тень и боссы подземелья)", 14, Color(1.0, 0.75, 0.35), inner)
 		y += big + 36
 	else:
 		y += big + 14

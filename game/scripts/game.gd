@@ -2209,7 +2209,7 @@ func item_block(id: String) -> String:
 	if items.size() - pl.use.size() + 1 > int(C_items.slots):
 		return "Нет свободного слота"
 	if amber < int(pl.amber):
-		return "Нужно %d янтаря" % (int(pl.amber) - amber)
+		return "Нужен янтарь: падает с Тени и боссов подземелья"
 	if gold < int(pl.gold):
 		return "Не хватает %d золота" % (int(pl.gold) - gold)
 	if not at_shop():
