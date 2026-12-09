@@ -1642,6 +1642,9 @@ func sync_units(delta: float) -> void:
 	# при толпе анимации считаем через кадр или два (по очереди), за кадром — реже всего
 	var step := 1 if n_units <= 16 else (2 if n_units <= 36 else (3 if n_units <= 120 else 4))
 	var idx := 0
+	# dev: анимация LOD по расстоянию до героя (скелеты считаются на процессоре, дальние — реже)
+	var lod_on: bool = game.is_dev_build() and n_units > 16 and not ("--nolod" in OS.get_cmdline_user_args())
+	var lh = game.local_hero() if lod_on else null
 	for u in game.enemies:
 		alive[u] = true
 		if not units.has(u):
@@ -1706,6 +1709,14 @@ func sync_units(delta: float) -> void:
 		v.acc += delta
 		var on_screen: bool = cam.is_position_in_frustum(n.position + Vector3(0, 1, 0))
 		var my_step: int = step if on_screen else 8
+		if lod_on and lh != null and on_screen:
+			var dd: float = u.pos.distance_to(lh.pos)
+			if dd > 900.0:
+				my_step = maxi(my_step, 8)
+			elif dd > 500.0:
+				my_step = maxi(my_step, 6)
+			elif dd > 300.0:
+				my_step = maxi(my_step, 4)
 		if attacked or (frame_i + idx) % my_step == 0:
 			ap.advance(v.acc)
 			v.acc = 0.0
