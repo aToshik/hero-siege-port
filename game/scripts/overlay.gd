@@ -6,6 +6,7 @@ var world
 var main
 var font: Font
 var fps_hist: Array = []
+var glyph_warm := 0
 
 func _ready() -> void:
 	font = ThemeDB.fallback_font
@@ -32,6 +33,13 @@ func _d() -> void:
 		return
 	var k: float = get_viewport_rect().size.y / 720.0
 	var tsec := Time.get_ticks_msec() / 1000.0
+	# прогрев глифов всплывающих чисел: первое «+3»/«12!» иначе растеризует буквы прямо в бою (рывок)
+	if glyph_warm < 3:
+		glyph_warm += 1
+		var gfs := int(22 * k)
+		var gs := "0123456789+−-!% АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя"
+		draw_string_outline(font, Vector2(4, 40), gs, HORIZONTAL_ALIGNMENT_LEFT, -1, gfs, int(5 * k), Color(0.1, 0.05, 0.1, 0.01))
+		draw_string(font, Vector2(4, 40), gs, HORIZONTAL_ALIGNMENT_LEFT, -1, gfs, Color(1, 1, 1, 0.01))
 	if main and main.hud and main.hud.has_method("aim_preview"):
 		draw_aim(main.hud.aim_preview(), k)
 	for u in game.enemies:
