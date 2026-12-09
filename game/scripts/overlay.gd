@@ -100,6 +100,13 @@ func _d() -> void:
 		draw_string(f, Vector2(get_viewport_rect().size.x / 2 - 18, 14), "DEV", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 0.35, 0.3, 0.9))
 
 
+## Размер кучи wasm (МБ): на iPhone Safari убивает вкладку, когда она слишком раздувается.
+func _heap_mb() -> int:
+	if OS.has_feature("web"):
+		return int(JavaScriptBridge.eval("(window.Module && Module.HEAPU8 ? Module.HEAPU8.length : (window.wasmMemory ? wasmMemory.buffer.byteLength : 0)) / 1048576", true))
+	return int(OS.get_static_memory_usage() / 1048576.0)
+
+
 func draw_perf() -> void:
 	var fps := Engine.get_frames_per_second()
 	var rs := RenderingServer
@@ -110,8 +117,10 @@ func draw_perf() -> void:
 		"треугольников %dk" % (rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000),
 		"тварей %d   3D %d%%" % [game.enemies.size(), int(get_viewport().scaling_3d_scale * 100)],
 		"экран %dx%d" % [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
+		"память: куча %d МБ  текстуры %d МБ  буферы %d МБ" % [_heap_mb(), int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0)],
+		"узлов %d   объектов %d" % [int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.OBJECT_COUNT))],
 	]
-	var r := Rect2(12, 112, 250, 18 + lines.size() * 20)
+	var r := Rect2(12, 112, 360, 18 + lines.size() * 20)
 	draw_rect(r, Color(0, 0, 0, 0.6))
 	for i in lines.size():
 		draw_string(font, Vector2(20, 132 + i * 20), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.7, 1.0, 0.7))
