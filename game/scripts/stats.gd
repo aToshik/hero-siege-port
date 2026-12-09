@@ -28,7 +28,7 @@ func begin(g, relay_ws: String) -> void:
 	device = ""
 	if OS.has_feature("web"):
 		var guest: bool = g.net_role == "guest"
-		dev = int(JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('dev')||(new URLSearchParams(location.search)).get('dungeon') ? 1 : 0", true)) == 1
+		dev = bool(JavaScriptBridge.eval("/\\/dev(\\/|$)/.test(location.pathname) || /[?&]dev\\b/.test(location.search) || location.hostname === 'localhost'", true))   # то же правило, что Main.is_dev
 		device = String(JavaScriptBridge.eval("(('ontouchstart' in window)?'touch':'pc')+' '+Math.min(screen.width,screen.height)+'x'+Math.max(screen.width,screen.height)+' dpr'+(window.devicePixelRatio||1)", true))
 		if not guest:
 			JavaScriptBridge.eval("navigator.sendBeacon(%s,%s);" % [JSON.stringify(relay_ws.replace("wss://", "https://").replace("ws://", "http://").trim_suffix("/") + "/stat"), JSON.stringify(JSON.stringify({"outcome": "start", "rid": rid, "ver": BUILD, "dev": dev, "device": device}))], true)
