@@ -1272,6 +1272,16 @@ func debug_open_wings() -> void:
 		open_wing(int(ns.bridge))
 
 
+## Правило «3 бесплатных возрождения, дальше только Крест» пока только в dev-версии (в боте и релизе выключено).
+func respawn_limited() -> bool:
+	var par = get_parent()
+	return par != null and par.get("is_dev") == true
+
+
+func free_respawns_left() -> int:
+	return max(0, int(C_hero.get("free_respawns", 3)) - deaths)
+
+
 ## dev-версия (в вебе: /dev/ или ?dev; в десктопных прогонах всегда).
 func is_dev_build() -> bool:
 	var par = get_parent()
@@ -2305,7 +2315,7 @@ func hero_take_damage(amount: float, pierce := false) -> void:
 		hero_shield -= ab
 		dealt -= ab
 	hero_hp -= dealt
-	if hero_hp <= 0.0 and int(d.get("revive", 0)) > revives_used:
+	if hero_hp <= 0.0 and int(d.get("revive", 0)) > revives_used and (not respawn_limited() or free_respawns_left() <= 0):
 		revives_used += 1  # Крест возрождения: встаёт на месте с половиной здоровья
 		hero_hp = d.max_hp * 0.5
 		hero_shield = max(hero_shield, d.max_hp * 0.3)
@@ -2315,9 +2325,13 @@ func hero_take_damage(amount: float, pierce := false) -> void:
 		hero_hp = 0.0
 		deaths += 1
 		stat_deaths.append([int(time), wave_n, (dun_cleared if dungeon else -1), int(100.0 * light / max(1.0, light_max)), heroes.find(H)])
+		var who: String = "Смотритель" if n_players() == 1 else String(C_hero.get("name", "Смотритель"))
+		if respawn_limited() and deaths > int(C_hero.get("free_respawns", 3)):
+			hero_dead = 99999.0   # бесплатные возрождения кончились, креста нет: не встанет
+			announce("%s пал. Бесплатные возрождения кончились, нужен Крест возрождения" % who)
+			return
 		hero_dead = float(C_hero.respawn_base) + float(C_hero.respawn_per_level) * level
 		H.dark = 0.0  # возрождается у Маяка без Тьмы
-		var who: String = "Смотритель" if n_players() == 1 else String(C_hero.get("name", "Смотритель"))
 		announce("%s пал. Возрождение у Маяка через %d с" % [who, int(ceil(hero_dead))])
 
 
