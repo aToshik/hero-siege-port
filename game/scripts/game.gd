@@ -296,6 +296,7 @@ class Unit:
 	var burn_t := 0.0
 	var burn_dps := 0.0
 	var taunt_t := 0.0     # провокация: бьёт только героя
+	var confuse_t := 0.0   # дым Минёра: бьёт ближайшую тварь вместо героя
 	var raise_t := 0.0     # стоит в Мороке: при смерти может встать за нас
 	var boss := false      # вожак большой волны
 	var ally := false      # союзный морок или призыв (пёс, орёл, двойник)
@@ -428,6 +429,7 @@ func recalc() -> void:
 	if abil:
 		d.max_hp *= 1.0 + abil.hp_buff()  # Раскалённый доспех
 		d.armor += abil.seal_armor()  # Закалённый бастион
+		d.armor += abil.lumen_armor()  # Негасимая: броня за уровень
 		var au = abil.passive("aura")
 		if au != null:
 			d.armor += float(abil.val(au, "armor"))
@@ -602,6 +604,9 @@ func light_radius() -> float:
 func in_light(p: Vector2) -> bool:
 	if p.distance_to(LH) < light_radius() * float(C_dark.get("lit_k", 0.9)):
 		return true
+	for h in heroes:   # Светоносица светится: для остальных как костёр
+		if h.dead <= 0.0 and h.abil != null and h.abil.lumen_radius() > 0.0 and p.distance_to(h.pos) < h.abil.lumen_radius():
+			return true
 	for b in 4:
 		if not wing_open[b]:
 			continue
@@ -1727,12 +1732,13 @@ func update_hero(delta: float) -> void:
 
 	# Движение: стик своего игрока (read_local_input) или пришедший по сети
 	var mv: Vector2 = H.mv
+	var beam_k := 0.35 if not abil.beam_s.is_empty() else 1.0   # Луч рассвета: стик ведёт луч, шаг медленнее
 	if mv.length() > 0.05:
-		hero_dir = mv.normalized()
-		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * hero_speed_k() * delta, 16.0)
+		hero_dir = mv.normalized() if beam_k == 1.0 else abil.beam_s.dir
+		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * hero_speed_k() * beam_k * delta, 16.0)
 
 	# Тьма: вне света копится, в свете спадает; на порогах — дебафы
-	var lit := dungeon or in_light(hero_pos)   # в подземелье Тьма не копится (пока без света костров)
+	var lit: bool = dungeon or in_light(hero_pos) or abil.lumen_radius() > 0.0   # в подземелье Тьма не копится (пока без света костров)
 	H.dark = clamp(H.dark + (-float(C_dark.decay_per_sec) if lit else float(C_dark.gain_per_sec)) * delta, 0.0, 100.0)
 	var dt: Dictionary = dark_tier()
 	if dt.has("strike_pct"):
@@ -2354,6 +2360,28 @@ static func stat_name(s: String) -> String:
 
 # ================= Твари =================
 
+## Дым: тварь бьёт ближайшую тварь, не героя и не Маяк.
+func update_confused(u, delta: float) -> void:
+	var best = null
+	var bd := 160.0
+	for o in enemies:
+		if o == u or o.ally or o.hp <= 0.0:
+			continue
+		var dd: float = o.pos.distance_to(u.pos)
+		if dd < bd:
+			bd = dd
+			best = o
+	if best == null:
+		return
+	var dist: float = u.pos.distance_to(best.pos) - best.size - u.size
+	if dist > u.range:
+		u.pos = clamp_walk(u.pos + (best.pos - u.pos).normalized() * u.speed * 0.8 * delta, u.size)
+	elif u.cd_left <= 0.0:
+		u.cd_left = u.attack_cd
+		fx.append({"type": "shot", "a": u.pos, "b": best.pos, "t": 0.12, "max": 0.12, "col": Color(0.8, 0.8, 0.7)})
+		damage_target(best, u.damage, true)
+
+
 func update_enemies(delta: float) -> void:
 	var walls: Array = []   # стенки героев
 	for z in zones:
@@ -2370,6 +2398,7 @@ func update_enemies(delta: float) -> void:
 		u.slow_t -= delta
 		u.mark_t -= delta
 		u.taunt_t -= delta
+		u.confuse_t -= delta
 		u.raise_t -= delta
 		if u.burn_t > 0.0:
 			u.burn_t -= delta
@@ -2380,6 +2409,9 @@ func update_enemies(delta: float) -> void:
 			update_ally(u, delta)
 			continue
 		if u.stun_t > 0.0:
+			continue
+		if u.confuse_t > 0.0 and u.kind != "shadow":
+			update_confused(u, delta)
 			continue
 		if u.kind == "shadow":
 			update_shadow(u, delta)

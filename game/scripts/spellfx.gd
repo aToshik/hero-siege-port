@@ -565,6 +565,8 @@ const ELEM := {
 	"houndmaster": {"c1": Color(0.95, 0.62, 0.25), "c2": Color(0.5, 0.32, 0.15)},  # зверь
 	"gunner": {"c1": Color(1.0, 0.6, 0.2), "c2": Color(0.5, 0.48, 0.45)},          # порох и дым
 	"stormcaller": {"c1": Color(0.55, 0.75, 1.0), "c2": Color(0.95, 0.97, 1.0)},   # гроза
+	"lightbearer": {"c1": Color(1.0, 0.9, 0.5), "c2": Color(1.0, 0.98, 0.85)},     # свет с неба
+	"sapper": {"c1": Color(1.0, 0.6, 0.2), "c2": Color(0.55, 0.52, 0.48)},          # мины и дым
 }
 
 
@@ -832,6 +834,30 @@ func on_cast(id: String, p: Vector3, to: Vector3, r: float) -> void:
 			sprite("flare", p + Vector3(0, 1.4, 0), 1.0, 3.5, c, 0.4)
 			burst("smoke", p + Vector3(0, 1.4, 0), ELEM.gunner.c2, 1.8, 0.6)
 			punch(3.0, p)
+		# --- Светоносица: свет с неба ---
+		"pillar":
+			var c: Color = ELEM.lightbearer.c1
+			sprite("rays", p + Vector3(0, 1.4, 0), 1.0, 4.0, c, 0.5)
+			burst("heal", p + Vector3(0, 0.6, 0), c, 1.2, 0.8)
+		"sunbeam":
+			var c: Color = ELEM.lightbearer.c1
+			sprite("flare", p + Vector3(0, 1.3, 0), 0.6, 2.4, c, 0.4)
+		"ascension":
+			var c: Color = ELEM.lightbearer.c1
+			column(p, 14.0, 1.2, ELEM.lightbearer.c2, 0.8, {"w1": 0.3, "hold": 0.4, "boost": 2.0})
+			shockwave(p, R, c, 0.7, 1.0)
+			sprite("halo", p + Vector3(0, 0.1, 0), 1.0, max(R * 2.2, 3.0), c, 0.7, {"flat": true, "boost": 1.2})
+			screen_flash(c, 0.1, p)
+			shake(0.15, p)
+		# --- Минёр: мины и дым ---
+		"mine", "minefield":
+			var c: Color = ELEM.sapper.c1
+			sprite("star", to + Vector3(0, 0.8, 0), 0.5, 1.6, c, 0.3, {"spin": 4.0})
+			burst("smoke", to + Vector3(0, 0.4, 0), ELEM.sapper.c2, 0.5, R * 0.3 if id == "minefield" else 0.3)
+			if id == "minefield":
+				shockwave(to, R, c, 0.6, 0.6)
+		"smoke":
+			burst("smoke", to + Vector3(0, 0.6, 0), ELEM.sapper.c2, 2.0, 1.0)
 		# --- Громоотводчица: гроза ---
 		"chain_lightning":
 			var c: Color = ELEM.stormcaller.c1
@@ -899,6 +925,32 @@ func ground_wave(p: Vector3, R: float, col: Color) -> void:
 
 ## Пульс лечения раз в ~0,45 с: искры поднимаются от ног, мягкое кольцо на земле.
 ## first — герой только вошёл в свет: кольцо ярче и шире. Без тряски и вспышек.
+## Столп света с неба на героя (Светоносица): колонна, кольцо, плюсики.
+func on_pillar(p: Vector3, k: float) -> void:
+	var c: Color = ELEM.lightbearer.c1
+	column(p, 12.0, 0.9 * k, ELEM.lightbearer.c2, 0.7, {"w1": 0.2, "hold": 0.3, "boost": 1.8})
+	shockwave(p, 2.4 * k, c, 0.5, 0.6)
+	sprite("halo", p + Vector3(0, 0.1, 0), 0.5, 3.0 * k, c, 0.6, {"flat": true, "boost": 1.2})
+	burst("heal", p + Vector3(0, 0.4, 0), c, 1.0 * k, 0.6)
+	for i in 2:
+		sprite("plus", p + Vector3(randf_range(-0.6, 0.6), 1.6 + i * 0.4, randf_range(-0.4, 0.4)), 0.5, 0.85, Color(1.0, 0.95, 0.6), 0.9, {"rise": 1.6, "hold": 0.45, "boost": 2.0, "delay": i * 0.15})
+
+
+## Луч света (Луч рассвета, лучи Вознесения).
+func on_lbeam(a: Vector3, b: Vector3, w: float) -> void:
+	beam(a + Vector3(0, 1.2, 0), b, ELEM.lightbearer.c1, max(w / world.S * 0.5, 0.5), 0.16)
+	burst("sparks", b, ELEM.lightbearer.c2, 0.2, 0.3)
+
+
+## Взрыв мины.
+func on_boom(p: Vector3, R: float) -> void:
+	var c: Color = ELEM.sapper.c1
+	shockwave(p, R / world.S * 1.1, c, 0.35, 0.6)
+	burst("embers", p + Vector3(0, 0.5, 0), c, 1.2, 0.5)
+	burst("smoke", p + Vector3(0, 0.5, 0), ELEM.sapper.c2, 0.8, 0.5)
+	shake(0.08, p)
+
+
 func heal_pulse(p: Vector3, first: bool) -> void:
 	var c := Color(0.45, 1.0, 0.5)
 	burst("heal", p + Vector3(0, 0.4, 0), c.lerp(Color(1.0, 0.9, 0.5), randf() * 0.4), 1.0, 0.6)

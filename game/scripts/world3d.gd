@@ -1428,7 +1428,12 @@ func sync_hero(delta: float) -> void:
 		if dead:
 			continue
 		var p: Vector2 = h.pos
-		v.node.position = to3(p)
+		var lift := 0.0   # Вознесение: герой парит над землёй
+		for zz in game.zones:
+			if zz.type == "ascend" and int(zz.get("own", -1)) == int(h.slot):
+				lift = 1.8
+		v["lift"] = lerpf(float(v.get("lift", 0.0)), lift, min(delta * 6.0, 1.0))
+		v.node.position = to3(p) + Vector3(0, float(v.lift), 0)
 		var ghost: bool = h.stealth_t > 0.0
 		if ghost != v.get("ghost", false):
 			v["ghost"] = ghost
@@ -1759,6 +1764,12 @@ func consume_fx() -> void:
 			spellfx.on_cast(String(f.get("id", "")), to3(f.p), to3(f.get("to", f.p)), float(f.get("r", 100.0)))
 		elif f.type == "impact":
 			spellfx.on_impact(to3(f.p), float(f.get("k", 0.4)))
+		elif f.type == "pillar":
+			spellfx.on_pillar(to3(f.p), float(f.get("k", 1.0)))
+		elif f.type == "lbeam":
+			spellfx.on_lbeam(to3(f.a), to3(f.b), float(f.get("w", 60.0)))
+		elif f.type == "boom":
+			spellfx.on_boom(to3(f.p), float(f.get("r", 62.0)))
 		elif f.type == "shell_hit":
 			spellfx.on_shell(to3(f.p))
 		elif f.type == "bolt_strike":
@@ -2529,6 +2540,8 @@ func make_zone(z: Dictionary) -> Dictionary:
 		spellfx.zone_emitter(root, "fire", r * 0.8, Color(1.0, 0.45, 0.15))
 	elif z.type == "veil":
 		spellfx.zone_emitter(root, "mist", r, Color(0.6, 0.72, 0.95))
+	elif z.type == "smoke":
+		spellfx.zone_emitter(root, "mist", r, Color(0.62, 0.6, 0.55))
 	if z.type in ["veil", "thrall", "anvil"]:
 		# второе, медленно вращающееся кольцо: «живая» зона
 		var d2 := MeshInstance3D.new()

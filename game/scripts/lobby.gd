@@ -248,7 +248,7 @@ func hero_list() -> Array:
 	var order: Array = Cfg.load_json("heroes").get("order", []) if FileAccess.file_exists("res://config/heroes.json") else []
 	var out := []
 	for key in order:
-		if tbl.has(key) and tbl[key].get("playable", true):
+		if tbl.has(key) and SessionScript.hero_open(tbl[key]):
 			out.append(key)
 	for key in SessionScript.playable_heroes():
 		if not (key in out):

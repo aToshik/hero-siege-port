@@ -35,6 +35,10 @@ const ALL := {
 		"attack": "DualChop", "attacks": ["DualChop", "DualSlice"], "cast": "Wave", "casts": {"roar": "Taunt", "eagle": "Raise"}, "scale": 1.25, "melee": true, "tint": Color(0.85, 0.78, 0.62)},
 	"stormcaller": {"scene": "res://assets/heroes/Mage.glb", "attach": [[GEAR + "wand.gltf", R], [GEAR + "spellbook_open.gltf", L]], "hide": ["Mage_Hat"],
 		"attack": "Cast", "attacks": ["Cast"], "cast": "Spell", "casts": {"strike": "Raise", "rod": "CastLong"}, "holds": {"drain": "Spell"}, "scale": 1.2, "bolt": Color(0.65, 0.85, 1.0), "texture": "res://assets/heroes/mage_storm_texture.png"},
+	"lightbearer": {"scene": "res://assets/heroes/Rogue.glb", "attach": [[GEAR + "staff.gltf", R]],
+		"attack": "Cast", "attacks": ["Cast"], "cast": "Raise", "casts": {"sunbeam": "CastLong", "ascension": "Raise"}, "scale": 1.2, "bolt": Color(1.0, 0.93, 0.6), "tint": Color(1.0, 0.95, 0.7)},
+	"sapper": {"scene": "res://assets/heroes/Ranger.glb", "attach": [],
+		"attack": "Throw", "attacks": ["Throw"], "cast": "Throw", "casts": {"smoke": "Reload", "minefield": "Raise"}, "scale": 1.2, "bolt": Color(1.0, 0.6, 0.2), "tint": Color(1.0, 0.78, 0.55)},
 	"gunner": {"scene": "res://assets/heroes/Knight.glb", "attach": [[GEAR + "crossbow_2handed.gltf", R]], "hide": ["Knight_Helmet", "Knight_HelmetVisor", "Knight_Cape"],
 		"attack": "Shoot2H", "attacks": ["Shoot2H"], "cast": "Shoot2H", "casts": {"grapeshot": "Volley2H", "barrage": "Raise"}, "scale": 1.25, "bolt": Color(0.35, 0.32, 0.3), "tint": Color(0.72, 0.76, 0.86)},
 }

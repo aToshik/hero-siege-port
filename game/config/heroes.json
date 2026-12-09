@@ -2,8 +2,9 @@
   "_comment": "Смотрители: статы и наборы умений. Общие формулы в hero.json, здесь поправки каждого героя (любой ключ из hero.json можно переопределить). Источник чисел: таблица умений героев X Hero Siege 3.45 (war3map.w3a), пересчёт: урон ÷10, КД умений ×0.6, КД ульты ×0.5, дальности ×0.28 (600 ед. WC3 = 170 px). Бюджет статов как в оригинале: на старте 80, за уровень +25.",
   "_comment_abilities": "slot: q/w (активные), passive, ult. Ранги игрок берёт очками навыков (см. hero.json, _comment_ranks): q/w/passive до 4, ульта до 2. Массивы по рангам. Урон = (dmg[ранг] + coef × стат scale) × сила умений (Магия).",
   "_comment_melee": "Ближники (Ковальщица, Гарпунёр): base_armor и cleave — удар задевает соседей цели на pct урона в радиусе radius, как у героев ближнего боя оригинала с раскалывающим ударом.",
+  "_comment_secret": "secret: герой виден в меню только по ссылке ?new=1 (или -- --new), пока тестируем; потом ключ убрать.",
   "_comment_playable": "playable=false: героя нет в меню (ещё нет 3D-модели), но бот гоняет его через --hero=ключ.",
-  "order": ["signal", "smith", "weaver", "bellringer", "harpooner", "ashbearer", "mistblade", "houndmaster", "gunner", "stormcaller"],
+  "order": ["signal", "smith", "weaver", "bellringer", "harpooner", "ashbearer", "mistblade", "houndmaster", "gunner", "stormcaller", "lightbearer", "sapper"],
   "heroes": {
     "signal": {
       "name": "Сигнальщик",
@@ -322,6 +323,57 @@
          "dps": [30, 60], "scale": "radiance", "coef": 0.3, "heal": 0.5,
          "ref": "Электрический шок: 300/600 в с ÷10, 10 с, КД 45 × 0,5",
          "seal": {"name": "Ярость небес", "desc": "20 с молнии бьют тварей вокруг каждые 0,5 с, +10 брони (раз в 90 с)", "kind": "sky_fury", "dur": 20, "every": 0.5, "radius": 220, "dmg": 120, "dmg_coef": 0.15, "armor": 10, "cd": 90, "ref": "Ярость небес: 20 с, 1200 урона, +10 брони, КД 90"}}
+      ]
+    },
+    "lightbearer": {
+      "name": "Светоносица", "role": "Хилер", "playable": true, "secret": true,
+      "blurb": "Хилер · свет с неба лечит всех,\nширокий луч и вознесение",
+      "ref": "Новая: свет с неба; у карты оригинала лечения нет",
+      "main_stat": "radiance",
+      "start": {"power": 18, "agility": 20, "radiance": 42},
+      "per_level": {"power": 4, "agility": 7, "radiance": 14},
+      "base_hp": 120, "base_damage": 14, "base_armor": 1, "attack_range": 190, "base_attack_cd": 1.0,
+      "abilities": [
+        {"id": "pillar", "slot": "q", "name": "Столп света", "icon": "fx_light", "type": "pillar", "sfx": "calm",
+         "desc": "Свет с неба лечит всех Смотрителей на карте и подпитывает Маяк",
+         "cd": 14, "heal_pct": [0.15, 0.22, 0.3, 0.38], "heal": [20, 40, 70, 110], "scale": "radiance", "heal_coef": 0.25,
+         "light_pct": [0.03, 0.05, 0.07, 0.09]},
+        {"id": "sunbeam", "slot": "w", "auto_first": true, "name": "Луч рассвета", "icon": "beam", "type": "beam", "sfx": "beam",
+         "desc": "3 с широкий луч света: жжёт всех на линии; пока он горит, ведите его стиком",
+         "cd": 6.5, "range": 250, "width": 90, "dur": 3.0, "turn": 2.6, "slow": 0.25,
+         "dps": [70, 130, 200, 290], "scale": "radiance", "coef": 0.8},
+        {"id": "unquenched", "slot": "passive", "name": "Негасимая", "icon": "fx_aura", "type": "lumen",
+         "desc": "Не боится темноты и светится: для других её свет как костёр. Сама получает броню за каждый уровень",
+         "radius": [110, 140, 170, 200], "armor_lvl": [0.12, 0.18, 0.24, 0.3]},
+        {"id": "ascension", "slot": "ult", "name": "Вознесение", "icon": "final", "type": "ascend", "sfx": "final",
+         "desc": "Взмывает над землёй и стреляет лучами вокруг: расталкивает и жжёт тварей, лечит всех Смотрителей",
+         "cd": 55, "radius": 170, "dur": 5, "every": 0.4, "push": 38,
+         "dmg": [100, 220], "scale": "radiance", "coef": 0.5, "heal_pct": [0.3, 0.5]}
+      ]
+    },
+    "sapper": {
+      "name": "Минёр", "role": "Мины и дым", "playable": true, "secret": true,
+      "blurb": "Минёр · мины замедляют,\nдымовая ловушка стравливает тварей",
+      "ref": "Новый: мины и дым, ловушки; в оригинале подобных нет",
+      "main_stat": "power",
+      "start": {"power": 36, "agility": 24, "radiance": 20},
+      "per_level": {"power": 12, "agility": 6, "radiance": 7},
+      "base_hp": 130, "base_damage": 12, "attack_range": 175, "base_attack_cd": 1.05, "base_armor": 2,
+      "abilities": [
+        {"id": "mine", "slot": "q", "name": "Мина", "icon": "shell", "type": "mine", "sfx": "throw",
+         "desc": "Бросает мины перед собой: взрываются под тварями и замедляют",
+         "cd": 5, "range": 210, "count": [2, 3, 3, 4], "spread": 46, "trigger": 36, "blast": 62, "life": 30,
+         "dmg": [60, 120, 200, 300], "scale": "power", "coef": 0.4, "slow": [0.35, 0.45, 0.5, 0.55], "slow_dur": 2.5},
+        {"id": "smoke", "slot": "w", "name": "Дымовая ловушка", "icon": "veil", "type": "smoke", "sfx": "veil",
+         "desc": "Облако дыма: твари внутри теряют голову и бьют друг друга",
+         "cd": 11, "range": 220, "radius": 90, "dur": [4, 5, 6, 7]},
+        {"id": "demolition", "slot": "passive", "name": "Подрывник", "icon": "thorns", "type": "demolition",
+         "desc": "Мины мощнее и взрываются шире, дым держится дольше",
+         "dmg": [0.1, 0.2, 0.3, 0.4], "blast": [0.08, 0.14, 0.2, 0.26], "smoke": [0.1, 0.2, 0.3, 0.4]},
+        {"id": "minefield", "slot": "ult", "name": "Минное поле", "icon": "barrage", "type": "minefield", "sfx": "barrage",
+         "desc": "Россыпь мин на большой площади: всё, что зайдёт, подорвётся",
+         "cd": 45, "range": 230, "radius": 150, "count": [10, 16], "trigger": 38, "blast": 70, "life": 30,
+         "dmg": [90, 150], "scale": "power", "coef": 0.45, "slow": [0.5, 0.6], "slow_dur": 3.0}
       ]
     }
   },

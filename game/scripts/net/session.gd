@@ -414,11 +414,18 @@ static func hero_table() -> Dictionary:
 
 
 ## Герои, которых можно выбрать в меню.
+static var secret_on := false   # ?new=1 / -- --new: показать секретных героев (heroes.json secret) в выборе
+
+
+static func hero_open(h) -> bool:
+	return typeof(h) == TYPE_DICTIONARY and h.get("playable", true) and (secret_on or not h.get("secret", false))
+
+
 static func playable_heroes() -> Array:
 	var out := []
 	var h := hero_table()
 	for k in h.keys():
-		if typeof(h[k]) == TYPE_DICTIONARY and h[k].get("playable", true):
+		if hero_open(h[k]):
 			out.append(k)
 	return out
 

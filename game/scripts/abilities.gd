@@ -17,6 +17,7 @@ var points := 0             # свободные очки навыков
 var buffs := {}             # id -> {t, haste, speed, armor, dmg_mult, hp_pct, a}: баффы на самом герое
 var pending: Array = []     # отложенные срабатывания: {t, a, kind}
 var seal_cd := 0.0          # внутренняя перезарядка Печати (Благовест, Кокон)
+var beam_s := {}            # Луч рассвета: {t, dir, a, tick}
 var drain := {}             # Громоотвод: {t, u, dps, heal, range, fx}
 var last_to := Vector2.ZERO # куда пришлось умение (для зрелищного эффекта в world3d/spellfx)
 ## Ручной прицел игрока (как в MOBA): смещение от героя до точки каста, в px мира.
@@ -105,6 +106,8 @@ func auto_learn() -> void:
 			if not can_learn(a):
 				continue
 			var score := 10.0 - rank(a) * 2.0
+			if a.get("auto_first", false) and rank(a) == 0:
+				score += 5.0   # бот первым берёт боевое умение хилера
 			if a.slot == "ult":
 				score += 100.0
 			elif a.slot == "passive":
@@ -191,6 +194,7 @@ func tick(delta: float) -> void:
 			if g.hero_dead <= 0.0 and pd.kind == "nova":
 				do_nova(pd.a)
 	tick_storm(delta)
+	tick_beam(delta)
 	# Аура холода (Холодная роса): твари рядом медленнее ходят и бьют
 	var fa = passive("frost_aura")
 	if fa != null and g.hero_dead <= 0.0:
@@ -210,6 +214,15 @@ func tick(delta: float) -> void:
 			continue
 		if z.has("strikes"):
 			tick_sky_fury(z, delta)
+			continue
+		if z.has("rays"):
+			tick_ascend(z, delta)
+			continue
+		if z.has("mine"):
+			tick_mine(z, delta)
+			continue
+		if z.has("smoke"):
+			tick_smoke(z, delta)
 			continue
 		if z.type == "wall":
 			if z.hp <= 0.0 or z.t <= 0.0:
@@ -387,6 +400,12 @@ func cast(i: int, quiet := false, off = null) -> bool:
 		"barrage": ok = do_barrage(a)
 		"strike": ok = do_strike(a)
 		"drain": ok = do_drain(a)
+		"pillar": ok = do_pillar(a)
+		"beam": ok = do_beam(a)
+		"ascend": ok = do_ascend(a)
+		"mine": ok = do_mine(a)
+		"smoke": ok = do_smoke(a)
+		"minefield": ok = do_mine(a)
 	aim_off = null
 	if ok:
 		cd_left[a.id] = cooldown(a)
@@ -477,11 +496,11 @@ func aim_kind(a: Dictionary) -> String:
 	if a.has("aim"):
 		return String(a.aim)
 	match a.type:
-		"line", "cone":
+		"line", "cone", "beam":
 			return "dir"
 		"zone":
 			return "" if a.get("target", "enemy") == "self" else "point"
-		"barrage", "strike":
+		"barrage", "strike", "mine", "smoke", "minefield":
 			return "point"
 		"chain", "hook", "execute", "heavy_shot", "drain":
 			return "unit"
@@ -1093,3 +1112,235 @@ func seal_armor() -> float:
 		if a.slot == "passive" and rank(a) > 0 and sealed(a) and String(a.seal.get("kind", "")) == "armor":
 			v += float(a.seal.get("armor", 0.0))
 	return v
+
+
+# ================= Светоносица и Минёр (секретные, ?new=1) =================
+
+## Заготовка зоны со всеми полями, что читает общий цикл и hero_zone_mods.
+func base_zone(type: String, pos: Vector2, r: float, t: float, col: Color) -> Dictionary:
+	return {"type": type, "pos": pos, "r": r, "t": t, "pulse": 0.0, "dps": 0.0, "slow": 0.0, "ignite": 0.0, "ignite_dur": 0.0,
+		"haste": 0.0, "heal_pct": 0.0, "armor": 0.0, "pulse_stun": 0.0, "light_regen": 0.0, "invuln": false, "follow": false,
+		"raise": 0, "raised": 0, "raise_dur": 10.0, "col": col, "own": g.H.slot}
+
+
+## Столп света: свет с неба лечит всех живых Смотрителей на карте и немного Маяк.
+func do_pillar(a: Dictionary) -> bool:
+	var need: bool = g.light < g.light_max - 1.0 and float(val(a, "light_pct", 0.0)) > 0.0
+	for h in g.heroes:
+		if h.dead <= 0.0 and h.hp < float(h.d.get("max_hp", 1.0)) - 1.0:
+			need = true
+	if not need:
+		return false
+	var pct := float(val(a, "heal_pct", 0.0))
+	var flat := power_of(a, "heal")
+	for h in g.heroes:
+		if h.dead > 0.0:
+			continue
+		var mx := float(h.d.get("max_hp", 1.0))
+		var add: float = min(mx * pct + flat, mx - h.hp)
+		h.hp = min(h.hp + mx * pct + flat, mx)
+		g.fx.append({"type": "pillar", "p": h.pos, "k": 1.0, "t": 0.1, "max": 0.1, "col": Color(1.0, 0.93, 0.6)})
+		if add >= 1.0:
+			g.add_text(h.pos + Vector2(0, -34), "+%d" % int(add), Color(0.5, 1.0, 0.55))
+	g.light = min(g.light + g.light_max * float(val(a, "light_pct", 0.0)), g.light_max)
+	last_to = g.hero_pos
+	return true
+
+
+## Луч рассвета: 3 с широкий луч; направление ведёт стик (герой стоит, пока луч горит).
+func do_beam(a: Dictionary) -> bool:
+	var L: float = a.get("range", 240.0)
+	var dir := aim_dir(L)
+	if dir == Vector2.ZERO:
+		dir = g.hero_dir
+	beam_s = {"t": float(val(a, "dur", 3.0)), "dir": dir, "a": a, "tick": 0.0}
+	last_to = g.hero_pos + dir * L
+	return true
+
+
+func tick_beam(delta: float) -> void:
+	if beam_s.is_empty():
+		return
+	var a: Dictionary = beam_s.a
+	beam_s.t -= delta
+	if beam_s.t <= 0.0 or g.hero_dead > 0.0:
+		beam_s = {}
+		return
+	var mv: Vector2 = g.H.mv
+	if mv.length() > 0.05:
+		var cur: float = beam_s.dir.angle()
+		var diff := wrapf(mv.angle() - cur, -PI, PI)
+		var step: float = float(a.get("turn", 2.6)) * delta
+		beam_s.dir = Vector2.from_angle(cur + clampf(diff, -step, step))
+	else:
+		# стик не тронут: луч медленно тянется к ближайшей твари
+		var t = nearest(float(a.get("range", 240.0)))
+		if t != null:
+			var cur2: float = beam_s.dir.angle()
+			var diff2 := wrapf((t.pos - g.hero_pos).angle() - cur2, -PI, PI)
+			var step2: float = float(a.get("turn", 2.6)) * 0.6 * delta
+			beam_s.dir = Vector2.from_angle(cur2 + clampf(diff2, -step2, step2))
+	g.hero_dir = beam_s.dir
+	beam_s.tick -= delta
+	if beam_s.tick > 0.0:
+		return
+	beam_s.tick += 0.1
+	var L: float = a.get("range", 240.0)
+	var w: float = a.get("width", 70.0)
+	var p0: Vector2 = g.hero_pos
+	var p1: Vector2 = p0 + beam_s.dir * L
+	var dmg := power_of(a, "dps") * 0.1
+	g.fx.append({"type": "lbeam", "a": p0, "b": p1, "w": w, "t": 0.16, "max": 0.16, "col": Color(1.0, 0.93, 0.6)})
+	for u in foes():
+		var q := Geometry2D.get_closest_point_to_segment(u.pos, p0, p1)
+		if q.distance_to(u.pos) <= w * 0.5 + u.size:
+			g.damage_target(u, dmg, true)
+			u.slow_t = max(u.slow_t, 0.3)
+			u.slow_amt = max(u.slow_amt, float(a.get("slow", 0.0)))
+	var qn := Geometry2D.get_closest_point_to_segment(g.nest.pos, p0, p1)
+	if g.storm and g.nest.hp > 0 and qn.distance_to(g.nest.pos) <= w * 0.5 + g.nest.size:
+		g.damage_target(g.nest, dmg, true)
+
+
+## Негасимая: радиус света вокруг героя (0 — пассивки нет) и броня за уровень.
+func lumen_radius() -> float:
+	var a = passive("lumen")
+	return float(val(a, "radius", 0.0)) if a != null else 0.0
+
+
+func lumen_armor() -> float:
+	var a = passive("lumen")
+	return float(val(a, "armor_lvl", 0.0)) * g.level if a != null else 0.0
+
+
+## Вознесение: зона-за-героем, раз в every с лучи во все стороны: урон, отталкивание, лечение всех.
+func do_ascend(a: Dictionary) -> bool:
+	var dur := float(val(a, "dur", 5.0))
+	var z := base_zone("ascend", g.hero_pos, float(a.get("radius", 170.0)), dur, Color(1.0, 0.93, 0.6))
+	z["follow"] = true
+	z["rays"] = true
+	z["every"] = float(a.get("every", 0.4))
+	z["next"] = 0.0
+	z["dmg"] = power_of(a)
+	z["push"] = float(a.get("push", 38.0))
+	z["heal"] = float(val(a, "heal_pct", 0.3)) * z.every / max(dur, 0.1)
+	g.zones.append(z)
+	last_to = g.hero_pos
+	return true
+
+
+func tick_ascend(z: Dictionary, delta: float) -> void:
+	if g.hero_dead > 0.0 or z.t <= 0.0:
+		g.zones.erase(z)
+		return
+	z.pos = g.hero_pos
+	z.next -= delta
+	if z.next > 0.0:
+		return
+	z.next += z.every
+	for u in foes():
+		var off: Vector2 = u.pos - g.hero_pos
+		if off.length() <= z.r + u.size:
+			u.pos = g.clamp_walk(u.pos + off.normalized() * z.push, u.size)
+			g.damage_target(u, z.dmg)
+	if g.storm and g.nest.hp > 0 and g.nest.pos.distance_to(g.hero_pos) <= z.r + g.nest.size:
+		g.damage_target(g.nest, z.dmg)
+	for h in g.heroes:
+		if h.dead <= 0.0:
+			var mx := float(h.d.get("max_hp", 1.0))
+			h.hp = min(h.hp + mx * z.heal, mx)
+			if h != g.H:
+				g.fx.append({"type": "pillar", "p": h.pos, "k": 0.5, "t": 0.1, "max": 0.1, "col": Color(1.0, 0.93, 0.6)})
+	var a0 := randf() * TAU
+	for k in 5:
+		var d := Vector2.from_angle(a0 + k * TAU / 5.0)
+		g.fx.append({"type": "lbeam", "a": g.hero_pos, "b": g.hero_pos + d * z.r, "w": 26.0, "t": 0.22, "max": 0.22, "col": Color(1.0, 0.93, 0.6)})
+
+
+## Бонусы пассивки Подрывник: множители урона мин, радиуса взрыва и дыма.
+func demo(key: String) -> float:
+	var a = passive("demolition")
+	return float(val(a, key, 0.0)) if a != null else 0.0
+
+
+## Мина (и Минное поле): россыпь мин вокруг точки; каждая взводится за 0,5 с.
+func do_mine(a: Dictionary) -> bool:
+	var R: float = a.get("range", 210.0)
+	var dir := aim_dir(R)
+	if dir == Vector2.ZERO:
+		dir = g.hero_dir
+	var c: Vector2 = g.hero_pos + dir * R * 0.7
+	var ap = aim_point(R)
+	if ap != null:
+		c = ap
+	var spread: float = float(a.get("radius", a.get("spread", 46.0)))
+	var n := int(val(a, "count", 2))
+	var dmg := power_of(a) * (1.0 + demo("dmg"))
+	var blast: float = float(a.get("blast", 62.0)) * (1.0 + demo("blast"))
+	for i in n:
+		var off := Vector2.from_angle(randf() * TAU) * spread * sqrt(randf()) if n > 1 else Vector2.ZERO
+		var p: Vector2 = g.clamp_walk(c + off, 8.0)
+		var z := base_zone("mine", p, 24.0, float(a.get("life", 30.0)), Color(1.0, 0.6, 0.2))
+		z["mine"] = true
+		z["arm"] = 0.5 + 0.05 * i
+		z["trig"] = float(a.get("trigger", 36.0))
+		z["blast"] = blast
+		z["mdmg"] = dmg
+		z["mslow"] = float(val(a, "slow", 0.4))
+		z["mslow_t"] = float(a.get("slow_dur", 2.5))
+		g.zones.append(z)
+	last_to = c
+	return true
+
+
+func tick_mine(z: Dictionary, delta: float) -> void:
+	if z.t <= 0.0:
+		g.zones.erase(z)
+		return
+	z.arm -= delta
+	if z.arm > 0.0:
+		return
+	for u in foes():
+		if u.pos.distance_to(z.pos) <= z.trig + u.size:
+			for o in foes():
+				if o.pos.distance_to(z.pos) <= z.blast + o.size:
+					o.slow_t = max(o.slow_t, z.mslow_t)
+					o.slow_amt = max(o.slow_amt, z.mslow)
+					g.damage_target(o, z.mdmg)
+			if g.storm and g.nest.hp > 0 and g.nest.pos.distance_to(z.pos) <= z.blast + g.nest.size:
+				g.damage_target(g.nest, z.mdmg)
+			g.fx.append({"type": "boom", "p": z.pos, "r": z.blast, "t": 0.1, "max": 0.1, "col": Color(1.0, 0.6, 0.2)})
+			g.zones.erase(z)
+			return
+
+
+## Дымовая ловушка: облако, твари внутри бьют друг друга.
+func do_smoke(a: Dictionary) -> bool:
+	var R: float = a.get("range", 220.0)
+	var rad: float = float(a.get("radius", 90.0))
+	var p: Vector2
+	var ap = aim_point(R)
+	if ap != null:
+		p = ap
+	else:
+		var t = densest(R, rad)
+		if t != null:
+			p = t.pos
+		else:
+			var dir := aim_dir(R)
+			p = g.hero_pos + (dir if dir != Vector2.ZERO else g.hero_dir) * R * 0.6
+	var dur := float(val(a, "dur", 5.0)) * (1.0 + demo("smoke"))
+	var z := base_zone("smoke", p, rad, dur, Color(0.62, 0.6, 0.55))
+	z["smoke"] = true
+	g.zones.append(z)
+	last_to = p
+	return true
+
+
+func tick_smoke(z: Dictionary, delta: float) -> void:
+	if z.t <= 0.0:
+		g.zones.erase(z)
+		return
+	for u in foes():
+		if u.pos.distance_to(z.pos) <= z.r + u.size and not u.boss and not u.dboss and u.kind != "herald":
+			u.confuse_t = max(u.confuse_t, 0.4)
