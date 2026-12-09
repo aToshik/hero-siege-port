@@ -64,6 +64,9 @@ var dun_torch_t := 0.0
 var dun_built := false
 var dun_fire_nodes: Array = []
 var dun_exit_node: Node3D
+var portal_info: Array = []   # [{node, rune, fx, lamp, beam, halo}] порталы площади по слотам
+var dun_smoke: CPUParticles3D
+var dun_smoke_on := false
 var portal_glows: Array = []   # светящийся диск на площадке портала слота i (горит, когда Тень моста побеждена)
 var shop_rings: Array = []    # [{mat, shop}] круг торговли у каждой лавки (ярче, когда свой герой внутри)
 
@@ -373,11 +376,27 @@ func build_plaza_spots(lh: Vector3, rng: RandomNumberGenerator) -> void:
 		var disc := cyl(pr, pr + 0.15, 0.16, 16, rune)
 		disc.position = p + Vector3(0, 0.06, 0)
 		add_child(disc)
+		var halo := MeshInstance3D.new()   # золотое кольцо на земле: герой стоит в портале и ждёт остальных
+		halo.mesh = ring_mesh_get()
+		var hm := ShaderMaterial.new()
+		hm.shader = ring_shader
+		hm.set_shader_parameter("col", Color(1.0, 0.85, 0.4))
+		hm.set_shader_parameter("fade", 0.9)
+		halo.material_override = hm
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halo.position = p + Vector3(0, 0.3, 0)
+		halo.scale = Vector3(pr, 1, pr)
+		halo.visible = false
+		add_child(halo)
 		var to_lh := Vector3(-sp.x, 0, -sp.y)
 		var gate := make_portal(Color(0.45, 0.75, 1.0), 0.0)   # все арки лицом к камере
 		gate.node.position = p + Vector3(0, 0.12, 0)
 		add_child(gate.node)
 		portal_glows.append(gate.fx)
+		for gm in gate.node.find_children("*", "MeshInstance3D", true, false):
+			gm.add_to_group("dyn")   # арку не склеиваем: её прячут, если линия закрыта
+		disc.add_to_group("dyn")
+		portal_info.append({"node": gate.node, "rune": disc, "lamp": gate.lamp, "beam": gate.beam, "halo": halo, "hm": hm})
 		for i in 6:
 			var a := TAU * i / 6.0 + rng.randf_range(-0.15, 0.15)
 			tint(put("res://assets/env/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][i % 5], p + Vector3(cos(a), 0, sin(a)) * (pr + 0.25), rng.randf_range(2.2, 3.0), rng.randf() * TAU), ROCK)
@@ -771,44 +790,6 @@ func build_wing_lights(b: int) -> void:
 		root.add_child(gl)
 		e[which + "_fl"] = fl
 		e[which + "_glow"] = gl
-	# жаровни у костра: каменная чаша, горят после касания (снимают щит Тени)
-	var stone := StandardMaterial3D.new()
-	stone.albedo_color = Color(0.42, 0.4, 0.46)
-	e.braz = []
-	for k in 2:
-		var root := Node3D.new()
-		root.position = to3(game.brazier_pos(b, k))
-		add_child(root)
-		var col := cyl(0.35, 0.5, 1.2, 6, stone)
-		col.position.y = 0.6
-		root.add_child(col)
-		var bowl := cyl(0.75, 0.35, 0.4, 8, stone)
-		bowl.position.y = 1.35
-		root.add_child(bowl)
-		var fl := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.0
-		cm.bottom_radius = 0.5
-		cm.height = 1.1
-		cm.radial_segments = 6
-		cm.rings = 1
-		fl.mesh = cm
-		fl.material_override = flame_mat
-		fl.position.y = 2.0
-		fl.add_to_group("dyn")
-		root.add_child(fl)
-		var gl := MeshInstance3D.new()
-		var gpm := PlaneMesh.new()
-		var gr: float = float(game.C_wing.shadow.brazier_r) / S
-		gpm.size = Vector2(gr, gr) * 2.4
-		gl.mesh = gpm
-		var gm := ShaderMaterial.new()
-		gm.shader = gsh
-		gl.material_override = gm
-		gl.position.y = 0.07
-		gl.add_to_group("dyn")
-		root.add_child(gl)
-		e.braz.append({"fl": fl, "glow": gl})
 	wing_fx.append(e)
 
 
@@ -835,15 +816,6 @@ func update_wings_vis() -> void:
 			e.fire_glow.material_override.set_shader_parameter("fade", (0.25 + 0.45 * fv) * (1.0 + 0.1 * sin(t * 6.0)))
 			if fv >= 1.0:
 				holes.append(Vector3(e.fire_fl.global_position.x, e.fire_fl.global_position.z, float(game.C_wing.fire_r) / S))
-		for k in 2:
-			var bt: float = float(game.brazier_t[b][k]) if open else 0.0
-			var bz: Dictionary = e.braz[k]
-			bz.fl.visible = bt > 0.0
-			bz.glow.visible = bt > 0.0
-			if bt > 0.0:
-				var bk: float = clamp(bt / 3.0, 0.35, 1.0)   # догорая, огонь опадает
-				bz.fl.scale = Vector3(bk, bk * (1.0 + 0.15 * sin(t * 12.0 + k)), bk)
-				bz.glow.material_override.set_shader_parameter("fade", 0.55 * bk)
 	var me = game.local_hero()
 	if me and me.dead <= 0 and me.pos.distance_to(game.LH) > game.light_radius() * 0.7:
 		var hp3 := to3(me.pos)
@@ -1456,7 +1428,12 @@ func sync_hero(delta: float) -> void:
 		if dead:
 			continue
 		var p: Vector2 = h.pos
-		v.node.position = to3(p)
+		var lift := 0.0   # Вознесение: герой парит над землёй
+		for zz in game.zones:
+			if zz.type == "ascend" and int(zz.get("own", -1)) == int(h.slot):
+				lift = 1.8
+		v["lift"] = lerpf(float(v.get("lift", 0.0)), lift, min(delta * 6.0, 1.0))
+		v.node.position = to3(p) + Vector3(0, float(v.lift), 0)
 		var ghost: bool = h.stealth_t > 0.0
 		if ghost != v.get("ghost", false):
 			v["ghost"] = ghost
@@ -1662,6 +1639,15 @@ func sync_units(delta: float) -> void:
 		var n: Node3D = v.node
 		var dp: Vector2 = u.pos - v.prev
 		n.position = to3(u.pos)
+		var lying: bool = u.size >= 30.0 and game.dungeon and (game.dun_bs & 8) != 0 and vkey(u) == "dboss%d" % (game.DUN_ROOMS - 1)
+		if lying != v.get("lying", false):   # финальный босс пал и смеётся: лежит, потом встаёт
+			v["lying"] = lying
+			play(v.anim, "Death" if lying else v.cfg.move, 0.05, 1.0)
+		if lying:
+			v.prev = u.pos
+			v.acc = 0.0
+			v.anim.advance(delta)
+			continue
 		var ap: AnimationPlayer = v.anim
 		var attacked: bool = u.cd_left > v.prev_cd + 0.01
 		v["ally"] = u.ally
@@ -1778,6 +1764,12 @@ func consume_fx() -> void:
 			spellfx.on_cast(String(f.get("id", "")), to3(f.p), to3(f.get("to", f.p)), float(f.get("r", 100.0)))
 		elif f.type == "impact":
 			spellfx.on_impact(to3(f.p), float(f.get("k", 0.4)))
+		elif f.type == "pillar":
+			spellfx.on_pillar(to3(f.p), float(f.get("k", 1.0)))
+		elif f.type == "lbeam":
+			spellfx.on_lbeam(to3(f.a), to3(f.b), float(f.get("w", 60.0)))
+		elif f.type == "boom":
+			spellfx.on_boom(to3(f.p), float(f.get("r", 62.0)))
 		elif f.type == "shell_hit":
 			spellfx.on_shell(to3(f.p))
 		elif f.type == "bolt_strike":
@@ -2017,7 +2009,7 @@ func update_world(delta: float) -> void:
 	var storm: bool = game.storm
 	sun.light_energy = lerp(sun.light_energy, 0.1 if game.dungeon else (0.4 if storm else SUN_E), delta)
 	sun.light_color = sun.light_color.lerp(Color(0.85, 0.5, 0.7) if storm else MOON, delta)
-	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.22, 0.2, 0.34) if game.dungeon else (Color(0.5, 0.22, 0.4) if storm else AMBIENT), delta)
+	env.ambient_light_color = env.ambient_light_color.lerp((Color(0.22, 0.34, 0.2) if dun_smoke_on else Color(0.22, 0.2, 0.34)) if game.dungeon else (Color(0.5, 0.22, 0.4) if storm else AMBIENT), delta)
 	# Лавки: круг ярче, когда свой герой может торговать
 	var me = game.local_hero()
 	if game.dungeon:
@@ -2029,6 +2021,10 @@ func update_world(delta: float) -> void:
 		for k in dun_fire_nodes.size():
 			dun_fire_nodes[k].visible = k < game.dun_cleared
 		dun_exit_node.visible = game.dun_cleared >= game.DUN_ROOMS
+		var smoke: bool = (game.dun_bs & 4) != 0
+		if dun_smoke and smoke != dun_smoke_on:
+			dun_smoke_on = smoke
+			dun_smoke.emitting = smoke
 		var tl = game.local_hero()
 		if tl and dun_torch:
 			dun_torch.position = to3(tl.pos, 2.2)
@@ -2036,8 +2032,31 @@ func update_world(delta: float) -> void:
 			if dun_torch_t <= 0.0:
 				dun_torch_t = 0.4
 				update_torch_lights(to3(tl.pos))
+	var np: int = game.n_players()
+	var tnow := Time.get_ticks_msec() * 0.001
 	for i in portal_glows.size():
-		portal_glows[i].visible = game.fire[i] >= 1.0
+		if not is_instance_valid(portal_glows[i]):
+			break
+		var pi: Dictionary = portal_info[i]
+		var shown: bool = i < np   # столько порталов, сколько открытых линий
+		if is_instance_valid(pi.node):
+			pi.node.visible = shown
+		if is_instance_valid(pi.rune):
+			pi.rune.visible = shown
+		portal_glows[i].visible = shown and game.fire[i] >= 1.0
+		# герой стоит в своём портале с ключом: портал вспыхивает, под ним золотое кольцо
+		var here := false
+		for h in game.heroes:
+			if h.slot == i and h.online and h.dead <= 0.0 and game.has_key(h) and h.pos.distance_to(game.portal_pos(i)) < game.PORTAL_R:
+				here = true
+		if not is_instance_valid(pi.halo):
+			continue
+		pi.halo.visible = here
+		if here:
+			pi.hm.set_shader_parameter("fade", 0.7 + 0.3 * sin(tnow * 6.0))
+			pi.halo.scale = Vector3.ONE * (game.PORTAL_R / S) * (1.0 + 0.06 * sin(tnow * 6.0))
+		pi.lamp.light_energy = 6.0 if here else 1.8
+		pi.beam.albedo_color.a = 0.3 if here else 0.07
 	animate_portals()
 	for sr in shop_rings:
 		var inside: bool = me != null and me.dead <= 0 and me.pos.distance_to(sr.shop.pos) <= float(sr.shop.range)
@@ -2145,6 +2164,29 @@ func build_dungeon() -> void:
 	ex.node.position = to3(game.DUN_OUT, 0.05)
 	add_child(ex.node)
 	dun_exit_node = ex.fx
+	dun_smoke = CPUParticles3D.new()   # едкий дым в комнате финального босса
+	dun_smoke.emitting = false
+	dun_smoke.amount = 60
+	dun_smoke.lifetime = 5.0
+	dun_smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	dun_smoke.emission_box_extents = Vector3(game.DUN_ROOM * 0.5 / S, 0.3, game.DUN_HW / S)
+	dun_smoke.direction = Vector3.UP
+	dun_smoke.spread = 40.0
+	dun_smoke.gravity = Vector3.ZERO
+	dun_smoke.initial_velocity_min = 0.2
+	dun_smoke.initial_velocity_max = 0.7
+	dun_smoke.scale_amount_min = 5.0
+	dun_smoke.scale_amount_max = 9.0
+	var smq := QuadMesh.new()
+	var smm := StandardMaterial3D.new()
+	smm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	smm.albedo_color = Color(0.35, 0.85, 0.15, 0.16)
+	smq.material = smm
+	dun_smoke.mesh = smq
+	dun_smoke.position = to3(Vector2(game.dun_room_x(game.DUN_ROOMS - 1) + game.DUN_ROOM * 0.5, cy), 1.2)
+	add_child(dun_smoke)
 	dun_exit_node.visible = false
 	build_dungeon_decor()
 	dun_torch = OmniLight3D.new()
@@ -2227,7 +2269,7 @@ func make_portal(col: Color, yaw: float) -> Dictionary:
 	fx.add_child(lamp)
 	fx.visible = false
 	portal_fx.append({"fx": fx, "rings": rings})
-	return {"node": root, "fx": fx}
+	return {"node": root, "fx": fx, "lamp": lamp, "beam": beam_m}
 
 
 ## Анимация порталов: кольца расходятся от центра и гаснут.
@@ -2455,7 +2497,7 @@ func make_zone(z: Dictionary) -> Dictionary:
 		hot.emission_enabled = true
 		hot.emission = Color(1.0, 0.45, 0.1)
 		hot.emission_energy_multiplier = 1.2
-		var width: float = game.BRIDGE.size.y / S
+		var width: float = float(z.get("hw", game.BRIDGE_HW)) * 2.0 / S
 		var n := 5
 		for i in n:
 			var zz: float = -width / 2 + width * (i + 0.5) / n
@@ -2498,6 +2540,8 @@ func make_zone(z: Dictionary) -> Dictionary:
 		spellfx.zone_emitter(root, "fire", r * 0.8, Color(1.0, 0.45, 0.15))
 	elif z.type == "veil":
 		spellfx.zone_emitter(root, "mist", r, Color(0.6, 0.72, 0.95))
+	elif z.type == "smoke":
+		spellfx.zone_emitter(root, "mist", r, Color(0.62, 0.6, 0.55))
 	if z.type in ["veil", "thrall", "anvil"]:
 		# второе, медленно вращающееся кольцо: «живая» зона
 		var d2 := MeshInstance3D.new()

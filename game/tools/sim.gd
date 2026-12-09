@@ -227,19 +227,7 @@ func bot(h) -> void:
 		elif g.shadow_state[b] == 1 and _shadow_far(b):
 			target = _shadow_pos(b)   # Тень ушла к Маяку — догнать
 		elif g.shadow_state[b] == 1:
-			# Тень: держится у горящей жаровни (Тень идёт следом и теряет щит); догорела — к другой (готовой)
-			var bt0: float = g.brazier_t[b][0]
-			var bt1: float = g.brazier_t[b][1]
-			var bk := 0
-			if bt0 > 0.0 or bt1 > 0.0:
-				bk = 0 if bt0 >= bt1 else 1
-			elif bt0 == 0.0 and bt1 == 0.0:
-				bk = 0 if g.hero_pos.distance_to(g.brazier_pos(b, 0)) < g.hero_pos.distance_to(g.brazier_pos(b, 1)) else 1
-			else:
-				bk = 0 if bt0 >= bt1 else 1   # ближе к готовности
-			if (bk == 0 and bt0 > 0.0 and bt0 < 1.5 and bt1 == 0.0) or (bk == 1 and bt1 > 0.0 and bt1 < 1.5 and bt0 == 0.0):
-				bk = 1 - bk   # эта вот-вот погаснет — заранее к другой
-			target = g.brazier_pos(b, bk)
+			target = g.fire_pos(b) - g.BRIDGE_DIRS[b] * 30.0
 		else:
 			target = g.fire_pos(b) - g.BRIDGE_DIRS[b] * 30.0
 	# Тьма: до Шторма отступает в свет, когда шкала подходит к ударам теней (в Шторм дожимает гнездо)

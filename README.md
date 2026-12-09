@@ -10,6 +10,7 @@
 - Смотрители: Сигнальщик (стрелок, числа прототипа) и Ковальщица (ближний бой, поправки в `hero.json → heroes`). Выбор на старте.
 - Твари: скелеты KayKit с фиолетовой каймой Мглы; ближние, стрелки, крупные юниты волн, Вестник.
 - Симуляция осталась плоской (`game.gd`), 3D только рисует её. Старая схема: запуск с `-- --flat`.
+- Секретные герои (Светоносица, Минёр; ключ `secret` в heroes.json) видны в выборе только по ссылке `?new=1` (в Godot: `-- --new`). Когда проверим, ключ `secret` убрать.
 - Превью-кадр без рук: `godot --path game -- --shot=out.png --shot-at=60 --shot-scale=4 [--hero=smith] [--hero-pos=700,300] [--pick]`.
 - Серия кадров (для GIF): `godot --path game --fixed-fps 30 -- --shot=dir/f.png --shot-at=15 --rec=90 [--cam-dist=10] --hero=smith --hero-pos=700,300 --auto-attack --autocast --level=10` пишет f_000.png…f_089.png.
 - Анимации героев (KayKit 2.0): лист кадров всех замахов и кастов героя `godot --path game -s res://tools/anim_sheet.gd -- --hero=smith --out=/tmp/smith.png` (нужен экран, например xvfb-run и `--rendering-driver opengl3`). Пересборка моделей с клипами: `python3 game/tools/kaykit2_build.py --all <KayKit_Adventurers_2.0_FREE> <KayKit_Character_Animations_1.1> game/assets/heroes`, затем `--import`.

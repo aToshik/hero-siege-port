@@ -37,6 +37,7 @@ jobs:
         working-directory: game
         run: |
           mkdir -p build/web
+          sed -i "s/__BUILD__/${GITHUB_SHA::7}/" scripts/stats.gd
           ../godot --headless --import || true
           ../godot --headless --export-release "Web" build/web/index.html
           # манифест и иконки для «На экран Домой» / во весь экран
