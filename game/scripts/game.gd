@@ -2128,6 +2128,9 @@ func sell_block(slot_i: int) -> String:
 func item_block(id: String) -> String:
 	if not C_items.items.has(id):
 		return "?"
+	# фиолетовые (мастерские) и оранжевые (реликвии) вещи не повторяются: эффекты не дублируются
+	if String(C_items.items[id].tier) in ["master", "relic"] and items.has(id):
+		return "Уже есть"
 	var pl := item_plan(id)
 	if items.size() - pl.use.size() + 1 > int(C_items.slots):
 		return "Нет свободного слота"
