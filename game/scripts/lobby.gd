@@ -697,7 +697,7 @@ func draw_lobby(S: Vector2, box: Rect2) -> void:
 
 
 func portrait(c: Vector2, key: String, kk := 1.0) -> void:
-	var tex: Texture2D = main.hud.get_portrait(key) if main.hud else null
+	var tex: Texture2D = main.hud.get_portrait(key, true) if main.hud else null
 	var r := 34.0 * kk
 	if tex == null:
 		draw_circle(c, r, Color(0.3, 0.3, 0.35))

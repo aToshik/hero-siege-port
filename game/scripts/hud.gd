@@ -48,8 +48,17 @@ var buttons := []   # [{id, rect|circle}]
 
 var portraits := {}   # ключ героя -> SubViewport с живым портретом
 
-func get_portrait(key: String) -> Texture2D:
+var portrait_frame := -1
+
+## budgeted: не больше одного нового портрета за кадр (на выборе героя их 12, все сразу — рывок и обрыв музыки);
+## пока портрета нет, вызывающий рисует заглушку.
+func get_portrait(key: String, budgeted := false) -> Texture2D:
 	if not portraits.has(key):
+		if budgeted:
+			var f := Engine.get_process_frames()
+			if f == portrait_frame:
+				return null
+			portrait_frame = f
 		var vp := SubViewport.new()
 		vp.set_script(load("res://scripts/portrait.gd"))
 		add_child(vp)
