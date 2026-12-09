@@ -47,11 +47,12 @@ jobs:
           # манифест и иконки для «На экран Домой» / во весь экран
           cp web/manifest.webmanifest web/icon-*.png web/keyart.jpg web/stats.html web/sw-register.js web/sw.js build/web/
           sed -i "s/__BUILD__/${GITHUB_SHA}/" build/web/sw.js
-          sed -i "s/__VERSION__/v${GITHUB_SHA::7}/" build/web/index.html
+          VER="v$(tr -d '[:space:]' < VERSION)"
+          sed -i "s/__VERSION__/${VER}/" build/web/index.html
           # Две версии из одной сборки: публичная в корне, dev — в /dev/ (свой манифест и сервис-воркер, отдельное «приложение»)
           mkdir -p build/dev
           cp build/web/* build/dev/
-          sed -i "s/v${GITHUB_SHA::7}/v${GITHUB_SHA::7} · dev/" build/dev/index.html
+          sed -i "s/${VER}/${VER} · dev · ${GITHUB_SHA::7}/" build/dev/index.html
           sed -i 's#"/hero-siege-port/#"/hero-siege-port/dev/#g; s#"name": *"#"name": "DEV · #; s#"short_name": *"#"short_name": "DEV #' build/dev/manifest.webmanifest
           mv build/dev build/web/dev
           ls -la build/web
@@ -116,8 +117,8 @@ jobs:
           if [ -z "$notes" ]; then
             echo "Нет раздела «Для игроков» в PR, пропускаю"; exit 0
           fi
-          # Версия = первые 7 знаков коммита, как в углу экрана загрузки: игрок сверяет и понимает, пришло ли обновление
-          ver="v${GITHUB_SHA::7}"
+          # Версия из файла game/VERSION, та же, что в углу экрана загрузки: игрок сверяет и понимает, пришло ли обновление
+          ver="v$(gh api "repos/$REPO/contents/game/VERSION?ref=$GITHUB_SHA" --jq '.content' | base64 -d | tr -d '[:space:]')"
           text=$(printf '🎮 Обновление игры\n\n%s\nВерсия: %s (если в углу загрузки другая — обнови страницу или очисти кэш)\nИграть: %s' "$notes" "$ver" "$PAGE_URL")
           curl -sS --fail-with-body "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TG_CHAT}" \
