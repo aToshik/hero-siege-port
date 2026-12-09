@@ -142,6 +142,8 @@ var wave_n := 0
 var next_wave_at := 0.0
 var spawn_timer := 0.0
 var herald_timer := 0.0
+var last_block_fx := 0
+
 var storm := false
 var kills := 0
 var end_stats: Array = []   # итоги забега по героям (хост считает при finish, гостям уходит в снимке)
@@ -347,6 +349,11 @@ func _ready() -> void:
 		for id in C_items.items.keys():
 			if C_items.items[id].get("dev", false):
 				C_items.items.erase(id)
+	# fx_dev: новые числа вещей, пока тестируются только в dev (в релизе остаётся fx)
+	if is_dev_build():
+		for id in C_items.items.keys():
+			if C_items.items[id].has("fx_dev"):
+				C_items.items[id].fx = C_items.items[id].fx_dev
 	C_lh = Cfg.load_json("lighthouse")
 	C_dark = Cfg.load_json("darkness")
 	C_wing = Cfg.load_json("wing")
@@ -442,6 +449,9 @@ func recalc() -> void:
 	d.dodge = min(float(fx.get("dodge", 0.0)), 0.5)
 	d.onhit = float(fx.get("onhit", 0.0))
 	d.burn = float(fx.get("burn", 0.0))
+	d.burn_pct = float(fx.get("burn_pct", 0.0))
+	d.onhit_pct = float(fx.get("onhit_pct", 0.0))
+	d.block_pct = min(float(fx.get("block_pct", 0.0)), 0.5)
 	d.move = float(fx.get("move", 0.0))
 	# ауры предметов: лучшая среди всех героев
 	var aa := 0.0
@@ -1851,13 +1861,17 @@ func update_hero(delta: float) -> void:
 		regen *= float(C_dun.revive.smoke_regen_k)   # едкий дым не даёт лечиться
 	hero_hp = min(hero_hp + regen * delta, d.max_hp)
 	# Огненный плащ: раз в полсекунды жжёт всех рядом
-	if d.get("burn", 0.0) > 0.0:
+	if d.get("burn", 0.0) > 0.0 or d.get("burn_pct", 0.0) > 0.0:
 		H.burn_t -= delta
 		if H.burn_t <= 0.0:
 			H.burn_t = 0.5
+			if d.get("burn_pct", 0.0) > 0.0:
+				fx.append({"type": "ring", "p": hero_pos, "r": 110.0, "t": 0.5, "max": 0.5, "col": Color(1, 0.5, 0.15)})   # тлеющее кольцо в такт жжению
 			for o in enemies.duplicate():
 				if not o.ally and o.hp > 0.0 and o.pos.distance_to(hero_pos) <= 110.0 + o.size:
-					damage_target(o, d.burn * 0.5, true, "magic")
+					# % от HP цели; вожакам, Вестникам, боссам и гнёздам в 5 раз меньше
+					var k: float = 0.2 if (o.boss or o.dboss or o.kind in ["herald", "nest", "shadow"]) else 1.0
+					damage_target(o, d.burn * 0.5 + d.get("burn_pct", 0.0) * o.max_hp * k * 0.5, true, "magic")
 
 	# Атака ближайшей цели: сама (авто) или пока зажата кнопка атаки
 	if attack_cd_left <= 0.0 and (H.auto_attack or H.attack_hold):
@@ -1878,7 +1892,7 @@ func update_hero(delta: float) -> void:
 			if d.get("crit_chance", 0.0) > 0.0 and randf() < d.crit_chance:
 				dmg *= d.crit_mult
 				add_text(tp + Vector2(0, -24), "%d!" % int(dmg), Color(1, 0.5, 0.3))
-			dmg += d.get("onhit", 0.0)  # Сфера: добавка к каждому удару
+			dmg += d.get("onhit", 0.0) + d.get("onhit_pct", 0.0) * dmg  # Сфера: плоская добавка и % к удару
 			if d.get("lifesteal", 0.0) > 0.0 and not tgt_inv:
 				hero_hp = min(hero_hp + dmg * d.lifesteal, d.max_hp)
 			# Ближний бой: размашистый удар задевает соседей цели (cleave в hero/heroes.json)
@@ -2335,7 +2349,11 @@ func hero_take_damage(amount: float, pierce := false) -> void:
 		return  # уворот
 	# блок щитов: плоское снижение каждого удара (не больше 70%), не действует на пробивающий урон
 	if not pierce and d.get("block", 0.0) > 0.0:
-		amount = max(amount - d.block, amount * 0.3)
+		var blocked: float = amount
+		amount = max(amount * (1.0 - d.get("block_pct", 0.0)) - d.block, amount * 0.3)
+		if amount < blocked * 0.95 and Time.get_ticks_msec() - last_block_fx > 400:
+			last_block_fx = Time.get_ticks_msec()
+			fx.append({"type": "ring", "p": hero_pos, "r": 38.0, "t": 0.25, "max": 0.25, "col": Color(0.85, 0.92, 1.0)})   # звон щита
 	var dealt := amount if pierce else amount * (1.0 - armor_reduction(d.armor + zm[3])) * (1.0 + float(dark_tier().get("dmg_taken", 0.0)))
 	if hero_shield > 0.0:
 		var ab: float = min(hero_shield, dealt)

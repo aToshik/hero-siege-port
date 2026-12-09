@@ -1601,9 +1601,9 @@ func item_into(id: String) -> Array:
 const CAT_TABS := [["rec", "Для героя"], ["atk", "Атака"], ["mag", "Магия"], ["def", "Защита"], ["all", "Все"]]
 const CAT_COL := {"rec": Color(1.0, 0.85, 0.45), "atk": Color(0.95, 0.45, 0.35), "mag": Color(0.55, 0.75, 1.0), "def": Color(0.5, 0.88, 0.55), "all": Color(0.85, 0.8, 0.7)}
 const CAT_FX := {
-	"atk": ["damage", "attack_speed", "crit_chance", "crit_mult", "lifesteal", "onhit", "burn", "power", "agility"],
+	"atk": ["damage", "attack_speed", "crit_chance", "crit_mult", "lifesteal", "onhit", "onhit_pct", "burn", "burn_pct", "power", "agility"],
 	"mag": ["radiance", "spell", "cdr", "spell_vamp"],
-	"def": ["armor", "hp", "regen", "block", "dodge", "revive", "aura_armor", "aura_regen", "light_regen", "move"],
+	"def": ["armor", "hp", "regen", "block", "block_pct", "dodge", "revive", "aura_armor", "aura_regen", "light_regen", "move"],
 }
 var shop_cat := "rec"   # вкладка витрины: rec / atk / mag / def / all
 
@@ -2049,6 +2049,9 @@ func fx_text(fx: Dictionary) -> String:
 				"crit_mult": parts.append("×%s" % num(v))
 				"dodge": parts.append("уворот %d%%" % roundi(v * 100))
 				"move": parts.append("скорость бега +%d%%" % roundi(v * 100))
+				"burn_pct": parts.append("жжёт рядом: %s%% здоровья в секунду" % num(v * 100))
+				"onhit_pct": parts.append("+%d%% к урону удара" % roundi(v * 100))
+				"block_pct": parts.append("блок %d%% урона" % roundi(v * 100))
 				"revive": parts.append("раз за забег возрождает на месте")
 	return ", ".join(parts)
 

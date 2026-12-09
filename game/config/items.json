@@ -36,9 +36,9 @@
     "amber_lamp":  {"tier": "relic", "name": "Янтарная лампада", "icon": "it_lamp", "price": 4500, "amber": 1, "fx": {"spell": 0.15, "spell_vamp": 0.1}},
     "gather_bell": {"tier": "relic", "name": "Колокол сбора", "icon": "it_gather_bell", "price": 4500, "amber": 1, "fx": {"aura_armor": 8, "aura_regen": 6}},
     "hp_charm": {"tier": "base", "name": "Талисман прилива", "icon": "it_hp_charm", "price": 250, "fx": {"hp": 160}},
-    "wood_shield": {"tier": "base", "name": "Дубовый щит", "icon": "it_wood_shield", "price": 300, "fx": {"block": 4, "armor": 2}},
+    "wood_shield": {"tier": "base", "name": "Дубовый щит", "icon": "it_wood_shield", "price": 300, "fx": {"block": 4, "armor": 2}, "fx_dev": {"block": 2, "block_pct": 0.08, "armor": 2}},
     "life_stone": {"tier": "craft", "name": "Камень жизни", "icon": "it_life_stone", "price": 450, "parts": ["hp_charm", "belt"], "fx": {"power": 20, "hp": 450}},
-    "tower_shield": {"tier": "craft", "name": "Башенный щит", "icon": "it_tower_shield", "price": 600, "parts": ["wood_shield", "hp_charm", "ring"], "fx": {"block": 10, "hp": 300, "armor": 6}},
+    "tower_shield": {"tier": "craft", "name": "Башенный щит", "icon": "it_tower_shield", "price": 600, "parts": ["wood_shield", "hp_charm", "ring"], "fx": {"block": 10, "hp": 300, "armor": 6}, "fx_dev": {"block": 5, "block_pct": 0.18, "hp": 300, "armor": 6}},
     "balance_crown": {"tier": "master", "name": "Венец равновесия", "icon": "it_balance_crown", "price": 1800, "parts": ["charm", "hp_charm"], "fx": {"power": 40, "agility": 40, "radiance": 40, "hp": 300, "armor": 4}},
     "ankh": {"tier": "relic", "name": "Крест возрождения", "icon": "it_ankh", "price": 5250, "amber": 1, "fx": {"revive": 1}},
     "scholar_robe": {"tier": "base", "name": "Мантия ученика", "icon": "it_scholar_robe", "price": 250, "fx": {"radiance": 25, "regen": 2}},
@@ -50,10 +50,10 @@
     "hunter_bow": {"tier": "craft", "name": "Охотничий лук", "icon": "it_hunter_bow", "price": 500, "parts": ["thin_blades", "gloves"], "fx": {"agility": 40, "attack_speed": 0.25, "damage": 25, "crit_chance": 0.1}},
     "warhammer": {"tier": "craft", "name": "Боевой молот", "icon": "it_warhammer", "price": 550, "parts": ["ogre_gauntlets", "cutlass"], "fx": {"power": 40, "damage": 45, "lifesteal": 0.1}},
     "reaper": {"tier": "master", "name": "Жнец Маяка", "icon": "it_reaper", "price": 2250, "parts": ["hunter_bow", "warhammer"], "fx": {"power": 30, "agility": 30, "damage": 90, "attack_speed": 0.3, "lifesteal": 0.15, "crit_chance": 0.15}},
-    "fire_orb": {"tier": "base", "name": "Сфера огня", "icon": "it_fire_orb", "price": 350, "fx": {"onhit": 10}},
+    "fire_orb": {"tier": "base", "name": "Сфера огня", "icon": "it_fire_orb", "price": 350, "fx": {"onhit": 10}, "fx_dev": {"onhit": 6, "onhit_pct": 0.05}},
     "runner_boots": {"tier": "base", "name": "Сапоги-скороходы", "icon": "it_runner_boots", "price": 250, "fx": {"move": 0.12, "agility": 8}},
-    "ember_cloak": {"tier": "craft", "name": "Огненный плащ", "icon": "it_ember_cloak", "price": 550, "parts": ["sail_cloak", "fire_orb"], "fx": {"burn": 12, "armor": 3, "hp": 120}},
+    "ember_cloak": {"tier": "craft", "name": "Огненный плащ", "icon": "it_ember_cloak", "price": 550, "parts": ["sail_cloak", "fire_orb"], "fx": {"burn": 12, "armor": 3, "hp": 120}, "fx_dev": {"burn_pct": 0.015, "armor": 3, "hp": 120}},
     "mist_charm": {"tier": "craft", "name": "Туманный оберег", "icon": "it_mist_charm", "price": 450, "parts": ["runner_boots", "ring"], "fx": {"dodge": 0.12, "agility": 25, "move": 0.05}},
-    "curse_orb": {"tier": "master", "name": "Сфера проклятия", "icon": "it_curse_orb", "price": 1800, "parts": ["fire_orb", "harpoon_blade"], "fx": {"onhit": 35, "damage": 40, "attack_speed": 0.15}}
+    "curse_orb": {"tier": "master", "name": "Сфера проклятия", "icon": "it_curse_orb", "price": 1800, "parts": ["fire_orb", "harpoon_blade"], "fx": {"onhit": 35, "damage": 40, "attack_speed": 0.15}, "fx_dev": {"onhit": 20, "onhit_pct": 0.08, "damage": 40, "attack_speed": 0.15}}
   }
 }
