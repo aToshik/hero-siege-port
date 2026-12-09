@@ -39,11 +39,11 @@
     "herald_fang": {"tier": "relic", "name": "Клык Вестника", "icon": "it_herald_fang", "price": 3500, "amber": 20, "fx": {"crit_chance": 0.25, "crit_mult": 2.5, "damage": 60}},
     "amber_lamp":  {"tier": "relic", "name": "Янтарная лампада", "icon": "it_lamp", "price": 3000, "amber": 15, "fx": {"spell": 0.15, "spell_vamp": 0.1}},
     "gather_bell": {"tier": "relic", "name": "Колокол сбора", "icon": "it_gather_bell", "price": 3000, "amber": 15, "fx": {"aura_armor": 8, "aura_regen": 6}},
-    "hp_charm": {"tier": "base", "name": "Талисман прилива", "icon": "it_hp_charm", "price": 250, "fx": {"hp": 80}},
-    "wood_shield": {"tier": "base", "name": "Дубовый щит", "icon": "it_wood_shield", "price": 300, "fx": {"block": 2}},
-    "life_stone": {"tier": "craft", "name": "Камень жизни", "icon": "it_life_stone", "price": 450, "parts": ["hp_charm", "belt"], "fx": {"power": 15, "hp": 220}},
-    "tower_shield": {"tier": "craft", "name": "Башенный щит", "icon": "it_tower_shield", "price": 600, "parts": ["wood_shield", "hp_charm", "ring"], "fx": {"block": 5, "hp": 150, "armor": 3}},
-    "balance_crown": {"tier": "master", "name": "Венец равновесия", "icon": "it_balance_crown", "price": 1200, "parts": ["charm", "hp_charm"], "fx": {"power": 40, "agility": 40, "radiance": 40, "hp": 150}},
+    "hp_charm": {"tier": "base", "name": "Талисман прилива", "icon": "it_hp_charm", "price": 250, "fx": {"hp": 160}},
+    "wood_shield": {"tier": "base", "name": "Дубовый щит", "icon": "it_wood_shield", "price": 300, "fx": {"block": 4, "armor": 2}},
+    "life_stone": {"tier": "craft", "name": "Камень жизни", "icon": "it_life_stone", "price": 450, "parts": ["hp_charm", "belt"], "fx": {"power": 20, "hp": 450}},
+    "tower_shield": {"tier": "craft", "name": "Башенный щит", "icon": "it_tower_shield", "price": 600, "parts": ["wood_shield", "hp_charm", "ring"], "fx": {"block": 10, "hp": 300, "armor": 6}},
+    "balance_crown": {"tier": "master", "name": "Венец равновесия", "icon": "it_balance_crown", "price": 1200, "parts": ["charm", "hp_charm"], "fx": {"power": 40, "agility": 40, "radiance": 40, "hp": 300, "armor": 4}},
     "ankh": {"tier": "relic", "name": "Крест возрождения", "icon": "it_ankh", "price": 3500, "amber": 20, "fx": {"revive": 1}}
   }
 }
