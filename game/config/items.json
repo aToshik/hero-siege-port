@@ -48,6 +48,11 @@
     "scholar_robe": {"dev": true, "tier": "base", "name": "Мантия ученика", "icon": "it_scholar_robe", "price": 250, "fx": {"radiance": 25, "regen": 2}},
     "mage_amulet": {"dev": true, "tier": "craft", "name": "Амулет мага", "icon": "it_mage_amulet", "price": 500, "parts": ["scholar_robe", "lamp"], "fx": {"radiance": 60, "cdr": 0.1, "armor": 3}},
     "sage_staff": {"dev": true, "tier": "craft", "name": "Посох чародея", "icon": "it_sage_staff", "price": 600, "parts": ["storm_staff", "hp_charm"], "fx": {"radiance": 50, "spell": 0.15, "hp": 200, "armor": 4}},
-    "mist_cloak": {"dev": true, "tier": "master", "name": "Туманный плащ", "icon": "it_mist_cloak", "price": 1400, "parts": ["mage_amulet", "sail_cloak"], "fx": {"radiance": 80, "armor": 8, "hp": 150, "regen": 6}}
+    "mist_cloak": {"dev": true, "tier": "master", "name": "Туманный плащ", "icon": "it_mist_cloak", "price": 1400, "parts": ["mage_amulet", "sail_cloak"], "fx": {"radiance": 80, "armor": 8, "hp": 150, "regen": 6}},
+    "thin_blades": {"dev": true, "tier": "base", "name": "Тонкие клинки", "icon": "it_thin_blades", "price": 300, "fx": {"agility": 25, "attack_speed": 0.1}},
+    "ogre_gauntlets": {"dev": true, "tier": "base", "name": "Рукавицы великана", "icon": "it_ogre_gauntlets", "price": 300, "fx": {"power": 25, "damage": 10}},
+    "hunter_bow": {"dev": true, "tier": "craft", "name": "Охотничий лук", "icon": "it_hunter_bow", "price": 500, "parts": ["thin_blades", "gloves"], "fx": {"agility": 40, "attack_speed": 0.25, "damage": 25, "crit_chance": 0.1}},
+    "warhammer": {"dev": true, "tier": "craft", "name": "Боевой молот", "icon": "it_warhammer", "price": 550, "parts": ["ogre_gauntlets", "cutlass"], "fx": {"power": 40, "damage": 45, "lifesteal": 0.1}},
+    "reaper": {"dev": true, "tier": "master", "name": "Жнец Маяка", "icon": "it_reaper", "price": 1500, "parts": ["hunter_bow", "warhammer"], "fx": {"power": 30, "agility": 30, "damage": 90, "attack_speed": 0.3, "lifesteal": 0.15, "crit_chance": 0.15}}
   }
 }

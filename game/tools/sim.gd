@@ -28,6 +28,7 @@ const BUILD_SETS := {
 	"tank": ["hp_charm", "life_stone", "wood_shield", "tower_shield", "vest", "cuirass", "lh_armor", "gather_bell", "lh_heart", "ankh", "balance_crown"],
 	"guard": ["gloves", "hp_charm", "harpoon_blade", "tower_shield", "life_stone", "gaff", "breakwater", "cuirass", "lh_armor", "ankh"],
 	"caster": ["scholar_robe", "mage_amulet", "hp_charm", "sage_staff", "vest", "mist_cloak", "dawn_censer", "mist_eye", "lh_armor", "amber_lamp"],
+	"striker": ["thin_blades", "ogre_gauntlets", "hunter_bow", "warhammer", "vest", "reaper", "cuirass", "lh_armor", "herald_fang", "lh_heart"],
 	"attack": ["gloves", "cutlass", "harpoon_blade", "boots", "breakwater", "gaff", "sail_cloak", "herald_fang", "lh_heart"],
 	"magic": ["lamp", "storm_staff", "charm", "dawn_censer", "mist_eye", "amber_lamp", "lh_heart", "gather_bell"],
 	"mix": ["charm", "hp_charm", "balance_crown", "life_stone", "cuirass", "lh_armor", "mist_eye", "gather_bell", "ankh"],
