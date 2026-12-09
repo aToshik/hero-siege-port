@@ -38,6 +38,12 @@
     "mist_eye":    {"tier": "relic", "name": "Око Мглы", "icon": "it_mist_eye", "price": 3500, "amber": 20, "fx": {"spell": 0.3, "cdr": 0.2}},
     "herald_fang": {"tier": "relic", "name": "Клык Вестника", "icon": "it_herald_fang", "price": 3500, "amber": 20, "fx": {"crit_chance": 0.25, "crit_mult": 2.5, "damage": 60}},
     "amber_lamp":  {"tier": "relic", "name": "Янтарная лампада", "icon": "it_lamp", "price": 3000, "amber": 15, "fx": {"spell": 0.15, "spell_vamp": 0.1}},
-    "gather_bell": {"tier": "relic", "name": "Колокол сбора", "icon": "it_gather_bell", "price": 3000, "amber": 15, "fx": {"aura_armor": 8, "aura_regen": 6}}
+    "gather_bell": {"tier": "relic", "name": "Колокол сбора", "icon": "it_gather_bell", "price": 3000, "amber": 15, "fx": {"aura_armor": 8, "aura_regen": 6}},
+    "hp_charm": {"dev": true, "tier": "base", "name": "Талисман прилива", "icon": "it_hp_charm", "price": 250, "fx": {"hp": 160}},
+    "wood_shield": {"dev": true, "tier": "base", "name": "Дубовый щит", "icon": "it_wood_shield", "price": 300, "fx": {"block": 4, "armor": 2}},
+    "life_stone": {"dev": true, "tier": "craft", "name": "Камень жизни", "icon": "it_life_stone", "price": 450, "parts": ["hp_charm", "belt"], "fx": {"power": 20, "hp": 450}},
+    "tower_shield": {"dev": true, "tier": "craft", "name": "Башенный щит", "icon": "it_tower_shield", "price": 600, "parts": ["wood_shield", "hp_charm", "ring"], "fx": {"block": 10, "hp": 300, "armor": 6}},
+    "balance_crown": {"dev": true, "tier": "master", "name": "Венец равновесия", "icon": "it_balance_crown", "price": 1200, "parts": ["charm", "hp_charm"], "fx": {"power": 40, "agility": 40, "radiance": 40, "hp": 300, "armor": 4}},
+    "ankh": {"dev": true, "tier": "relic", "name": "Крест возрождения", "icon": "it_ankh", "price": 3500, "amber": 20, "fx": {"revive": 1}}
   }
 }
