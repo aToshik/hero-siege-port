@@ -355,7 +355,7 @@
       "name": "Минёр", "role": "Мины и дым", "playable": true,
       "blurb": "Минёр · мины замедляют,\nдымовая ловушка стравливает тварей",
       "ref": "Новый: мины и дым, ловушки; в оригинале подобных нет",
-      "main_stat": "power",
+      "main_stat": "power", "shop_cats": ["mag", "def"], "shop_stats": ["power", "radiance"],
       "start": {"power": 36, "agility": 24, "radiance": 20},
       "per_level": {"power": 12, "agility": 6, "radiance": 7},
       "base_hp": 130, "base_damage": 12, "attack_range": 175, "base_attack_cd": 1.05, "base_armor": 2,
