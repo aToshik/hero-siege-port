@@ -1581,6 +1581,17 @@ func start_warmup() -> void:
 		wf.position = p + Vector3(0, 1, 0)
 		add_child(wf)
 		warm_zones.append(wf)
+	# модели тварей: шейдеры компилируются при первой отрисовке, а пулёные модели скрыты —
+	# показываем по одной каждого вида у камеры на время прогрева (без этого рывок при первом выходе)
+	var wi := 0
+	for kind in CREATURES:
+		if kind == "shadow" or not game.is_dev_build():   # пока только dev: сначала проверка на телефоне
+			continue
+		var wu := {"kind": kind, "pos": game.NEST_POS, "cd_left": 0.0}
+		var wv := spawn_unit_visual(wu)
+		wv.node.position = p + Vector3(-2.0 + wi * 1.2, 0, 2.5)
+		warm_zones.append(wv.node)
+		wi += 1
 	if gore:
 		gore.hit(p + Vector3(0, 1, 0), Vector3(1, 0, 0), gore.VIOLET, 1.0)
 		gore.death(p, gore.RED, true)
