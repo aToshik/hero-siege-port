@@ -2182,7 +2182,7 @@ func build_dungeon() -> void:
 	smm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	smm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	smm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	smm.albedo_color = Color(0.35, 0.85, 0.15, 0.16)
+	smm.albedo_color = Color(0.35, 0.85, 0.15, 0.3 if game.is_dev_build() else 0.16)
 	smq.material = smm
 	dun_smoke.mesh = smq
 	dun_smoke.position = to3(Vector2(game.dun_room_x(game.DUN_ROOMS - 1) + game.DUN_ROOM * 0.5, cy), 1.2)
