@@ -16,13 +16,15 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:4px 6px;t
 <script>
 const q=new URLSearchParams(location.search);
 const relay=q.get('relay')||'https://mayak-relay.aa-nooker.workers.dev';
-const key=q.get('key');
+const key=q.get('key');let ALL=[];
+function draw(){const dev=q.get('dev')==='1',ver=q.get('ver');let r=ALL.filter(x=>x.outcome!=='start'&&(dev||!x.dev)&&(!ver||x.ver===ver));const st=ALL.filter(x=>x.outcome==='start'&&(dev||!x.dev)).length;render(r,st,[...new Set(ALL.map(x=>x.ver).filter(Boolean))])}
 fetch(relay+'/stats'+(key?'?key='+encodeURIComponent(key):'')).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
-.then(t=>render(t.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(Boolean)))
+.then(t=>{const all=t.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(Boolean);ALL=all;draw()})
 .catch(e=>{document.getElementById('err').textContent='Не удалось загрузить: '+e.message;document.getElementById('app').textContent=''});
 function cnt(a,f){const m={};a.forEach(x=>[].concat(f(x)).forEach(k=>m[k]=(m[k]||0)+1));return Object.entries(m).sort((a,b)=>b[1]-a[1])}
 function bars(e,cls){const mx=Math.max(1,...e.map(x=>x[1]));return e.map(([k,v])=>`<div class="row"><i>${k}</i><div class="bar ${cls&&cls[k]||''}" style="width:${v/mx*55}%"></div><em>${v}</em></div>`).join('')||'—'}
-function render(r){
+function render(r,starts,vers){
+ document.getElementById('err').innerHTML='Версии: '+vers.map(v=>`<a style="color:#4f8cff" href="?ver=${v}${key?'&key='+key:''}">${v}</a>`).join(' · ')+' · <a style="color:#4f8cff" href="?dev=1'+(key?'&key='+key:'')+'">с тестовыми</a>';
  const n=r.length,solo=r.filter(x=>x.mode==='solo').length,coop=n-solo;
  const o=k=>r.filter(x=>x.outcome===k).length;
  const avg=n?Math.round(r.reduce((s,x)=>s+(x.sec||0),0)/n/60*10)/10:0;
@@ -36,5 +38,24 @@ function render(r){
  <h2>Волна, на которой закончился забег</h2>${bars(cnt(r,x=>'волна '+(x.wave||0)).sort((a,b)=>parseInt(a[0].slice(6))-parseInt(b[0].slice(6))))}
  <h2>Открыто крыльев</h2>${bars(cnt(r,x=>(x.wings||0)+' из 4').sort())}
  <h2>По дням</h2>${bars(days)}
- <h2>Последние забеги</h2><table><tr><th>Когда</th><th>Режим</th><th>Герои</th><th>Исход</th><th>Волна</th><th>Мин</th></tr>${r.slice(-25).reverse().map(x=>`<tr><td>${(x.ts||'').slice(5,16).replace('T',' ')}</td><td>${x.mode}${x.players>1?' ×'+x.players:''}</td><td>${(x.heroes||[]).join(', ')}</td><td>${x.outcome}</td><td>${x.wave}</td><td>${Math.round((x.sec||0)/6)/10}</td></tr>`).join('')}</table>`}
+ <h2>Последние забеги</h2><table><tr><th>Когда</th><th>Режим</th><th>Герои</th><th>Исход</th><th>Волна</th><th>Мин</th></tr>${r.slice(-25).reverse().map(x=>`<tr><td>${(x.ts||'').slice(5,16).replace('T',' ')}</td><td>${x.mode}${x.players>1?' ×'+x.players:''}</td><td>${(x.heroes||[]).join(', ')}</td><td>${x.outcome}</td><td>${x.wave}</td><td>${Math.round((x.sec||0)/6)/10}</td></tr>`).join('')}</table>`;
+
+ const hs=r.flatMap(x=>(x.hs||[]).map(h=>({...h,o:x.outcome})));
+ const hk=[...new Set(hs.map(h=>h.key))];
+ const hrows=hk.map(k=>{const a=hs.filter(h=>h.key===k),w=a.filter(h=>h.o==='win').length,n=a.length;return `<tr><td>${k}</td><td>${n}</td><td>${Math.round(w/n*100)}%</td><td>${(a.reduce((s,h)=>s+h.lvl,0)/n).toFixed(1)}</td><td>${(a.reduce((s,h)=>s+h.deaths,0)/n).toFixed(1)}</td><td>${Math.round(a.reduce((s,h)=>s+h.gold,0)/n)}</td></tr>`}).join('');
+ const it=cnt(hs,h=>h.items||[]).slice(0,15);
+ const dl=cnt(r,x=>(x.deaths_log||[]).map(d=>d[2]>=0?'комната '+(d[2]+1):'волна '+d[1]));
+ const dc=cnt(r.filter(x=>x.in_dun||x.dun_cleared),x=>'комнат пройдено: '+(x.dun_cleared||0)).sort();
+ const fp=r.filter(x=>x.fps).map(x=>x.fps);
+ const fbw={};fp.forEach(f=>Object.entries(f.by_wave||{}).forEach(([w,v])=>(fbw[w]=fbw[w]||[]).push(v)));
+ const fw=Object.entries(fbw).sort((a,b)=>a[0]-b[0]).map(([w,a])=>['волна '+w,Math.round(a.reduce((s,v)=>s+v,0)/a.length)]);
+ const dv=cnt(r,x=>(x.device||'?').split(' ')[0]+' '+(x.fps?Math.round(x.fps.avg/10)*10+' fps':''));
+ document.getElementById('app').insertAdjacentHTML('beforeend',`<h2>Начато / закончено: ${starts} / ${r.length}</h2>
+ <h2>Герои: игр, винрейт, ср. уровень, смертей, золото</h2><table><tr><th>Герой</th><th>Игр</th><th>Победы</th><th>Ур.</th><th>Смертей</th><th>Золото</th></tr>${hrows}</table>
+ <h2>Вещи в конце забега (топ)</h2>${bars(it)}
+ <h2>Где умирали</h2>${bars(dl)}
+ <h2>Подземелье</h2>${bars(dc)}
+ <h2>Средний FPS по волнам</h2>${bars(fw)}
+ <h2>Устройство и FPS</h2>${bars(dv)}`);
+}
 </script></body></html>

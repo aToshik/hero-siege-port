@@ -12,7 +12,7 @@ async function stat(req, env) {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   const stub = env.STATS.get(env.STATS.idFromName("all"));
   if (req.method === "POST") {
-    const body = (await req.text()).slice(0, 2000);
+    const body = (await req.text()).slice(0, 6000);
     return stub.fetch("https://stats/add", { method: "POST", body });
   }
   const key = new URL(req.url).searchParams.get("key");
@@ -31,6 +31,7 @@ export class StatsDO {
       let o;
       try { o = JSON.parse(await req.text()); } catch (_) { return new Response("bad", { status: 400, headers: CORS }); }
       if (typeof o !== "object" || !o) return new Response("bad", { status: 400, headers: CORS });
+      this.sql.exec("DELETE FROM runs WHERE ts < ?", Date.now() - 90 * 86400000);   // храним 90 дней
       this.sql.exec("INSERT INTO runs (ts, data) VALUES (?, ?)", Date.now(), JSON.stringify({ ts: new Date().toISOString(), ...o }));
       return new Response("ok", { headers: CORS });
     }
