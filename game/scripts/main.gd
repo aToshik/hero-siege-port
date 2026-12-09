@@ -164,7 +164,7 @@ func _ready() -> void:
 			preview_level = 20
 		if preview_gold < 0:
 			preview_gold = 3000
-	perf = perf or bench
+	perf = perf or bench or is_dev   # в dev счётчик FPS виден всегда
 	detect_mobile()
 	read_url_params()
 	session = SessionScript.new()

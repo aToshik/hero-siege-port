@@ -349,6 +349,11 @@ func _ready() -> void:
 		for id in C_items.items.keys():
 			if C_items.items[id].get("dev", false):
 				C_items.items.erase(id)
+	# fx_dev: новые числа вещей, пока тестируются только в dev (в релизе остаётся fx)
+	if is_dev_build():
+		for id in C_items.items.keys():
+			if C_items.items[id].has("fx_dev"):
+				C_items.items[id].fx = C_items.items[id].fx_dev
 	C_lh = Cfg.load_json("lighthouse")
 	C_dark = Cfg.load_json("darkness")
 	C_wing = Cfg.load_json("wing")
