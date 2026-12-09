@@ -82,10 +82,14 @@ jobs:
             echo "Секреты Telegram не заданы, пропускаю"; exit 0
           fi
           # В описании слитого PR ищем раздел «## Для игроков» и берём его текст до следующего заголовка.
-          # Нет раздела — ничего не постим (технические правки в канал не идут).
+          # Нет метки «в канал» или раздела — ничего не постим (dev-фичи и технические правки в канал не идут).
           notes=""
           for sha in $(jq -r '.commits[].id' "$GITHUB_EVENT_PATH"); do
             for pr in $(gh api "repos/$REPO/commits/$sha/pulls" --jq '.[].number'); do
+              # В канал идёт только PR с меткой «в канал»: без неё (dev-фичи, тесты, техправки) пост не уходит, даже если есть «Для игроков».
+              if ! gh api "repos/$REPO/issues/$pr" --jq '.labels[].name' | grep -qx 'в канал'; then
+                echo "PR #$pr без метки «в канал», пропускаю"; continue
+              fi
               body=$(gh api "repos/$REPO/pulls/$pr" --jq '.body // ""')
               part=$(printf '%s\n' "$body" | tr -d '\r' | awk '
                 /^#+[[:space:]]*Для игроков/ {on=1; next}
