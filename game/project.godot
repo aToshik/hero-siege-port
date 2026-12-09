@@ -31,9 +31,5 @@ environment/defaults/default_clear_color=Color(0.09, 0.085, 0.12, 1)
 [audio]
 
 general/default_playback_type.web=0
-
-[audio]
-
-general/default_playback_type.web=0
 driver/output_latency.web=120
 driver/mix_rate.web=32000
