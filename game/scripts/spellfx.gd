@@ -290,6 +290,30 @@ func zone_emitter(root: Node3D, kind: String, r: float, col: Color) -> CPUPartic
 			pp.scale_amount_max = 2.6
 			pp.position.y = 0.4
 			qm.material = burst_mat("smoke", false)
+		"smoke_cloud":   # густой клубящийся дым Минёра: тёмное низкое облако
+			pp.amount = max(14, int(r * r * 4.5 * k))
+			pp.lifetime = 3.0
+			pp.emission_box_extents = Vector3(r * 0.8, 0.1, r * 0.8)
+			pp.spread = 25.0
+			pp.initial_velocity_min = 0.5
+			pp.initial_velocity_max = 1.3
+			pp.gravity = Vector3(0, 0.3, 0)
+			pp.scale_amount_min = 3.6
+			pp.scale_amount_max = 5.6
+			pp.position.y = 0.5
+			qm.material = burst_mat("smoke", false)
+		"smoke_wisp":   # светлые клочья выше облака: объём и движение
+			pp.amount = max(6, int(r * r * 0.9 * k))
+			pp.lifetime = 3.4
+			pp.emission_box_extents = Vector3(r * 0.6, 0.1, r * 0.6)
+			pp.spread = 40.0
+			pp.initial_velocity_min = 0.9
+			pp.initial_velocity_max = 1.8
+			pp.gravity = Vector3(0.15, 0.2, 0)
+			pp.scale_amount_min = 2.6
+			pp.scale_amount_max = 3.8
+			pp.position.y = 1.6
+			qm.material = burst_mat("smoke", false)
 	var sc := Curve.new()
 	sc.add_point(Vector2(0, 0.4))
 	sc.add_point(Vector2(0.3, 1.0))
@@ -297,7 +321,7 @@ func zone_emitter(root: Node3D, kind: String, r: float, col: Color) -> CPUPartic
 	pp.scale_amount_curve = sc
 	pp.mesh = qm
 	var g := Gradient.new()
-	var a0 := 0.55 if kind == "mist" else 1.0
+	var a0 := 0.55 if kind == "mist" else (1.0 if kind.begins_with("smoke_") else 1.0)
 	g.set_color(0, Color(col, 0.0))
 	g.add_point(0.2, Color(col, a0))
 	g.set_color(g.get_point_count() - 1, Color(col.darkened(0.4), 0.0))
@@ -857,7 +881,8 @@ func on_cast(id: String, p: Vector3, to: Vector3, r: float) -> void:
 			if id == "minefield":
 				shockwave(to, R, c, 0.6, 0.6)
 		"smoke":
-			burst("smoke", to + Vector3(0, 0.6, 0), ELEM.sapper.c2, 2.0, 1.0)
+			burst("smoke", to + Vector3(0, 0.6, 0), ELEM.sapper.c2, 3.0, 1.4)
+			shockwave(to, R, ELEM.sapper.c2, 0.5, 0.5)
 		# --- Громоотводчица: гроза ---
 		"chain_lightning":
 			var c: Color = ELEM.stormcaller.c1

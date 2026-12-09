@@ -340,7 +340,7 @@
          "light_pct": [0.03, 0.05, 0.07, 0.09]},
         {"id": "sunbeam", "slot": "w", "auto_first": true, "name": "Луч рассвета", "icon": "beam", "type": "beam", "sfx": "beam",
          "desc": "3 с широкий луч света: жжёт всех на линии; пока он горит, ведите его стиком",
-         "cd": 6.5, "range": 250, "width": 90, "dur": 3.0, "turn": 2.6, "slow": 0.25,
+         "cd": 7.15, "range": 250, "width": 90, "dur": 3.0, "turn": 2.6, "slow": 0.25,
          "dps": [70, 130, 200, 290], "scale": "radiance", "coef": 0.8},
         {"id": "unquenched", "slot": "passive", "name": "Негасимая", "icon": "fx_aura", "type": "lumen",
          "desc": "Не боится темноты и светится: для других её свет как костёр. Сама получает броню за каждый уровень",
@@ -372,8 +372,8 @@
          "dmg": [0.1, 0.2, 0.3, 0.4], "blast": [0.08, 0.14, 0.2, 0.26], "smoke": [0.1, 0.2, 0.3, 0.4]},
         {"id": "minefield", "slot": "ult", "name": "Минное поле", "icon": "barrage", "type": "minefield", "sfx": "barrage",
          "desc": "Россыпь мин на большой площади: всё, что зайдёт, подорвётся",
-         "cd": 45, "range": 230, "radius": 150, "count": [10, 16], "trigger": 38, "blast": 70, "life": 30,
-         "dmg": [90, 150], "scale": "power", "coef": 0.45, "slow": [0.5, 0.6], "slow_dur": 3.0}
+         "cd": 45, "range": 230, "radius": 150, "count": [14, 24], "trigger": 38, "blast": 70, "life": 30,
+         "dmg": [99, 165], "scale": "power", "coef": 0.495, "slow": [0.5, 0.6], "slow_dur": 3.0}
       ]
     }
   },

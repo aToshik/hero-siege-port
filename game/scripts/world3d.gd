@@ -2562,7 +2562,8 @@ func make_zone(z: Dictionary) -> Dictionary:
 	elif z.type == "veil":
 		spellfx.zone_emitter(root, "mist", r, Color(0.6, 0.72, 0.95))
 	elif z.type == "smoke":
-		spellfx.zone_emitter(root, "mist", r, Color(0.62, 0.6, 0.55))
+		spellfx.zone_emitter(root, "smoke_cloud", r, Color(0.78, 0.74, 0.7))
+		spellfx.zone_emitter(root, "smoke_wisp", r, Color(0.95, 0.92, 0.88))
 	if z.type in ["veil", "thrall", "anvil"]:
 		# второе, медленно вращающееся кольцо: «живая» зона
 		var d2 := MeshInstance3D.new()

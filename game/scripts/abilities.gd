@@ -1330,7 +1330,7 @@ func do_smoke(a: Dictionary) -> bool:
 			var dir := aim_dir(R)
 			p = g.hero_pos + (dir if dir != Vector2.ZERO else g.hero_dir) * R * 0.6
 	var dur := float(val(a, "dur", 5.0)) * (1.0 + demo("smoke"))
-	var z := base_zone("smoke", p, rad, dur, Color(0.62, 0.6, 0.55))
+	var z := base_zone("smoke", p, rad, dur, Color(0.3, 0.28, 0.26))
 	z["smoke"] = true
 	g.zones.append(z)
 	last_to = p
