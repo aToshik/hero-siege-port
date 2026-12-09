@@ -97,6 +97,8 @@ func _ready() -> void:
 		elif a.begins_with("--css-h="):
 			css_h_arg = float(a.get_slice("=", 1))
 			mobile = true
+		elif a == "--new":
+			SessionScript.secret_on = true
 		elif a == "--mobile":
 			mobile = true
 		elif a.begins_with("--fps="):
@@ -145,6 +147,8 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		perf = bool(JavaScriptBridge.eval("location.search.indexOf('perf') >= 0", true))
 		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
+		if bool(JavaScriptBridge.eval("/[?&]new\\b/.test(location.search)", true)):
+			SessionScript.secret_on = true   # ?new=1: открыть секретных героев (Светоносица, Минёр)
 		# ?dungeon=N (0..3): сразу в подземелье у коридора комнаты N, для теста
 		dungeon_arg = int(JavaScriptBridge.eval("(location.search.match(/[?&]dungeon=(\\d)/) || [0, -1])[1]", true))
 	if dungeon_arg >= 0:   # тест подземелья: герой 20 уровня и золото на лавку

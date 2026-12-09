@@ -54,7 +54,7 @@ const GROUPS := {
 }
 # голос героя: пол набора и поправка высоты (ниже — крупнее)
 const VOICES := {"signal": ["m", 1.0], "smith": ["f", 1.0], "weaver": ["m", 1.1], "bellringer": ["m", 0.92], "harpooner": ["m", 0.78], "ashbearer": ["m", 1.04],
-	"mistblade": ["m", 1.12], "houndmaster": ["m", 0.82], "gunner": ["m", 0.9], "stormcaller": ["f", 1.08]}
+	"mistblade": ["m", 1.12], "houndmaster": ["m", 0.82], "gunner": ["m", 0.9], "stormcaller": ["f", 1.08], "lightbearer": ["f", 1.15], "sapper": ["m", 0.95]}
 # умение без своего файла звучит готовым звуком похожего умения (сейчас у всех 10 героев свои)
 const SPELL_ALIAS := {}
 # как громко и насколько прижать музыку на ультах (slot == "ult")

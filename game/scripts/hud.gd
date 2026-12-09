@@ -877,6 +877,23 @@ func _draw_p() -> void:
 		gem_bar(Rect2(dr.position.x + 34, T + 116, dr.size.x - 46, 12), me.dark / 100.0, Color(0.55, 0.3, 0.95))
 		text(Vector2(dr.position.x + 34, T + 143), tip, 13, Color(0.85, 0.78, 1.0) if lvl < 3 else Color(1.0, 0.6, 0.85))
 
+	# --- Союзники: имя-портрет и полоска здоровья, видны всем (Светоносице особенно нужны) ---
+	var ay: float = T + 156.0
+	for oh in game.heroes:
+		if oh == me:
+			continue
+		var amx: float = max(float(oh.d.get("max_hp", 1.0)) if oh.d is Dictionary else 1.0, 1.0)
+		var av: float = 0.0 if oh.dead > 0.0 else clampf(oh.hp / amx, 0.0, 1.0)
+		var ar := Rect2(L, ay, 236, 36)
+		panel(ar, 10)
+		var ac := ar.position + Vector2(20, 18)
+		draw_circle(ac, 16, Color(0.05, 0.04, 0.07))
+		portrait(ac, String(oh.key), 0.45)
+		draw_arc(ac, 16, 0, TAU, 28, GOLD, 2, true)
+		gem_bar(Rect2(L + 44, ay + 8, 184, 20), av, Color(0.3, 0.85, 0.35) if av > 0.35 else Color(0.9, 0.35, 0.3))
+		text_c(Vector2(L + 136, ay + 24), "пал · %d с" % int(ceil(oh.dead)) if oh.dead > 0.0 else "%d / %d" % [int(oh.hp), int(amx)], 13, INK)
+		ay += 42
+
 	# --- Центр: в подземелье босс (имя, HP, режим), иначе Свет Маяка ---
 	if game.dungeon:
 		draw_boss_bar(hp_r, R, T)
@@ -2181,7 +2198,7 @@ func learn_badge(id: String, c: Vector2, r: float) -> void:
 
 var icon_cache := {}
 ## Цвет плашки умения по стихии героя (ключ → иконка умения героя).
-const ELEM_COL := {"signal": "f2c14e", "smith": "e0703a", "weaver": "6fb7d6", "bellringer": "d9b44a", "harpooner": "3f8fc4", "ashbearer": "e5532d", "mistblade": "8a6fd1", "houndmaster": "7bb35a", "gunner": "c28a4a", "stormcaller": "5cc8f0"}
+const ELEM_COL := {"signal": "f2c14e", "smith": "e0703a", "weaver": "6fb7d6", "bellringer": "d9b44a", "harpooner": "3f8fc4", "ashbearer": "e5532d", "mistblade": "8a6fd1", "houndmaster": "7bb35a", "gunner": "c28a4a", "stormcaller": "5cc8f0", "lightbearer": "ffe9a0", "sapper": "d98a3a"}
 var elem_by_icon := {}
 func elem_col(icon: String) -> Color:
 	if elem_by_icon.is_empty():
