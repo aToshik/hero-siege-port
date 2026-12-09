@@ -99,6 +99,8 @@ var local_slot := 0       # чей герой у этого экрана
 var open_bridges: Array = [true, false, false, false]
 # Крыло за гнездом моста b (config/wing.json): открыто после гнезда; факел; костёр (0..1 разжигание, 1 — горит)
 var portal_t := 0.0
+var dun_grace := 0.0   # после входа в подземелье: твари стоят, герои неуязвимы (гости ещё грузятся)
+const DUN_GRACE := 5.0
 var dun_shops: Array = []   # лавки у костров подземелья (добавляются по мере dun_cleared, у хоста и гостя)
 var dun_cleared := 0    # сколько боссов подземелья убито (столько костров горит; 4 — выход открыт)
 var dun_bs := 0         # состояние босса для HUD: бит 1 — неуязвим, бит 2 — ярость (синхронизируется)
@@ -719,6 +721,7 @@ func update_portals(delta: float) -> void:
 ## Все в порталах: мир Маяка замирает, герои в зале подземелья (возрождение у входа).
 func enter_dungeon() -> void:
 	dungeon = true
+	dun_grace = DUN_GRACE
 	enemies.clear()
 	zones.clear()
 	for i in heroes.size():
@@ -990,7 +993,10 @@ func step_dungeon(delta: float) -> void:
 		use_hero(h)
 		update_hero(delta)
 	use_hero(local_hero())
-	update_enemies(delta)
+	if dun_grace > 0.0:
+		dun_grace -= delta
+	else:
+		update_enemies(delta)
 	use_hero(local_hero())
 	var n := 0
 	var ok := true
@@ -2250,6 +2256,8 @@ func xp_needed() -> int:
 
 func hero_take_damage(amount: float, pierce := false) -> void:
 	if hero_dead > 0.0:
+		return
+	if dungeon and dun_grace > 0.0:
 		return
 	var zm: Array = abil.hero_zone_mods()
 	if zm[2]:
