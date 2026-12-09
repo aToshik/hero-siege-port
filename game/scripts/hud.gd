@@ -1744,7 +1744,7 @@ func fx_list(fx: Dictionary) -> Array:
 const FX_NAME := {
 	"power": "+%s Силы", "agility": "+%s Ловкости", "radiance": "+%s Магии", "damage": "+%s урона",
 	"armor": "+%s брони", "hp": "+%s здоровья", "regen": "+%s реген.", "light_regen": "Маяку +%s света/с",
-	"aura_armor": "аура: всем +%s брони", "aura_regen": "аура: всем +%s реген.", "block": "блок %s урона с удара",
+	"aura_armor": "аура: всем +%s брони", "aura_regen": "аура: всем +%s реген.", "block": "блок %s урона с удара", "onhit": "+%s урона к удару", "burn": "жжёт рядом: %s урона/с",
 }
 
 func fx_text(fx: Dictionary) -> String:
@@ -1762,6 +1762,8 @@ func fx_text(fx: Dictionary) -> String:
 				"spell_vamp": parts.append("вампиризм умений %d%%" % roundi(v * 100))
 				"crit_chance": parts.append("крит %d%%" % roundi(v * 100))
 				"crit_mult": parts.append("×%s" % num(v))
+				"dodge": parts.append("уворот %d%%" % roundi(v * 100))
+				"move": parts.append("скорость бега +%d%%" % roundi(v * 100))
 				"revive": parts.append("раз за забег возрождает на месте")
 	return ", ".join(parts)
 

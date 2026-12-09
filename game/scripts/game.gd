@@ -247,6 +247,7 @@ class Hero:
 	var shield_t := 0.0
 	var deaths := 0
 	var revives_used := 0
+	var burn_t := 0.0
 	var d := {}
 	var abil
 	var mv := Vector2.ZERO    # стик: свой с HUD, чужой из сети
@@ -430,6 +431,10 @@ func recalc() -> void:
 	d.light_regen = float(fx.get("light_regen", 0.0))
 	d.block = float(fx.get("block", 0.0))
 	d.revive = int(fx.get("revive", 0.0))
+	d.dodge = min(float(fx.get("dodge", 0.0)), 0.5)
+	d.onhit = float(fx.get("onhit", 0.0))
+	d.burn = float(fx.get("burn", 0.0))
+	d.move = float(fx.get("move", 0.0))
 	# ауры предметов: лучшая среди всех героев
 	var aa := 0.0
 	var ar := 0.0
@@ -1775,6 +1780,14 @@ func update_hero(delta: float) -> void:
 	if dungeon and (dun_bs & 4) != 0 and hero_pos.x >= dun_room_x(DUN_ROOMS - 1) - 20.0:
 		regen *= float(C_dun.revive.smoke_regen_k)   # едкий дым не даёт лечиться
 	hero_hp = min(hero_hp + regen * delta, d.max_hp)
+	# Огненный плащ: раз в полсекунды жжёт всех рядом
+	if d.get("burn", 0.0) > 0.0:
+		H.burn_t -= delta
+		if H.burn_t <= 0.0:
+			H.burn_t = 0.5
+			for o in enemies.duplicate():
+				if not o.ally and o.hp > 0.0 and o.pos.distance_to(hero_pos) <= 110.0 + o.size:
+					damage_target(o, d.burn * 0.5, true, "magic")
 
 	# Атака ближайшей цели: сама (авто) или пока зажата кнопка атаки
 	if attack_cd_left <= 0.0 and (H.auto_attack or H.attack_hold):
@@ -1794,6 +1807,7 @@ func update_hero(delta: float) -> void:
 			if d.get("crit_chance", 0.0) > 0.0 and randf() < d.crit_chance:
 				dmg *= d.crit_mult
 				add_text(tp + Vector2(0, -24), "%d!" % int(dmg), Color(1, 0.5, 0.3))
+			dmg += d.get("onhit", 0.0)  # Сфера: добавка к каждому удару
 			if d.get("lifesteal", 0.0) > 0.0:
 				hero_hp = min(hero_hp + dmg * d.lifesteal, d.max_hp)
 			# Ближний бой: размашистый удар задевает соседей цели (cleave в hero/heroes.json)
@@ -1807,7 +1821,7 @@ func update_hero(delta: float) -> void:
 
 ## Множитель скорости текущего героя H (туман, рёв, зоны). Гость считает им шаг своего героя.
 func hero_speed_k() -> float:
-	return 1.0 + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
+	return 1.0 + H.d.get("move", 0.0) + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
 
 
 ## Стик своего игрока: экранный стик HUD или клавиатура.
@@ -2237,6 +2251,9 @@ func hero_take_damage(amount: float, pierce := false) -> void:
 	var zm: Array = abil.hero_zone_mods()
 	if zm[2]:
 		return  # зона неуязвимости: урон не проходит
+	if not pierce and d.get("dodge", 0.0) > 0.0 and randf() < d.dodge:
+		add_text(hero_pos + Vector2(0, -30), "мимо", Color(0.8, 0.9, 1.0))
+		return  # уворот
 	# блок щитов: плоское снижение каждого удара (не больше 70%), не действует на пробивающий урон
 	if not pierce and d.get("block", 0.0) > 0.0:
 		amount = max(amount - d.block, amount * 0.3)

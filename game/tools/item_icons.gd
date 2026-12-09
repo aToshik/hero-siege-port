@@ -43,6 +43,11 @@ const SPEC := {
 	"tower_shield": {"src": "ADV:shield_square_color.gltf", "rot": Vector3(-10, 35, 0)},
 	"balance_crown": {"src": "proc:crown"},
 	"ankh": {"src": "proc:ankh"},
+	"fire_orb": {"src": "proc:orb_fire"},
+	"curse_orb": {"src": "proc:orb_curse"},
+	"runner_boots": {"src": "HER:Ranger.glb", "only": ["Ranger_LegLeft", "Ranger_LegRight"], "rot": Vector3(0, 35, 0), "tint": Color(1.3, 1.1, 0.7)},
+	"ember_cloak": {"src": "HER:Knight.glb", "only": ["Knight_Cape"], "rot": Vector3(0, 200, 0), "tint": Color(1.3, 0.8, 0.7)},
+	"mist_charm": {"src": "proc:mist_charm"},
 	"thin_blades": {"src": "ADV:dagger.gltf", "rot": Vector3(0, 0, -40), "tint": Color(0.8, 0.95, 1.2)},
 	"ogre_gauntlets": {"src": "HER:Barbarian.glb", "only": ["Barbarian_ArmRight"], "rot": Vector3(0, 30, 0), "crop": [0.0, 0.0, 0.6, 1.0]},
 	"hunter_bow": {"src": "ADV:crossbow_2handed.gltf", "rot": Vector3(-20, 135, 0)},
@@ -284,6 +289,18 @@ func proc(kind: String) -> Node3D:
 			add(n, torus(0.78, 0.86, 24, 4), mat(WOOD.lightened(0.15)), Vector3(0, 0.35, 0), Vector3(90, 0, 0), Vector3(1, 1, 1.3))
 			add(n, gem(0.4, 3, 6), mat(GOLD.darkened(0.25), 0.6), Vector3(0, -0.6, -0.04), Vector3.ZERO, Vector3(1.2, 1.4, 0.7))
 			add(n, gem(0.32, 4, 6), mat(Color(0.3, 0.55, 1.0), 0.1, 0.6), Vector3(0, -0.6, 0.08), Vector3.ZERO, Vector3(1, 1.3, 1))
+		"orb_fire":
+			add(n, gem(0.6, 6, 10), mat(Color(1.0, 0.5, 0.15), 0.1, 0.9))
+			add(n, torus(0.5, 0.7, 16, 4), mat(IRON, 0.5), Vector3(0, -0.1, 0), Vector3(70, 0, 0))
+			add(n, lathe([Vector2(0, -0.95), Vector2(0.4, -0.95), Vector2(0.5, -0.78), Vector2(0.25, -0.62), Vector2(0, -0.62)], 8), mat(IRON.darkened(0.3), 0.5))
+		"orb_curse":
+			add(n, gem(0.6, 6, 10), mat(Color(0.6, 0.25, 0.95), 0.1, 0.9))
+			add(n, torus(0.5, 0.7, 16, 4), mat(IRON, 0.5), Vector3(0, -0.1, 0), Vector3(70, 0, 0))
+			add(n, lathe([Vector2(0, -0.95), Vector2(0.4, -0.95), Vector2(0.5, -0.78), Vector2(0.25, -0.62), Vector2(0, -0.62)], 8), mat(IRON.darkened(0.3), 0.5))
+		"mist_charm":
+			add(n, torus(0.78, 0.86, 24, 4), mat(WOOD.lightened(0.15)), Vector3(0, 0.35, 0), Vector3(90, 0, 0), Vector3(1, 1, 1.3))
+			add(n, gem(0.4, 3, 6), mat(GOLD.darkened(0.25), 0.6), Vector3(0, -0.6, -0.04), Vector3.ZERO, Vector3(1.2, 1.4, 0.7))
+			add(n, gem(0.32, 4, 6), mat(Color(0.85, 0.92, 1.0), 0.1, 0.6), Vector3(0, -0.6, 0.08), Vector3.ZERO, Vector3(1, 1.3, 1))
 		"crown":
 			# Венец равновесия: золотой обод с тремя камнями цветов статов
 			add(n, torus(0.62, 0.8, 20, 6), mat(GOLD, 0.6), Vector3(0, -0.2, 0))
