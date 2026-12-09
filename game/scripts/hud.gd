@@ -838,8 +838,13 @@ func _draw_p() -> void:
 	text(Vector2(x0, T + 26), String(game.C_hero.get("name", "Смотритель")), 20, GOLD_HI)
 	var hp_v: float = 0.0 if game.hero_dead > 0 else game.hero_hp / game.d.max_hp
 	gem_bar(Rect2(x0, T + 34, 214, 20), hp_v, Color(0.3, 0.85, 0.35))
-	var hp_txt := "пал · %d с" % int(ceil(game.hero_dead)) if game.hero_dead > 0 else "%d / %d" % [int(game.hero_hp), int(game.d.max_hp)]
+	var hp_txt := ("пал · нужен крест" if game.hero_dead > 9000 else "пал · %d с" % int(ceil(game.hero_dead))) if game.hero_dead > 0 else "%d / %d" % [int(game.hero_hp), int(game.d.max_hp)]
 	text_c(Vector2(x0 + 107, T + 50), hp_txt, 14, INK)
+	if game.respawn_limited():
+		var fl: int = game.free_respawns_left()
+		var cr: int = max(0, int(game.d.get("revive", 0)) - game.revives_used)
+		var rt := "Возрождений: %d · Крестов: %d" % [fl, cr]
+		text_c(Vector2(x0 + 150, T + 28), rt if (fl > 0 or cr > 0) else "Возрождений нет · нужен крест", 12, INK if (fl > 0 or cr > 0) else Color(1.0, 0.45, 0.4))
 	var xp_v: float = float(game.xp) / max(game.xp_needed(), 1)
 	gem_bar(Rect2(x0, T + 58, 214, 10), xp_v, Color(0.55, 0.75, 1.0))
 	var main_stat := String(game.C_hero.get("main_stat", "power"))

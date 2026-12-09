@@ -30,6 +30,7 @@
   "regen": 1.0,
   "light_regen_pct": 0.06,
   "speed": 230,
+  "free_respawns": 3,
   "respawn_base": 4,
   "respawn_per_level": 0.5,
   "recall_cooldown": 36,
