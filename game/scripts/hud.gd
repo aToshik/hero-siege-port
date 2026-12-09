@@ -1086,7 +1086,7 @@ func _draw_p() -> void:
 
 	# --- Конец забега ---
 	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
-	if game.state != "play" and main.is_dev and not game.end_stats.is_empty():
+	if game.state != "play" and not game.end_stats.is_empty():
 		draw_end_awards(S)
 	elif game.state != "play":
 		draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.72))
