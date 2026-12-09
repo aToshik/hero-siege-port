@@ -1413,11 +1413,8 @@ func _process(delta: float) -> void:
 var love_t := {}   # пара героев -> сколько секунд стоят вплотную
 
 
-## Пасхалка (dev): два героя вплотную дольше 3 с — над ними поднимаются сердечки. Считается локально по позициям, видно всем.
+## Пасхалка: два героя вплотную дольше 3 с — над ними поднимаются сердечки. Считается локально по позициям, видно всем.
 func sync_love(delta: float) -> void:
-	var par = game.get_parent()
-	if par == null or not par.get("is_dev"):
-		return
 	var hs: Array = game.heroes
 	for i in hs.size():
 		for j in range(i + 1, hs.size()):
