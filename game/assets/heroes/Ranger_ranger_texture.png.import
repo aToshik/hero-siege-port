@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dlj8tx58elb82"
-path="res://.godot/imported/Ranger_ranger_texture.png-22a273d22ef0c26def7164327ca3db3f.ctex"
+path.s3tc="res://.godot/imported/Ranger_ranger_texture.png-22a273d22ef0c26def7164327ca3db3f.s3tc.ctex"
+path.etc2="res://.godot/imported/Ranger_ranger_texture.png-22a273d22ef0c26def7164327ca3db3f.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "cce0a8fd41d7db9bef78ccb560e9500d"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/heroes/Ranger_ranger_texture.png"
-dest_files=["res://.godot/imported/Ranger_ranger_texture.png-22a273d22ef0c26def7164327ca3db3f.ctex"]
+dest_files=["res://.godot/imported/Ranger_ranger_texture.png-22a273d22ef0c26def7164327ca3db3f.s3tc.ctex", "res://.godot/imported/Ranger_ranger_texture.png-22a273d22ef0c26def7164327ca3db3f.etc2.ctex"]
 
 [params]
 

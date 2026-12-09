@@ -423,6 +423,8 @@ func start(hk := "") -> void:
 		game.debug_open_wings()
 	if preview_pos != Vector2.ZERO:
 		game.hero_pos = preview_pos
+	if "--love" in OS.get_cmdline_user_args() and game.heroes.size() > 1:   # превью пасхалки: два героя вплотную
+		game.heroes[1].pos = game.heroes[0].pos + Vector2(30, 0)
 	if preview_hp >= 0.0:
 		game.hero_hp = game.d.max_hp * preview_hp
 

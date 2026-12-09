@@ -11,7 +11,7 @@ var mobile := false
 var quiet := false    # прогрев: эффекты рисуются, но без тряски и вспышек
 
 const TEX := ["glow", "rune", "slash", "trace", "smoke", "twirl", "flame", "fire", "scorch", "star",
-	"lightning", "blood", "halo", "claws", "rays", "swirl", "flare", "plus", "shard"]
+	"lightning", "blood", "halo", "claws", "rays", "swirl", "flare", "plus", "shard", "heart"]
 var tex := {}
 var sprite_shader: Shader
 var quad: QuadMesh
@@ -958,6 +958,13 @@ func heal_pulse(p: Vector3, first: bool) -> void:
 	# плюсики поднимаются над героем — читается как «лечит» даже мельком
 	for k in 2 if first else 1:
 		sprite("plus", p + Vector3(randf_range(-0.6, 0.6), 1.6 + k * 0.4, randf_range(-0.4, 0.4)), 0.5, 0.85, Color(0.5, 1.0, 0.55), 0.9, {"rise": 1.6, "hold": 0.45, "boost": 2.0, "delay": k * 0.15})
+
+
+## Сердечки над парой героев: 4 штуки плывут вверх и чуть в стороны.
+func hearts(p: Vector3) -> void:
+	for k in 4:
+		var c := Color(1.0, 0.25, 0.45).lerp(Color(1.0, 0.5, 0.65), randf())
+		sprite("heart", p + Vector3(randf_range(-0.7, 0.7), 1.8 + k * 0.1, randf_range(-0.3, 0.3)), 0.3, randf_range(0.4, 0.6), c, 1.8, {"rise": 1.8, "hold": 0.8, "boost": 0.9, "delay": k * 0.18})
 
 
 # ======================= Враги и гнездо =======================
