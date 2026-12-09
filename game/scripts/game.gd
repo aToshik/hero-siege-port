@@ -141,6 +141,7 @@ var spawn_timer := 0.0
 var herald_timer := 0.0
 var storm := false
 var kills := 0
+var stat_deaths: Array = []   # статистика: [секунда, волна, комната подземелья или -1, свет %, слот героя]
 var light_dmg_by_kind := {}  # статистика: кто сколько выбил света
 var hero_dmg_by_kind := {}   # статистика: кто сколько снял здоровья герою
 
@@ -914,6 +915,8 @@ func update_dboss(u: Unit, delta: float) -> void:
 ## Босс комнаты пал: костёр горит (точка возрождения), остатки комнаты гаснут.
 func dungeon_boss_down(u: Unit) -> void:
 	dun_cleared = max(dun_cleared, u.droom + 1)
+	if has_meta("stats_ref"):
+		get_meta("stats_ref").boss_down(u.droom)
 	for hh in heroes:
 		hh.checkpoint = dun_fire_pos(u.droom)
 	var room_end: float = dun_room_x(u.droom) + DUN_ROOM
@@ -2225,6 +2228,7 @@ func hero_take_damage(amount: float, pierce := false) -> void:
 	if hero_hp <= 0.0:
 		hero_hp = 0.0
 		deaths += 1
+		stat_deaths.append([int(time), wave_n, (dun_cleared if dungeon else -1), int(100.0 * light / max(1.0, light_max)), heroes.find(H)])
 		hero_dead = float(C_hero.respawn_base) + float(C_hero.respawn_per_level) * level
 		H.dark = 0.0  # возрождается у Маяка без Тьмы
 		var who: String = "Смотритель" if n_players() == 1 else String(C_hero.get("name", "Смотритель"))

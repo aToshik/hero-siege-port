@@ -371,6 +371,7 @@ func start(hk := "") -> void:
 			game.remote_act = session.send_action
 	add_child(game)
 	stats.begin(game, relay_url())
+	game.set_meta("stats_ref", stats)
 	if audio:
 		audio.bind(game)
 	game.visible = flat
