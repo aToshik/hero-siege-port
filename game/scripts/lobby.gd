@@ -242,7 +242,7 @@ func invite_link() -> String:
 func share_link() -> void:
 	var link := invite_link()
 	if OS.has_feature("web"):
-		var js := "(function(){var u=%s; if (navigator.share) { navigator.share({title:'Последний Маяк', text:'Встань со мной на мост. Код комнаты %s', url:u}).catch(function(){}); return 'share'; } return 'copy';})()" % [JSON.stringify(link), room_code()]
+		var js := "(function(){var u=%s; if (navigator.share) { navigator.share({title:'Beacon Hero Siege', text:'Встань со мной на мост. Код комнаты %s', url:u}).catch(function(){}); return 'share'; } return 'copy';})()" % [JSON.stringify(link), room_code()]
 		var how = JavaScriptBridge.eval(js, true)
 		if how == "share":
 			return
@@ -333,8 +333,8 @@ var confirm_exit := false
 func draw_menu(S: Vector2, box: Rect2) -> void:
 	# Название слева сверху, над небом арта; кнопки справа внизу, герои и Маяк остаются открыты
 	var tp := box.position + Vector2(6, 62)
-	text(tp, "Последний Маяк", 58, GOLD_HI)
-	var lw: float = font.get_string_size("Последний Маяк", HORIZONTAL_ALIGNMENT_LEFT, -1, 58).x
+	text(tp, "Beacon Hero Siege", 58, GOLD_HI)
+	var lw: float = font.get_string_size("Beacon Hero Siege", HORIZONTAL_ALIGNMENT_LEFT, -1, 58).x
 	draw_line(tp + Vector2(2, 16), tp + Vector2(lw, 16), Color(GOLD, 0.7), 2, true)
 	for dx in [-1, 1]:
 		var c := tp + Vector2(lw / 2 + dx * (lw / 2 + 0), 16)
