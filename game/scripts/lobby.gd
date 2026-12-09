@@ -286,7 +286,7 @@ func _draw() -> void:
 	var box := Rect2(Vector2(ins.l / k + EDGE, ins.t / k + EDGE_T), Vector2.ZERO)
 	box.end = Vector2(S.x - ins.r / k - EDGE, S.y - ins.b / k - EDGE_B)
 	match screen:
-		"menu": draw_menu(S, box) if main.is_dev else draw_menu_old(S, box)
+		"menu": draw_menu(S, box)
 		"pick": draw_pick(S, box)
 		"join": draw_join(S)
 		"lobby": draw_lobby(S, box)
@@ -371,21 +371,6 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 		text_c(Vector2(dr.get_center().x, dr.position.y + 86), "Забег не сохраняется", 16, DIM)
 		big_btn2("exit_cancel", Rect2(dr.position.x + 20, dr.end.y - 78, 180, 56), "Остаться")
 		big_btn("exit_yes", Rect2(dr.end.x - 200, dr.end.y - 78, 180, 56), "Выйти")
-
-
-func draw_menu_old(S: Vector2, box: Rect2) -> void:
-	# Название слева сверху, над небом арта; кнопки рядом внизу, не закрывают героев
-	text(box.position + Vector2(6, 58), "Последний Маяк", 54, GOLD_HI)
-	text(box.position + Vector2(8, 92), "Удержите свет вместе: до 4 Смотрителей, по мосту на каждого", 18, INK)
-	# Кнопки колонкой справа внизу: на арте там Мгла с тварями, четверо героев и Маяк остаются открыты
-	var gap := 14.0
-	var w: float = clamp(box.size.x * 0.27, 280.0, 340.0)
-	var h := 62.0
-	var x: float = box.end.x - w
-	var y: float = box.end.y - 3 * h - 2 * gap
-	big_btn("solo", Rect2(x, y, w, h), "Играть одному")
-	big_btn("create", Rect2(x, y + h + gap, w, h), "Создать комнату", false)
-	big_btn("join", Rect2(x, y + 2 * (h + gap), w, h), "Войти по коду", false)
 
 
 func do_quit() -> void:
@@ -517,29 +502,21 @@ func draw_hero_card(r: Rect2, key: String) -> void:
 	if chips_w(labels, cfs) > w:   # совсем узко: без прироста за уровень
 		for i in 3:
 			labels[i] = String(labels[i]).get_slice("  ", 0)
-	if main.is_dev:
-		# полоски статов: старт и рост за уровень
-		var bw2: float = min(w, 420.0)
-		for s in ["power", "agility", "radiance"]:
-			var col: Color = STAT_COL[s]
-			var main_s: bool = s == main_st
-			icon("stat_" + s, Vector2(x + 11, y + 8), 20, col)
-			text(Vector2(x + 28, y + 14), STAT_NAME[s], 14, col if main_s else DIM)
-			var bx := x + 106
-			var bwid: float = bw2 - 106 - 96
-			draw_style_box(sbox(Color(1, 1, 1, 0.07), Color.TRANSPARENT, 0, 4), Rect2(bx, y + 2, bwid, 12))
-			var fr: float = clamp(float(st.get(s, 0)) / 60.0, 0.04, 1.0)
-			draw_style_box(sbox(Color(col, 0.85 if main_s else 0.5), Color.TRANSPARENT, 0, 4), Rect2(bx, y + 2, bwid * fr, 12))
-			text(Vector2(bx + bwid + 10, y + 14), "%d  +%d/ур" % [int(st.get(s, 0)), int(pl.get(s, 0))], 14, INK if main_s else DIM)
-			y += 22
-		y += 10
-	else:
-		var sx := x
-		var i3 := 0
-		for s in ["power", "agility", "radiance"]:
-			sx += chip(Vector2(sx, y), labels[i3], STAT_COL[s] if s == main_st else INK, Color(STAT_COL[s], 0.14 if s == main_st else 0.06), "stat_" + s, cfs) + 8
-			i3 += 1
-		y += 34 + 10
+	# полоски статов: старт и рост за уровень
+	var bw2: float = min(w, 420.0)
+	for s in ["power", "agility", "radiance"]:
+		var col: Color = STAT_COL[s]
+		var main_s: bool = s == main_st
+		icon("stat_" + s, Vector2(x + 11, y + 8), 20, col)
+		text(Vector2(x + 28, y + 14), STAT_NAME[s], 14, col if main_s else DIM)
+		var bx := x + 106
+		var bwid: float = bw2 - 106 - 96
+		draw_style_box(sbox(Color(1, 1, 1, 0.07), Color.TRANSPARENT, 0, 4), Rect2(bx, y + 2, bwid, 12))
+		var fr: float = clamp(float(st.get(s, 0)) / 60.0, 0.04, 1.0)
+		draw_style_box(sbox(Color(col, 0.85 if main_s else 0.5), Color.TRANSPARENT, 0, 4), Rect2(bx, y + 2, bwid * fr, 12))
+		text(Vector2(bx + bwid + 10, y + 14), "%d  +%d/ур" % [int(st.get(s, 0)), int(pl.get(s, 0))], 14, INK if main_s else DIM)
+		y += 22
+	y += 10
 	# Умения
 	var abil: Array = hd.get("abilities", [])
 	var ul: Dictionary = hd.get("unlock_levels", {"q": 1, "w": 1, "passive": 4, "ult": 10})
