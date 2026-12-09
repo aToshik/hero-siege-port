@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      notify_pr:
+        description: "Номер слитого PR, чей раздел «Для игроков» нужно запостить в Telegram (если пост не ушёл)"
+        required: false
 
 permissions:
   contents: read
@@ -65,7 +69,7 @@ jobs:
 
   notify:
     needs: deploy
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.notify_pr != ''
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -76,6 +80,7 @@ jobs:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
           REPO: ${{ github.repository }}
+          NOTIFY_PR: ${{ inputs.notify_pr }}
           PAGE_URL: ${{ format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
         run: |
           if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then
@@ -84,8 +89,16 @@ jobs:
           # В описании слитого PR ищем раздел «## Для игроков» и берём его текст до следующего заголовка.
           # Нет метки «в канал» или раздела — ничего не постим (dev-фичи и технические правки в канал не идут).
           notes=""
-          for sha in $(jq -r '.commits[].id' "$GITHUB_EVENT_PATH"); do
-            for pr in $(gh api "repos/$REPO/commits/$sha/pulls" --jq '.[].number'); do
+          if [ -n "$NOTIFY_PR" ]; then
+            prs="$NOTIFY_PR"
+          else
+            prs=""
+            for sha in $(jq -r '.commits[].id' "$GITHUB_EVENT_PATH"); do
+              prs="$prs $(gh api "repos/$REPO/commits/$sha/pulls" --jq '.[].number')"
+            done
+          fi
+          for pr in $prs; do
+            {
               # В канал идёт только PR с меткой «в канал»: без неё (dev-фичи, тесты, техправки) пост не уходит, даже если есть «Для игроков».
               if ! gh api "repos/$REPO/issues/$pr" --jq '.labels[].name' | grep -qx 'в канал'; then
                 echo "PR #$pr без метки «в канал», пропускаю"; continue
@@ -96,7 +109,7 @@ jobs:
                 /^#/ {on=0}
                 on {print}' | sed '/^[[:space:]]*$/d' | grep -v -i -E 'claude.(ai|com)|Generated with|https?://' || true)
               [ -n "$part" ] && notes="$notes$part"$'\n'
-            done
+            }
           done
           if [ -z "$notes" ]; then
             echo "Нет раздела «Для игроков» в PR, пропускаю"; exit 0
