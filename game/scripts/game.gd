@@ -464,6 +464,7 @@ func recalc() -> void:
 		var aw: Dictionary = C_hero.get("awaken", {})
 		d.spell_amp *= 1.0 + float(aw.get("spell_amp", 0.3))
 		d.cd_mult *= float(aw.get("cd_mult", 0.85))
+	d.cd_mult = max(d.cd_mult, float(C_hero.get("cd_floor", 0.5)))  # общий потолок: КД не короче половины
 	if old_max > 0.0 and hero_dead <= 0.0:
 		hero_hp = min(hero_hp + max(0.0, d.max_hp - old_max), d.max_hp)
 
