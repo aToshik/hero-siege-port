@@ -18,7 +18,7 @@ dest_files=["res://.godot/imported/Skeleton_Mage_skeleton_texture.png-9b80e0853d
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
