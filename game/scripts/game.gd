@@ -559,6 +559,13 @@ func step(delta: float) -> void:
 	if light <= 0.0:
 		light = 0.0
 		finish("lose", "Свет Маяка погас")
+	elif respawn_limited():
+		var all_out := true
+		for hh in heroes:
+			if hh.dead < 9000.0:
+				all_out = false
+		if all_out and not heroes.is_empty():
+			finish("lose", "Все Смотрители пали, возрождений и крестов не осталось")
 
 
 ## Гнездо отстреливается от героев рядом (отгоняет от спавна).
