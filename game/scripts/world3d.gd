@@ -1396,8 +1396,8 @@ func _process(delta: float) -> void:
 	var rd := delta  # реальное время кадра уже умножено на time_scale движком
 	# в меню — по две модели за кадр; в бою добираем пул по одной раз в 4 кадра, без рывков
 	if game.state != "play" or game.paused:
-		prewarm_step()
-		prewarm_step()
+		if frame_i % 2 == 0:   # по одной модели раз в 2 кадра: две за кадр рвали музыку в меню (звук на том же потоке)
+			prewarm_step()
 	elif frame_i % 4 == 0:
 		prewarm_step()
 	warmup_step()
