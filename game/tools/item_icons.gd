@@ -43,6 +43,10 @@ const SPEC := {
 	"tower_shield": {"src": "ADV:shield_square_color.gltf", "rot": Vector3(-10, 35, 0)},
 	"balance_crown": {"src": "proc:crown"},
 	"ankh": {"src": "proc:ankh"},
+	"scholar_robe": {"src": "HER:Mage.glb", "only": ["Mage_Body"], "rot": Vector3(-5, 25, 0)},
+	"mage_amulet": {"src": "proc:mage_amulet"},
+	"sage_staff": {"src": "ADV:staff.gltf", "rot": Vector3(0, 0, -40), "tint": Color(1.1, 0.8, 1.2)},
+	"mist_cloak": {"src": "HER:Rogue_Hooded.glb", "only": ["RogueHooded_Cape"], "rot": Vector3(0, 200, 0), "tint": Color(0.7, 0.6, 1.3)},
 }
 
 var roots := {}
@@ -270,6 +274,11 @@ func proc(kind: String) -> Node3D:
 			add(n, gem(0.55, 3, 6), mat(Color(0.3, 0.9, 0.45), 0.1, 0.4), Vector3.ZERO, Vector3(0, 30, 0), Vector3(1, 1.4, 1))
 			for i in 3:
 				add(n, torus(0.62, 0.72, 16, 4), mat(GOLD.darkened(0.2), 0.6), Vector3.ZERO, Vector3(90, i * 60, 0), Vector3(0.95, 0.95, 1.4))
+		"mage_amulet":
+			# Амулет мага: шнурок и синий кристалл в золоте
+			add(n, torus(0.78, 0.86, 24, 4), mat(WOOD.lightened(0.15)), Vector3(0, 0.35, 0), Vector3(90, 0, 0), Vector3(1, 1, 1.3))
+			add(n, gem(0.4, 3, 6), mat(GOLD.darkened(0.25), 0.6), Vector3(0, -0.6, -0.04), Vector3.ZERO, Vector3(1.2, 1.4, 0.7))
+			add(n, gem(0.32, 4, 6), mat(Color(0.3, 0.55, 1.0), 0.1, 0.6), Vector3(0, -0.6, 0.08), Vector3.ZERO, Vector3(1, 1.3, 1))
 		"crown":
 			# Венец равновесия: золотой обод с тремя камнями цветов статов
 			add(n, torus(0.62, 0.8, 20, 6), mat(GOLD, 0.6), Vector3(0, -0.2, 0))

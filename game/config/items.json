@@ -44,6 +44,10 @@
     "life_stone": {"dev": true, "tier": "craft", "name": "Камень жизни", "icon": "it_life_stone", "price": 450, "parts": ["hp_charm", "belt"], "fx": {"power": 20, "hp": 450}},
     "tower_shield": {"dev": true, "tier": "craft", "name": "Башенный щит", "icon": "it_tower_shield", "price": 600, "parts": ["wood_shield", "hp_charm", "ring"], "fx": {"block": 10, "hp": 300, "armor": 6}},
     "balance_crown": {"dev": true, "tier": "master", "name": "Венец равновесия", "icon": "it_balance_crown", "price": 1200, "parts": ["charm", "hp_charm"], "fx": {"power": 40, "agility": 40, "radiance": 40, "hp": 300, "armor": 4}},
-    "ankh": {"dev": true, "tier": "relic", "name": "Крест возрождения", "icon": "it_ankh", "price": 3500, "amber": 20, "fx": {"revive": 1}}
+    "ankh": {"dev": true, "tier": "relic", "name": "Крест возрождения", "icon": "it_ankh", "price": 3500, "amber": 20, "fx": {"revive": 1}},
+    "scholar_robe": {"dev": true, "tier": "base", "name": "Мантия ученика", "icon": "it_scholar_robe", "price": 250, "fx": {"radiance": 25, "regen": 2}},
+    "mage_amulet": {"dev": true, "tier": "craft", "name": "Амулет мага", "icon": "it_mage_amulet", "price": 500, "parts": ["scholar_robe", "lamp"], "fx": {"radiance": 60, "cdr": 0.1, "armor": 3}},
+    "sage_staff": {"dev": true, "tier": "craft", "name": "Посох чародея", "icon": "it_sage_staff", "price": 600, "parts": ["storm_staff", "hp_charm"], "fx": {"radiance": 50, "spell": 0.15, "hp": 200, "armor": 4}},
+    "mist_cloak": {"dev": true, "tier": "master", "name": "Туманный плащ", "icon": "it_mist_cloak", "price": 1400, "parts": ["mage_amulet", "sail_cloak"], "fx": {"radiance": 80, "armor": 8, "hp": 150, "regen": 6}}
   }
 }
