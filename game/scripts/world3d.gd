@@ -1404,10 +1404,34 @@ func _process(delta: float) -> void:
 	if census_on and not _dbg_done and game.time > 15.0:
 		_dbg_done = true
 		debug_census()
-	Prof.begin("w.hero"); sync_hero(rd); Prof.end("w.hero")
+	Prof.begin("w.hero"); sync_love(rd); sync_hero(rd); Prof.end("w.hero")
 	Prof.begin("w.units"); sync_units(rd); Prof.end("w.units")
 	Prof.begin("w.fx"); consume_fx(); update_effects(rd); sync_zones(rd); Prof.end("w.fx")
 	Prof.begin("w.world"); update_world(rd); update_camera(rd); Prof.end("w.world")
+
+
+var love_t := {}   # пара героев -> сколько секунд стоят вплотную
+
+
+## Пасхалка (dev): два героя вплотную дольше 3 с — над ними поднимаются сердечки. Считается локально по позициям, видно всем.
+func sync_love(delta: float) -> void:
+	var par = game.get_parent()
+	if par == null or not par.get("is_dev"):
+		return
+	var hs: Array = game.heroes
+	for i in hs.size():
+		for j in range(i + 1, hs.size()):
+			var a = hs[i]
+			var b = hs[j]
+			var key: int = int(a.slot) * 16 + int(b.slot)
+			if a.dead > 0.0 or b.dead > 0.0 or a.pos.distance_to(b.pos) > 2.2:
+				love_t.erase(key)
+				continue
+			var t: float = float(love_t.get(key, 0.0)) + delta
+			love_t[key] = t
+			if t >= 3.0 and fmod(t - 3.0, 0.7) < delta:
+				var mid: Vector3 = to3((a.pos + b.pos) * 0.5)
+				spellfx.hearts(mid)
 
 
 func sync_hero(delta: float) -> void:
