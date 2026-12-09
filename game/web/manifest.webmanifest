@@ -1,7 +1,7 @@
 {
   "id": "/hero-siege-port/",
-  "name": "Последний Маяк",
-  "short_name": "Маяк",
+  "name": "Beacon Hero Siege",
+  "short_name": "Beacon HS",
   "start_url": "/hero-siege-port/index.html",
   "scope": "/hero-siege-port/",
   "display": "standalone",

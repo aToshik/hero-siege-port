@@ -3,7 +3,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Маяк">
+<meta name="apple-mobile-web-app-title" content="Beacon HS">
 <meta name="theme-color" content="#17151f">
 <link rel="manifest" href="manifest.webmanifest">
 <script src="sw-register.js"></script>
@@ -25,8 +25,8 @@
 html,body{touch-action:none;overscroll-behavior:none;background:#17151f}
 /* Экран загрузки: арт с четырьмя Смотрителями (web/keyart.jpg, кладёт workflow), название и золотая полоска */
 #status{background:#120d1c url(keyart.jpg) center 30%/cover no-repeat !important}
-#status::before{content:"Последний Маяк";position:absolute;left:calc(env(safe-area-inset-left) + 4vw);top:calc(env(safe-area-inset-top) + 4vh);color:#ffe08c;font:600 clamp(28px,6vh,56px)/1.1 -apple-system,system-ui,"Segoe UI",sans-serif;text-shadow:0 2px 8px rgba(0,0,0,.7)}
-#status::after{content:"";position:absolute;left:0;right:0;bottom:0;height:35%;background:linear-gradient(transparent,rgba(8,5,14,.85));pointer-events:none}
+#status::before{content:"Beacon Hero Siege";position:absolute;left:calc(env(safe-area-inset-left) + 4vw);top:calc(env(safe-area-inset-top) + 4vh);color:#ffe08c;font:600 clamp(28px,6vh,56px)/1.1 -apple-system,system-ui,"Segoe UI",sans-serif;text-shadow:0 2px 8px rgba(0,0,0,.7)}
+#status::after{content:"__VERSION__";box-sizing:border-box;padding:0 3vw 2vh;text-align:right;display:flex;align-items:flex-end;justify-content:flex-end;color:rgba(255,224,140,.6);font:400 clamp(10px,1.8vh,14px) sans-serif;position:absolute;left:0;right:0;bottom:0;height:35%;background:linear-gradient(transparent,rgba(8,5,14,.85));pointer-events:none}
 #status-splash{display:none !important}
 #status-progress{z-index:1;accent-color:#dbb05c}
 #status-notice{z-index:1}
