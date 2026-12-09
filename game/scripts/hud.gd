@@ -835,16 +835,28 @@ func _draw_p() -> void:
 	draw_arc(pc + Vector2(26, 26), 15, 0, TAU, 32, GOLD_HI, 2, true)
 	text_c(pc + Vector2(26, 33), str(game.level), 18, GOLD_HI)
 	var x0 := hp_r.position.x + 94
-	text(Vector2(x0, T + 26), String(game.C_hero.get("name", "Смотритель")), 20, GOLD_HI)
+	# строка имени: справа счётчик возрождений/крестов, имя ужимается, чтобы не наезжать на него
+	var nm := String(game.C_hero.get("name", "Смотритель"))
+	var rt := ""
+	var rt_col := INK
+	if game.respawn_limited():
+		var fl: int = game.free_respawns_left()
+		var cr: int = max(0, int(game.d.get("revive", 0)) - game.revives_used)
+		rt = "Возр. %d · Крест %d" % [fl, cr]
+		if fl <= 0 and cr <= 0:
+			rt_col = Color(1.0, 0.45, 0.4)
+	var rt_w: float = font.get_string_size(rt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x if rt != "" else 0.0
+	var nm_max: float = 214.0 - rt_w - (10.0 if rt != "" else 0.0)
+	var nm_fs := 20
+	while nm_fs > 12 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nm_fs).x > nm_max:
+		nm_fs -= 1
+	text(Vector2(x0, T + 26), nm, nm_fs, GOLD_HI)
+	if rt != "":
+		text(Vector2(x0 + 214.0 - rt_w, T + 26), rt, 13, rt_col)
 	var hp_v: float = 0.0 if game.hero_dead > 0 else game.hero_hp / game.d.max_hp
 	gem_bar(Rect2(x0, T + 34, 214, 20), hp_v, Color(0.3, 0.85, 0.35))
 	var hp_txt := ("пал · нужен крест" if game.hero_dead > 9000 else "пал · %d с" % int(ceil(game.hero_dead))) if game.hero_dead > 0 else "%d / %d" % [int(game.hero_hp), int(game.d.max_hp)]
 	text_c(Vector2(x0 + 107, T + 50), hp_txt, 14, INK)
-	if game.respawn_limited():
-		var fl: int = game.free_respawns_left()
-		var cr: int = max(0, int(game.d.get("revive", 0)) - game.revives_used)
-		var rt := "Возрождений: %d · Крестов: %d" % [fl, cr]
-		text_c(Vector2(x0 + 150, T + 28), rt if (fl > 0 or cr > 0) else "Возрождений нет · нужен крест", 12, INK if (fl > 0 or cr > 0) else Color(1.0, 0.45, 0.4))
 	var xp_v: float = float(game.xp) / max(game.xp_needed(), 1)
 	gem_bar(Rect2(x0, T + 58, 214, 10), xp_v, Color(0.55, 0.75, 1.0))
 	var main_stat := String(game.C_hero.get("main_stat", "power"))
@@ -1000,9 +1012,9 @@ func _draw_p() -> void:
 		var pcan: bool = ab_l.can_learn(pa)
 		ability("passive", Vector2(spots[0][0].x - 118, B - 46), 32.0, pa.name, 0.0, 0.0, String(pa.get("icon", pa.type)), 0 if prk > 0 or pcan else ab_l.req_level(pa, 1), prk, ab_l.max_rank(pa), "learn%d" % li if pcan else "", true)
 	# ряд действий
-	# «К Маяку» — слева сверху под рядом вещей (просьба пользователя 2026-12-06), кулдаун как у умений
+	# «К Маяку» — внизу по центру (просьба пользователя 2026-12-09: слева сверху под панелью будут бары союзников), кулдаун как у умений
 	if not game.dungeon:
-		ability("recall", Vector2(L + 38, T + 200), 38, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall", 0, 1)
+		ability("recall", Vector2(S.x / 2.0, B - 62), 38, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall", 0, 1)
 	for lb in learn_badges:
 		learn_badge(lb[0], lb[1], lb[2])
 	learn_badges.clear()
