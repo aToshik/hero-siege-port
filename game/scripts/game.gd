@@ -1279,10 +1279,10 @@ func debug_open_wings() -> void:
 		open_wing(int(ns.bridge))
 
 
-## Правило «3 бесплатных возрождения, дальше только Крест» пока только в dev-версии (в боте и релизе выключено).
+## Правило «3 бесплатных возрождения, дальше только Крест»: в игре (под Main) включено, в боте-симуляторе выключено.
 func respawn_limited() -> bool:
 	var par = get_parent()
-	return par != null and par.get("is_dev") == true
+	return par != null and par.get("is_dev") != null
 
 
 func free_respawns_left() -> int:
