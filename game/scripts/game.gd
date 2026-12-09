@@ -144,6 +144,7 @@ var spawn_timer := 0.0
 var herald_timer := 0.0
 var storm := false
 var kills := 0
+var end_stats: Array = []   # итоги забега по героям (хост считает при finish, гостям уходит в снимке)
 var stat_deaths: Array = []   # статистика: [секунда, волна, комната подземелья или -1, свет %, слот героя]
 var light_dmg_by_kind := {}  # статистика: кто сколько выбил света
 var hero_dmg_by_kind := {}   # статистика: кто сколько снял здоровья герою
@@ -249,6 +250,10 @@ class Hero:
 	var shield := 0.0
 	var shield_t := 0.0
 	var deaths := 0
+	var kills_n := 0        # итоги забега: убитые твари
+	var boss_dmg := 0.0     # итоги: урон вожакам и боссам
+	var taken := 0.0        # итоги: принятый урон
+	var repaired := 0       # итоги: сколько света вернул Маяку
 	var revives_used := 0
 	var burn_t := 0.0
 	var d := {}
@@ -599,11 +604,21 @@ func spawn_interval() -> float:
 	return max(float(C_tl.spawn_interval_base) - float(C_tl.spawn_interval_step) * (D - 1.0), float(C_tl.spawn_interval_min))
 
 
+func build_end_stats() -> Array:
+	var out := []
+	for h in heroes:
+		out.append({"slot": h.slot, "key": h.key, "name": String(h.C.get("name", "Смотритель")), "kills": h.kills_n, "boss": int(h.boss_dmg),
+			"taken": int(h.taken), "deaths": h.deaths, "repair": h.repaired, "items": h.items.size(), "slots": int(C_items.get("slots", 6)),
+			"lenses": h.lenses, "gold": h.earned, "level": h.level})
+	return out
+
+
 func finish(s: String, reason: String) -> void:
 	if state != "play":
 		return
 	state = s
 	end_reason = reason
+	end_stats = build_end_stats()
 	Engine.time_scale = 1.0
 
 
@@ -1977,6 +1992,8 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 			if el != "" and el == String(C_dun.rooms[target.droom].boss.get("resist", "")):
 				dealt *= 1.0 - float(C_dun.resist_pct)
 		target.hp -= dealt
+		if target.boss or target.dboss:
+			H.boss_dmg += max(dealt, 0.0)
 		if kind == "magic" and d.get("spell_vamp", 0.0) > 0.0 and hero_dead <= 0.0:
 			hero_hp = min(hero_hp + dealt * d.spell_vamp, d.max_hp)  # вампиризм умений (Янтарная лампада)
 		target.hit_t = 0.12
@@ -2019,6 +2036,7 @@ func kill(u: Unit) -> void:
 	use_hero(killer)
 	abil.on_kill(u)
 	kills += 1
+	H.kills_n += 1
 	var gg := int(round(u.gold * float(C_tl.get("gold_mult", 1.0))))
 	if storm_no_gold(u.bridge):
 		gg = 0  # в Шторм твари не платят, пока гнездо их моста цело
@@ -2241,6 +2259,7 @@ func repair_lighthouse(i: int) -> void:
 	if state != "play" or repair_block(i) != "":
 		return
 	gold -= int(REPAIRS[i][1])
+	H.repaired += int(REPAIRS[i][0])
 	light = min(light + float(REPAIRS[i][0]), light_max)
 	fx.append({"type": "snd", "id": "buy", "p": hero_pos, "t": 0.1, "max": 0.1, "col": Color.WHITE})
 	fx.append({"type": "ring", "p": LH, "r": 120, "t": 0.6, "max": 0.6, "col": Color(1, 0.9, 0.5)})
@@ -2323,6 +2342,7 @@ func hero_take_damage(amount: float, pierce := false) -> void:
 		hero_shield -= ab
 		dealt -= ab
 	hero_hp -= dealt
+	H.taken += max(dealt, 0.0)
 	if hero_hp <= 0.0 and int(d.get("revive", 0)) > revives_used and (not respawn_limited() or free_respawns_left() <= 0):
 		revives_used += 1  # Крест возрождения: встаёт на месте с половиной здоровья
 		hero_hp = d.max_hp * 0.5

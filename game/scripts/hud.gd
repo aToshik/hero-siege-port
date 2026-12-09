@@ -1086,7 +1086,9 @@ func _draw_p() -> void:
 
 	# --- Конец забега ---
 	flush_text()   # слой поверх: надписи нижнего слоя не должны лечь сверху
-	if game.state != "play":
+	if game.state != "play" and not game.end_stats.is_empty():
+		draw_end_awards(S)
+	elif game.state != "play":
 		draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.72))
 		var win: bool = game.state == "win"
 		var er := Rect2(S.x / 2 - 300, S.y / 2 - 140, 600, 290)
@@ -1096,6 +1098,130 @@ func _draw_p() -> void:
 		text_c(Vector2(S.x / 2, S.y / 2 + 14), "Время %s   Убийств %d   Уровень %d" % [game.fmt_time(game.time), game.kills, game.level], 18, Color(0.8, 0.78, 0.88))
 		big_btn("restart", Rect2(S.x / 2 - 250, S.y / 2 + 50, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
 		big_btn("end_home", Rect2(S.x / 2 + 10, S.y / 2 + 50, 240, 60), "На главную", false)
+
+
+## Номинации: [заголовок, кто, подколка]. Соло — личные строки про одного героя.
+func end_awards(es: Array, win: bool) -> Array:
+	var out := []
+	if es.size() == 1:
+		var e: Dictionary = es[0]
+		out.append(["Твари", "убито %d" % e.kills, "Мог бы и больше, но и так неплохо." if e.kills > 0 else "Ни одной. Они, кажется, обиделись."])
+		if e.boss > 0:
+			out.append(["Вожаки и боссы", "урона %d" % e.boss, "Вожаки передают, что им было больно. Немного."])
+		out.append(["Принято урона", str(e.taken), "Спина у Смотрителя крепкая, броня — как получится."])
+		out.append(["Смерти", "%d раз" % e.deaths if e.deaths > 0 else "ни одной", "Маяк плакал, но ждал." if e.deaths > 0 else "Бессмертный. Или просто осторожный."])
+		out.append(["Ремонт Маяка", "вернул %d света" % e.repair if e.repair > 0 else "не чинил", "Маяк сказал спасибо." if e.repair > 0 else "Маяк гаснет — это же художественно."])
+		out.append(["Вещи", "%d из %d слотов" % [e.items, e.slots], "Полный комплект, как в лавке мечты." if e.items >= e.slots else "Слоты пустуют: золото берегли или забыли?"])
+		out.append(["Вложился в статы", "линз: %d" % e.lenses, "Вкладывался в себя, как положено." if e.lenses > 0 else "Статы? Не, не слышал."])
+		return out
+	var best := func(key: String) -> int:
+		var bi := -1
+		var bv := 0
+		for i in es.size():
+			if int(es[i][key]) > bv:
+				bv = int(es[i][key])
+				bi = i
+		return bi
+	var nm := func(i: int) -> String: return String(es[i].name)
+	var i: int = best.call("boss")
+	if i >= 0:
+		out.append(["Гроза вожаков", nm.call(i), "Боссы обижены. Лично."])
+	i = best.call("kills")
+	if i >= 0:
+		out.append(["Истребитель тварей", "%s · %d" % [nm.call(i), es[i].kills], "Остальные, наверное, любовались пейзажем."])
+	i = best.call("taken")
+	if i >= 0:
+		out.append(["Живая мишень", nm.call(i), "Принял урон за всю команду."])
+	i = best.call("deaths")
+	if i >= 0:
+		out.append(["Чаще всех падал", "%s · %d раз" % [nm.call(i), es[i].deaths], "Возрождаться — тоже искусство."])
+	else:
+		out.append(["Никто не умер", "вся команда", "Подозрительно. Мы проверим."])
+	i = best.call("repair")
+	if i >= 0:
+		out.append(["Хранитель огня", nm.call(i), "Пока остальные дрались, этот чинил."])
+	else:
+		out.append(["Ремонт Маяка", "никто", "Чинить Маяк — не царское дело."])
+	i = best.call("lenses")
+	if i >= 0:
+		out.append(["Вложился в статы", "%s · линз %d" % [nm.call(i), es[i].lenses], "Инвестиции в себя окупаются. Иногда."])
+	var full := []
+	for e in es:
+		if e.items >= e.slots:
+			full.append(String(e.name))
+	if not full.is_empty():
+		out.append(["Барахольщик", ", ".join(full), "Все шесть слотов забиты. Карманы трещат."])
+	return out
+
+
+## Перенос строки по ширине (по словам).
+func end_wrap(s: String, fs: int, w: float) -> Array:
+	var out := []
+	var cur := ""
+	for wd in s.split(" "):
+		var t: String = wd if cur == "" else cur + " " + wd
+		if cur != "" and font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+			out.append(cur)
+			cur = wd
+		else:
+			cur = t
+	if cur != "":
+		out.append(cur)
+	return out
+
+
+func draw_end_awards(S: Vector2) -> void:
+	var win: bool = game.state == "win"
+	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.82))
+	var W: float = min(S.x - 24, 820.0)
+	var list := end_awards(game.end_stats, win)
+	var cols: int = 1 if W < 560 else 2
+	var cw := (W - 40) / cols
+	var tw := cw - 10 - 24   # ширина текста в карточке
+	var head := end_wrap(game.end_reason + " · время " + game.fmt_time(game.time), 18, W - 40)
+	var avail: float = S.y - 16 - 66 - head.size() * 22 - 84
+	# карточки: [значение строками, подколка строками, высота]
+	var cards := []
+	for it in list:
+		var vl := end_wrap(String(it[1]), 22, tw)
+		var ql := end_wrap(String(it[2]), 16, tw)
+		cards.append([it, vl, ql, 30.0 + vl.size() * 26.0 + ql.size() * 20.0 + 18.0])
+	var per_col: int = int(ceil(float(cards.size()) / cols))
+	var colh := func(c: int) -> float:
+		var t := 0.0
+		for k in range(c * per_col, min(cards.size(), (c + 1) * per_col)):
+			t += float(cards[k][3]) + 6.0
+		return t
+	while cards.size() > cols and max(colh.call(0), colh.call(1) if cols > 1 else 0.0) > avail:
+		cards.pop_back()
+		per_col = int(ceil(float(cards.size()) / cols))
+	var bodyh: float = max(colh.call(0), colh.call(1) if cols > 1 else 0.0)
+	var H: float = 66 + head.size() * 22 + bodyh + 84
+	var r := Rect2((S.x - W) / 2, (S.y - H) / 2, W, H)
+	panel(r, 18, GOLD if win else MIST)
+	text_c(Vector2(S.x / 2, r.position.y + 46), "ПОБЕДА" if win else "МАЯК ПОГАС", 38, GOLD_HI if win else MIST.lightened(0.3))
+	for i in head.size():
+		text_c(Vector2(S.x / 2, r.position.y + 72 + i * 22), head[i], 18, INK)
+	var top := r.position.y + 66 + head.size() * 22
+	var ys := [top, top]
+	for k in cards.size():
+		var c: int = k / per_col if cols > 1 else 0
+		var row := Rect2(r.position.x + 20 + c * cw, ys[c], cw - 10, float(cards[k][3]))
+		ys[c] += row.size.y + 6.0
+		draw_rect(row, Color(1, 1, 1, 0.06))
+		var y := row.position.y + 22
+		var x := row.position.x + 12
+		text(Vector2(x, y), String(cards[k][0][0]), 19, GOLD_HI)
+		y += 10
+		for ln in cards[k][1]:
+			y += 26
+			text(Vector2(x, y - 2), ln, 22, INK)
+		for ln in cards[k][2]:
+			y += 20
+			text(Vector2(x, y - 4), ln, 16, Color(0.8, 0.78, 0.88))
+	var by := r.end.y - 72
+	big_btn("restart", Rect2(S.x / 2 - 250, by, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
+	big_btn("end_home", Rect2(S.x / 2 + 10, by, 240, 60), "На главную", false)
 
 
 # ================= Баффы и дебафы у рамки героя =================

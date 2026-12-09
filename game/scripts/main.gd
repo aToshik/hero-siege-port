@@ -22,6 +22,7 @@ var hero_key := "signal"
 
 var shot_path := ""
 var shot_at := 8.0
+var end_preview := ""   # --end=win|lose: сразу показать экран итогов с тестовыми числами
 var shot_scale := 1.0
 var rec_n := 0           # превью: --rec=N — с момента --shot-at снять N кадров подряд (shot_path без .png + _000.png)
 var rec_i := 0
@@ -126,6 +127,8 @@ func _ready() -> void:
 		elif a == "--bench":
 			bench = true
 			Prof.on = true
+		elif a.begins_with("--end="):
+			end_preview = a.substr(6)
 		elif a == "--pick":
 			force_pick = true
 		elif a == "--flat":
@@ -465,6 +468,13 @@ func _process(_delta: float) -> void:
 		hud.visible = false
 	update_fps()
 	stats.tick(_delta)
+	if end_preview != "" and game and game.state == "play" and game.time >= 1.0:
+		var fk := [[88, 4200, 9000, 1, 300, 6, 2], [41, 1500, 12000, 4, 0, 6, 0], [60, 0, 5000, 0, 800, 3, 3], [20, 900, 3000, 2, 0, 5, 1]]
+		game.finish(end_preview, "Свет Маяка угас" if end_preview == "lose" else "Волны отбиты")
+		game.end_stats = []
+		for i in game.heroes.size():
+			var f: Array = fk[i % 4]
+			game.end_stats.append({"slot": i, "key": game.heroes[i].key, "name": String(game.heroes[i].C.get("name", "Смотритель")), "kills": f[0], "boss": f[1], "taken": f[2], "deaths": f[3], "repair": f[4], "items": f[5], "slots": 6, "lenses": f[6], "gold": 0, "level": 10})
 	if coop and game and snap:
 		if session.is_host:
 			snap_t += _delta

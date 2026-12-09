@@ -164,7 +164,7 @@ func encode(g) -> PackedByteArray:
 		for e in g.hero_effects(h):
 			l.append([e[0], snappedf(e[1], 0.1)])
 		efx[h.slot] = l
-	var extra := [nfx, ntx, zs, g.end_reason, efx]
+	var extra := [nfx, ntx, zs, g.end_reason, efx, g.end_stats if g.state != "play" else []]
 	b.put_data(var_to_bytes(extra))
 	return b.data_array
 
@@ -388,6 +388,8 @@ func apply(g, data: PackedByteArray) -> void:
 					zones_by_id.erase(id)
 			g.zones = out
 			g.end_reason = String(extra[3])
+			if extra.size() >= 6 and typeof(extra[5]) == TYPE_ARRAY:
+				g.end_stats = extra[5]
 			if extra.size() >= 5 and typeof(extra[4]) == TYPE_DICTIONARY:
 				for slot in extra[4]:
 					var eh = g.hero_by_slot.get(int(slot))
