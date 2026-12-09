@@ -963,8 +963,8 @@ func heal_pulse(p: Vector3, first: bool) -> void:
 ## Сердечки над парой героев: 4 штуки плывут вверх и чуть в стороны.
 func hearts(p: Vector3) -> void:
 	for k in 4:
-		var c := Color(1.0, 0.4, 0.6).lerp(Color(1.0, 0.7, 0.8), randf())
-		sprite("heart", p + Vector3(randf_range(-0.7, 0.7), 1.8 + k * 0.1, randf_range(-0.3, 0.3)), 0.4, randf_range(0.7, 1.0), c, 1.8, {"rise": 1.8, "hold": 0.8, "boost": 1.6, "delay": k * 0.18})
+		var c := Color(1.0, 0.25, 0.45).lerp(Color(1.0, 0.5, 0.65), randf())
+		sprite("heart", p + Vector3(randf_range(-0.7, 0.7), 1.8 + k * 0.1, randf_range(-0.3, 0.3)), 0.3, randf_range(0.4, 0.6), c, 1.8, {"rise": 1.8, "hold": 0.8, "boost": 0.9, "delay": k * 0.18})
 
 
 # ======================= Враги и гнездо =======================

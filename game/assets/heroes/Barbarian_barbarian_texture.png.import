@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://kxbbd5tlxtyd"
-path="res://.godot/imported/Barbarian_barbarian_texture.png-bc3bf75667a6c34d92ef3dcb0a41ca81.ctex"
+path.s3tc="res://.godot/imported/Barbarian_barbarian_texture.png-bc3bf75667a6c34d92ef3dcb0a41ca81.s3tc.ctex"
+path.etc2="res://.godot/imported/Barbarian_barbarian_texture.png-bc3bf75667a6c34d92ef3dcb0a41ca81.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7e5fe19d7f7dc17d0a426dc28321729d"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/heroes/Barbarian_barbarian_texture.png"
-dest_files=["res://.godot/imported/Barbarian_barbarian_texture.png-bc3bf75667a6c34d92ef3dcb0a41ca81.ctex"]
+dest_files=["res://.godot/imported/Barbarian_barbarian_texture.png-bc3bf75667a6c34d92ef3dcb0a41ca81.s3tc.ctex", "res://.godot/imported/Barbarian_barbarian_texture.png-bc3bf75667a6c34d92ef3dcb0a41ca81.etc2.ctex"]
 
 [params]
 

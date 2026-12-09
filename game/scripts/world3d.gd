@@ -1424,7 +1424,7 @@ func sync_love(delta: float) -> void:
 			var a = hs[i]
 			var b = hs[j]
 			var key: int = int(a.slot) * 16 + int(b.slot)
-			if a.dead > 0.0 or b.dead > 0.0 or a.pos.distance_to(b.pos) > 2.2:
+			if a.dead > 0.0 or b.dead > 0.0 or a.pos.distance_to(b.pos) > 44.0:
 				love_t.erase(key)
 				continue
 			var t: float = float(love_t.get(key, 0.0)) + delta
