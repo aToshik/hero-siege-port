@@ -1015,7 +1015,7 @@ func step_dungeon(delta: float) -> void:
 			if u.revived:
 				dun_bs |= 6   # ярость и едкий дым
 				smoke_tick_t -= delta
-				var show_tick := smoke_tick_t <= 0.0 and is_dev_build()
+				var show_tick := smoke_tick_t <= 0.0
 				if show_tick:
 					smoke_tick_t = 1.0
 				for h in heroes:
@@ -1272,9 +1272,9 @@ func is_dev_build() -> bool:
 	return not OS.has_feature("web") or (par != null and par.get("is_dev") == true)
 
 
-## Герой стоит в едком дыму финального босса (только dev).
+## Герой стоит в едком дыму финального босса.
 func in_caustic(h) -> bool:
-	return is_dev_build() and dungeon and (dun_bs & 4) != 0 and h.pos.x >= dun_room_x(DUN_ROOMS - 1) - 20.0
+	return dungeon and (dun_bs & 4) != 0 and h.pos.x >= dun_room_x(DUN_ROOMS - 1) - 20.0
 
 
 ## Порог Тьмы текущего (или данного) героя: словарь дебафов из darkness.json, {} — без дебафов.
