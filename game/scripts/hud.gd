@@ -1475,9 +1475,13 @@ func item_for_hero(id: String) -> bool:
 	for k in ["power", "agility", "radiance"]:
 		if fx.has(k):
 			stats.append(k)
-	if stats.size() == 1 and stats[0] != ms:
+	# герой может задать свои роли и полезные статы (Минёр: мины = умения от Силы, удар рукой не главное)
+	var ok_stats: Array = game.C_hero.get("shop_stats", [ms])
+	if stats.size() == 1 and not ok_stats.has(stats[0]):
 		return false
-	var want: Array = {"power": ["atk", "def"], "agility": ["atk"], "radiance": ["mag", "def"]}.get(ms, ["atk", "def"])
+	var want: Array = game.C_hero.get("shop_cats", {"power": ["atk", "def"], "agility": ["atk"], "radiance": ["mag", "def"]}.get(ms, ["atk", "def"]))
+	if game.C_hero.has("shop_cats") and fx.has(ms):
+		return true
 	for c in item_cats(id):
 		if want.has(c):
 			return true
