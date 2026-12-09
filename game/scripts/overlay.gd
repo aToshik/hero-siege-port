@@ -94,6 +94,10 @@ func _d() -> void:
 		draw_string(font, sp - Vector2(w / 2, 0), tx.s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(tx.c, a))
 	if main and main.perf:
 		draw_perf()
+	if main and main.is_dev:
+		var f := ThemeDB.fallback_font
+		draw_string_outline(f, Vector2(get_viewport_rect().size.x / 2 - 18, 14), "DEV", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
+		draw_string(f, Vector2(get_viewport_rect().size.x / 2 - 18, 14), "DEV", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 0.35, 0.3, 0.9))
 
 
 func draw_perf() -> void:
