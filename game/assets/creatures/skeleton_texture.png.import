@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bcpnjrd4cpkjs"
-path="res://.godot/imported/skeleton_texture.png-4f256e2a3077e912a2868f4deb48097b.ctex"
+path.s3tc="res://.godot/imported/skeleton_texture.png-4f256e2a3077e912a2868f4deb48097b.s3tc.ctex"
+path.etc2="res://.godot/imported/skeleton_texture.png-4f256e2a3077e912a2868f4deb48097b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/creatures/skeleton_texture.png"
-dest_files=["res://.godot/imported/skeleton_texture.png-4f256e2a3077e912a2868f4deb48097b.ctex"]
+dest_files=["res://.godot/imported/skeleton_texture.png-4f256e2a3077e912a2868f4deb48097b.s3tc.ctex", "res://.godot/imported/skeleton_texture.png-4f256e2a3077e912a2868f4deb48097b.etc2.ctex"]
 
 [params]
 

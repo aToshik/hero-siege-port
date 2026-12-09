@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dlr4as1wpr67n"
-path="res://.godot/imported/rogue_texture.png-83943cf0e519c831924ea79fc42159c9.ctex"
+path.s3tc="res://.godot/imported/rogue_texture.png-83943cf0e519c831924ea79fc42159c9.s3tc.ctex"
+path.etc2="res://.godot/imported/rogue_texture.png-83943cf0e519c831924ea79fc42159c9.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/heroes/gear/rogue_texture.png"
-dest_files=["res://.godot/imported/rogue_texture.png-83943cf0e519c831924ea79fc42159c9.ctex"]
+dest_files=["res://.godot/imported/rogue_texture.png-83943cf0e519c831924ea79fc42159c9.s3tc.ctex", "res://.godot/imported/rogue_texture.png-83943cf0e519c831924ea79fc42159c9.etc2.ctex"]
 
 [params]
 

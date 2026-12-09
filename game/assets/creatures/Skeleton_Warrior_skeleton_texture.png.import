@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b6284ixw2jfy"
-path="res://.godot/imported/Skeleton_Warrior_skeleton_texture.png-2687a17d6602ad34ea3b9a39f0447c88.ctex"
+path.s3tc="res://.godot/imported/Skeleton_Warrior_skeleton_texture.png-2687a17d6602ad34ea3b9a39f0447c88.s3tc.ctex"
+path.etc2="res://.godot/imported/Skeleton_Warrior_skeleton_texture.png-2687a17d6602ad34ea3b9a39f0447c88.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "661544b1e8ba10b5a0c98b638eae6d0b"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/creatures/Skeleton_Warrior_skeleton_texture.png"
-dest_files=["res://.godot/imported/Skeleton_Warrior_skeleton_texture.png-2687a17d6602ad34ea3b9a39f0447c88.ctex"]
+dest_files=["res://.godot/imported/Skeleton_Warrior_skeleton_texture.png-2687a17d6602ad34ea3b9a39f0447c88.s3tc.ctex", "res://.godot/imported/Skeleton_Warrior_skeleton_texture.png-2687a17d6602ad34ea3b9a39f0447c88.etc2.ctex"]
 
 [params]
 
