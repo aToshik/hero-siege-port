@@ -332,6 +332,12 @@ func _ready() -> void:
 	C_heroes = Cfg.load_json("heroes")
 	C_lens = Cfg.load_json("lenses")
 	C_items = Cfg.load_json("items")
+	# вещи с "dev": true видны только в dev-версии (в вебе: /dev/ или ?dev) и в десктопных прогонах бота
+	var par = get_parent()
+	if OS.has_feature("web") and not (par != null and par.get("is_dev")):
+		for id in C_items.items.keys():
+			if C_items.items[id].get("dev", false):
+				C_items.items.erase(id)
 	C_lh = Cfg.load_json("lighthouse")
 	C_dark = Cfg.load_json("darkness")
 	C_wing = Cfg.load_json("wing")
