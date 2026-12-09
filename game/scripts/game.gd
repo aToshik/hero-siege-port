@@ -103,6 +103,7 @@ var dun_grace := 0.0   # после входа в подземелье: твар
 const DUN_GRACE := 5.0
 var dun_shops: Array = []   # лавки у костров подземелья (добавляются по мере dun_cleared, у хоста и гостя)
 var dun_cleared := 0    # сколько боссов подземелья убито (столько костров горит; 4 — выход открыт)
+var smoke_tick_t := 0.0  # до следующего зелёного числа урона от дыма (dev)
 var dun_bs := 0         # состояние босса для HUD: бит 1 — неуязвим, бит 2 — ярость (синхронизируется)
 var dun_spawned := 0    # у хоста: сколько комнат с коридорами уже заселено
 var C_dun: Dictionary
@@ -1019,10 +1020,17 @@ func step_dungeon(delta: float) -> void:
 				dun_bs |= 8   # лежит и смеётся
 			if u.revived:
 				dun_bs |= 6   # ярость и едкий дым
+				smoke_tick_t -= delta
+				var show_tick := smoke_tick_t <= 0.0
+				if show_tick:
+					smoke_tick_t = 1.0
 				for h in heroes:
 					if h.dead <= 0.0 and h.pos.x >= dun_room_x(u.droom) - 20.0:
 						use_hero(h)
 						hero_take_damage(d.max_hp * float(C_dun.revive.smoke_dps_frac) * delta, true)
+						if show_tick:   # раз в секунду: зелёное число и кольцо на герое, чтобы урон от дыма был виден
+							add_text(hero_pos + Vector2(0, -34), "−%d дым" % int(d.max_hp * float(C_dun.revive.smoke_dps_frac)), Color(0.55, 0.95, 0.25))
+							fx.append({"type": "ring", "p": hero_pos, "r": 60, "t": 0.6, "max": 0.6, "col": Color(0.5, 1.0, 0.3)})
 				use_hero(local_hero())
 	if ok and n > 0 and dun_cleared >= DUN_ROOMS:
 		finish("win", "Все боссы подземелья побеждены (финальный босс с тремя фазами впереди)")
@@ -1264,6 +1272,17 @@ func debug_open_wings() -> void:
 		open_wing(int(ns.bridge))
 
 
+## dev-версия (в вебе: /dev/ или ?dev; в десктопных прогонах всегда).
+func is_dev_build() -> bool:
+	var par = get_parent()
+	return not OS.has_feature("web") or (par != null and par.get("is_dev") == true)
+
+
+## Герой стоит в едком дыму финального босса.
+func in_caustic(h) -> bool:
+	return dungeon and (dun_bs & 4) != 0 and h.pos.x >= dun_room_x(DUN_ROOMS - 1) - 20.0
+
+
 ## Порог Тьмы текущего (или данного) героя: словарь дебафов из darkness.json, {} — без дебафов.
 func dark_tier(h = null) -> Dictionary:
 	var v: float = (h if h else H).dark
@@ -1300,6 +1319,8 @@ func hero_effects(h) -> Array:
 	var ab = h.abil
 	if dark_level(h) > 0:
 		out.append(["dark", -1.0])
+	if in_caustic(h):
+		out.append(["caustic", -1.0])
 	for k in ab.buffs.keys():
 		out.append(["b:" + String(k), float(ab.buffs[k].t)])
 	if h.stealth_t > 0.0:
@@ -1452,6 +1473,16 @@ func effect_info(h, id: String) -> Dictionary:
 					info.until = "В свете Маяка пройдёт за ~%d с" % int(ceil(h.dark / float(C_dark.decay_per_sec)))
 				else:
 					info.until = "Растёт вне света Маяка. Вернись в свет"
+			"caustic":
+				var rv: Dictionary = C_dun.revive
+				info.name = "Едкий дым"
+				info.icon = "fx_dark"
+				info.col = Color(0.55, 0.95, 0.25)
+				info.kind = "debuff"
+				L.append("Теряешь %s%% здоровья каждую секунду" % _num(float(rv.smoke_dps_frac) * 100))
+				L.append("Лечение и восстановление не работают")
+				L.append("От поднявшегося Короля")
+				info.until = "Дым заполнил всю комнату. Победи Короля или выйди из комнаты"
 			"light":
 				info.name = "Свет Маяка"
 				info.icon = "fx_light"

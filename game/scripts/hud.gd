@@ -694,7 +694,7 @@ func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
 	text_c(Vector2(lr.get_center().x, T + 47), hp_txt, 12, INK)
 	var mode := ""
 	if (game.dun_bs & 4) != 0:
-		mode = "В ЯРОСТИ · ЕДКИЙ ДЫМ"
+		mode = "ЯРОСТЬ · ДЫМ: −5% здоровья/с, лечение выкл."
 	elif inv:
 		mode = "НЕУЯЗВИМ"
 	elif rage:
