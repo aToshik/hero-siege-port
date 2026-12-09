@@ -2290,14 +2290,13 @@ func recalc_all() -> void:
 
 
 func gain_amber(u: Unit) -> void:
+	# Янтарь только за Тень и боссов подземелья (по 1 — на одну реликвию)
 	var a: Dictionary = C_items.get("amber", {})
 	var n := 0
-	if u.kind == "herald":
-		n = int(a.get("herald", 3))
-	elif u.boss:
-		n = int(C_wv.get("boss", {}).get("amber", 2))
-	elif u.kind == "wave" and randf() < float(a.get("wave_chance", 0.25)):
-		n = int(a.get("wave", 1))
+	if u.kind == "shadow":
+		n = int(a.get("shadow", 1))
+	elif u.dboss:
+		n = int(a.get("dungeon_boss", 1))
 	if n > 0:
 		amber += n
 		add_text(u.pos + Vector2(0, -18), "+%d янтаря" % n, Color(1.0, 0.65, 0.2))
