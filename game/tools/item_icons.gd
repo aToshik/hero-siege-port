@@ -37,6 +37,12 @@ const SPEC := {
 	"herald_fang": {"src": "ADV:dagger.gltf", "rot": Vector3(0, 0, -40), "tint": Color(1.15, 1.0, 0.85)},
 	"amber_lamp": {"src": "HAL:lantern_standing.gltf", "rot": Vector3(0, 30, 0), "glow": 1.6, "tint": Color(1.2, 0.95, 0.7)},
 	"gather_bell": {"src": "proc:bell"},
+	"hp_charm": {"src": "proc:hp_charm"},
+	"wood_shield": {"src": "ADV:shield_round_barbarian.gltf", "rot": Vector3(-10, 35, 0)},
+	"life_stone": {"src": "proc:life_stone"},
+	"tower_shield": {"src": "ADV:shield_square_color.gltf", "rot": Vector3(-10, 35, 0)},
+	"balance_crown": {"src": "proc:crown"},
+	"ankh": {"src": "proc:ankh"},
 }
 
 var roots := {}
@@ -254,6 +260,43 @@ func proc(kind: String) -> Node3D:
 				var y := -0.85 + absf(i - 1) * 0.25
 				add(n, gem(0.2, 3, 5), mat(GOLD.darkened(0.25), 0.6), Vector3(x, y, -0.04), Vector3.ZERO, Vector3(1.3, 1.3, 0.6))
 				add(n, gem(0.17, 4, 6), mat(cols[i], 0.1, 0.45), Vector3(x, y, 0.06))
+		"hp_charm":
+			# Талисман прилива: шнурок и красная капля в золотой оправе
+			add(n, torus(0.78, 0.86, 24, 4), mat(WOOD.lightened(0.15)), Vector3(0, 0.35, 0), Vector3(90, 0, 0), Vector3(1, 1, 1.3))
+			add(n, gem(0.4, 3, 6), mat(GOLD.darkened(0.25), 0.6), Vector3(0, -0.6, -0.04), Vector3.ZERO, Vector3(1.2, 1.4, 0.7))
+			add(n, gem(0.32, 4, 6), mat(Color(0.95, 0.25, 0.3), 0.1, 0.5), Vector3(0, -0.6, 0.08), Vector3.ZERO, Vector3(1, 1.3, 1))
+		"life_stone":
+			# Камень жизни: зелёный кристалл в бронзовых скобах
+			add(n, gem(0.55, 3, 6), mat(Color(0.3, 0.9, 0.45), 0.1, 0.4), Vector3.ZERO, Vector3(0, 30, 0), Vector3(1, 1.4, 1))
+			for i in 3:
+				add(n, torus(0.62, 0.72, 16, 4), mat(GOLD.darkened(0.2), 0.6), Vector3.ZERO, Vector3(90, i * 60, 0), Vector3(0.95, 0.95, 1.4))
+		"crown":
+			# Венец равновесия: золотой обод с тремя камнями цветов статов
+			add(n, torus(0.62, 0.8, 20, 6), mat(GOLD, 0.6), Vector3(0, -0.2, 0))
+			var cols2 := [Color(0.95, 0.3, 0.25), Color(0.35, 0.9, 0.35), Color(0.35, 0.6, 1.0)]
+			for i in 6:
+				var a2 := TAU * i / 6.0
+				var c2 := CylinderMesh.new()
+				c2.top_radius = 0.0
+				c2.bottom_radius = 0.17
+				c2.height = 0.75
+				c2.radial_segments = 5
+				add(n, c2, mat(GOLD, 0.6), Vector3(cos(a2) * 0.71, 0.2, sin(a2) * 0.71))
+			for i in 3:
+				var a3 := TAU * (i * 2 + 0.5) / 6.0 + 0.5
+				add(n, gem(0.17, 3, 6), mat(cols2[i], 0.1, 0.5), Vector3(cos(a3) * 0.75, -0.2, sin(a3) * 0.75))
+			n.rotation_degrees = Vector3(30, 20, 0)
+		"ankh":
+			# Крест возрождения: золотая анкх
+			add(n, torus(0.22, 0.4, 16, 5), mat(GOLD, 0.6), Vector3(0, 0.55, 0), Vector3(90, 0, 0))
+			var bx := BoxMesh.new()
+			bx.size = Vector3(0.22, 1.3, 0.22)
+			add(n, bx, mat(GOLD, 0.6), Vector3(0, -0.45, 0))
+			var bx2 := BoxMesh.new()
+			bx2.size = Vector3(0.95, 0.22, 0.22)
+			add(n, bx2, mat(GOLD, 0.6), Vector3(0, 0.0, 0))
+			add(n, gem(0.12, 3, 6), mat(Color(0.3, 0.8, 1.0), 0.1, 0.9), Vector3(0, 0.55, 0.1))
+			n.rotation_degrees = Vector3(0, 25, 0)
 		"heart":
 			# Сердце Маяка: светящийся кристалл в железных скобах
 			add(n, gem(0.55, 3, 6), mat(Color(1.0, 0.55, 0.15), 0.1, 0.35), Vector3.ZERO, Vector3(0, 30, 0), Vector3(1, 1.5, 1))
