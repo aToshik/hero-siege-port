@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Beacon Hero Siege — дашборд</title>
+<title>Beacon Hero Siege — баланс и развитие</title>
 <style>
 :root{--bg:#0f1218;--card:#181d27;--line:#242b39;--tx:#e8ebf2;--mu:#8e98ad;--ac:#5b9bff;--ok:#3ec97b;--bad:#e5675c;--wa:#e0b341}
 *{box-sizing:border-box}
@@ -28,7 +28,7 @@ td.num,th.num{text-align:right}
 svg{width:100%;height:auto;display:block}
 .note{color:var(--mu);font-size:12px;margin-top:8px}
 </style></head><body><main>
-<header><h1>Beacon Hero Siege — дашборд<small id="sub"></small></h1>
+<header><h1>Beacon Hero Siege — баланс и развитие<small id="sub"></small></h1>
 <div class="filters"><select id="ver"></select><select id="per"><option value="7">7 дней</option><option value="14">14 дней</option><option value="30" selected>30 дней</option><option value="90">Всё (90)</option></select><label class="chk"><input type="checkbox" id="dev">тестовые</label></div></header>
 <div id="err"></div><div id="app">Загрузка…</div>
 <script>
@@ -62,74 +62,81 @@ function line(pts,color){ // pts: [[label,val]]
 }
 function draw(){
  const dev=$('dev').checked,ver=$('ver').value,per=+$('per').value;
- const base=ALL.filter(x=>dev||!x.dev);
  const today=new Date().toISOString().slice(0,10),from=addDays(today,-per+1);
- const inV=x=>!ver||x.ver===ver;
- const ev=base.filter(inV);
- const runs=ev.filter(x=>x.outcome!=='start'&&day(x)>=from);
- const withU=ev.filter(x=>x.uid);
- // игроки
- const first={},act={};
- withU.forEach(x=>{const d=day(x);if(!first[x.uid]||d<first[x.uid])first[x.uid]=d;(act[x.uid]=act[x.uid]||new Set()).add(d)});
- const users=Object.keys(first),inPer=users.filter(u=>[...act[u]].some(d=>d>=from));
- const dau=d=>users.filter(u=>act[u].has(d)).length;
- const wau=users.filter(u=>[...act[u]].some(d=>d>=addDays(today,-6))).length;
- const newU=users.filter(u=>first[u]>=from).length;
- const ret=u=>[...act[u]].length>1;
- const noUid=ev.filter(x=>!x.uid).length;
- // ретеншн по когортам
- const ndays=[1,7];const rows=[];const tot={1:[0,0],7:[0,0]};
- const cohorts={};users.forEach(u=>(cohorts[first[u]]=cohorts[first[u]]||[]).push(u));
- Object.keys(cohorts).sort().reverse().filter(d=>d>=from).slice(0,14).forEach(d=>{
-  const c=cohorts[d];const cells=ndays.map(n=>{const t=addDays(d,n);if(t>today)return '<td class="empty">—</td>';const k=c.filter(u=>act[u].has(t)).length;tot[n][0]+=k;tot[n][1]+=c.length;const a=c.length?k/c.length:0;return `<td style="background:rgba(91,155,255,${(a*.7).toFixed(2)})">${Math.round(a*100)}%</td>`}).join('');
-  rows.push(`<tr><td>${d}</td><td>${c.length}</td>${cells}</tr>`)});
- // забеги
- const n=runs.length,o=k=>runs.filter(x=>x.outcome===k).length;
- const starts=ev.filter(x=>x.outcome==='start'&&day(x)>=from).length;
- const avg=n?(runs.reduce((s,x)=>s+(x.sec||0),0)/n/60).toFixed(1):0;
- const coop=runs.filter(x=>x.mode==='coop').length;
+ const base=ALL.filter(x=>dev||!x.dev);
+ const runs=base.filter(x=>x.outcome!=='start'&&day(x)>=from&&(!ver||x.ver===ver));
+ const fin=runs.filter(x=>x.outcome!=='quit');
+ const n=runs.length,o=k=>runs.filter(x=>x.outcome===k).length,wr=a=>{const f=a.filter(x=>(x.outcome||x.o)!=='quit');return f.length?f.filter(x=>(x.outcome||x.o)==='win').length/f.length:0};
+ const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:0;
+ const W=wr(runs);
+ const col=r=>Math.abs(r-W)<.08?'':(r>W?'color:#3ec97b':'color:#e5675c');
+ const starts=base.filter(x=>x.outcome==='start'&&day(x)>=from&&(!ver||x.ver===ver)).length;
  const days=[];for(let i=Math.min(per,30)-1;i>=0;i--)days.push(addDays(today,-i));
- const dauPts=days.map(d=>[d,dau(d)]),runPts=days.map(d=>[d,runs.filter(x=>day(x)===d).length]);
+ const wrPts=days.map(d=>[d,Math.round(wr(runs.filter(x=>day(x)===d))*100)]).filter((p,i)=>runs.some(x=>day(x)===p[0]));
+ const runPts=days.map(d=>[d,runs.filter(x=>day(x)===d).length]);
+ // версии
+ const vers=[...new Set(base.filter(x=>x.outcome!=='start'&&day(x)>=from).map(x=>x.ver).filter(Boolean))].sort();
+ const vrows=vers.map(v=>{const a=base.filter(x=>x.outcome!=='start'&&x.ver===v&&day(x)>=from);const f=a.filter(x=>x.outcome==='lose');return `<tr><td>${v}</td><td class="num">${a.length}</td><td class="num">${Math.round(wr(a)*100)}%</td><td class="num">${avg(f.map(x=>x.wave||0)).toFixed(1)}</td><td class="num">${(avg(a.map(x=>x.sec||0))/60).toFixed(1)}</td></tr>`}).join('');
  // герои
- const hs=runs.flatMap(x=>(x.hs||[]).map(h=>({...h,o:x.outcome})));
- const hrows=[...new Set(hs.map(h=>h.key))].map(k=>{const a=hs.filter(h=>h.key===k),w=a.filter(h=>h.o==='win').length,fin=a.filter(h=>h.o!=='quit').length;return{k,n:a.length,w:fin?w/fin:0,l:a.reduce((s,h)=>s+h.lvl,0)/a.length,d:a.reduce((s,h)=>s+h.deaths,0)/a.length}}).sort((a,b)=>b.n-a.n);
- const waves=cnt(runs,x=>'волна '+(x.wave||0)).sort((a,b)=>parseInt(a[0].slice(6))-parseInt(b[0].slice(6)));
- const dv=cnt(runs,x=>(x.device||'?').split(' ')[0]);
- const fps=runs.filter(x=>x.fps).map(x=>x.fps.avg);
- $('sub').textContent=`Данные за ${per>=90?'всё время':per+' дн.'} · даты по UTC · игроки = уникальные браузеры`;
- $('err').textContent=noUid?`Событий без id игрока: ${noUid} (старые версии) — в игроки и ретеншн не входят.`:'';
+ const hs=runs.flatMap(x=>(x.hs||[]).map(h=>({...h,o:x.outcome,players:x.players})));
+ const hrows=[...new Set(hs.map(h=>h.key))].map(k=>{const a=hs.filter(h=>h.key===k),s=a.filter(h=>h.players===1);return{k,n:a.length,w:wr(a),ws:s.length>=3?wr(s):null,l:avg(a.map(h=>h.lvl)),d:avg(a.map(h=>h.deaths)),g:avg(a.map(h=>h.gold||0))}}).sort((a,b)=>b.w-a.w);
+ // вещи
+ const items={};hs.forEach(h=>(h.items||[]).forEach(i=>{const e=items[i]=items[i]||[0,0,0];if(h.o!=='quit'){e[1]++;if(h.o==='win')e[2]++}e[0]++}));
+ const irows=Object.entries(items).filter(e=>e[1][1]>=5).map(([k,e])=>[k,e[0],e[2]/e[1]]).sort((a,b)=>b[2]-a[2]);
+ const itop=irows.slice(0,8),ibot=irows.slice(-8).reverse().filter(r=>!itop.includes(r));
+ const irow=r=>`<tr><td>${r[0]}</td><td class="num">${r[1]}</td><td class="num" style="${col(r[2])}">${Math.round(r[2]*100)}%</td></tr>`;
+ // поражения
+ const lose=runs.filter(x=>x.outcome==='lose');
+ const lw=cnt(lose,x=>'волна '+(x.wave||0)).sort((a,b)=>parseInt(a[0].slice(6))-parseInt(b[0].slice(6)));
+ const dl=cnt(runs,x=>(x.deaths_log||[]).map(d=>d[2]>=0?'подземелье, комната '+(d[2]+1):'волна '+d[1])).slice(0,12);
+ const dun=cnt(runs.filter(x=>x.in_dun||x.dun_cleared),x=>'пройдено комнат: '+(x.dun_cleared||0)).sort();
+ const grp=[...new Set(runs.map(x=>x.players))].sort().map(p=>{const a=runs.filter(x=>x.players===p);return `<tr><td>${p} игр.</td><td class="num">${a.length}</td><td class="num" style="${col(wr(a))}">${Math.round(wr(a)*100)}%</td><td class="num">${(avg(a.map(x=>x.sec||0))/60).toFixed(1)}</td></tr>`}).join('');
+ const wings=[0,1,2,3,4].map(k=>{const a=runs.filter(x=>(x.wings||0)===k);return a.length?`<tr><td>${k} из 4</td><td class="num">${a.length}</td><td class="num">${Math.round(wr(a)*100)}%</td></tr>`:''}).join('');
+ const fps=runs.filter(x=>x.fps);
+ const fbw={};fps.forEach(x=>Object.entries(x.fps.by_wave||{}).forEach(([w,v])=>(fbw[w]=fbw[w]||[]).push(v)));
+ const fw=Object.entries(fbw).sort((a,b)=>a[0]-b[0]).map(([w,a])=>['волна '+w,Math.round(avg(a))]);
+ const light=cnt(lose,x=>Math.floor((x.light_pct||0)/25)*25+'–'+(Math.floor((x.light_pct||0)/25)*25+25)+'% света');
+ const T=(h,rows)=>`<table><tr>${h.map((c,i)=>`<th class="${i?'num':''}">${c}</th>`).join('')}</tr>${rows||'<tr><td colspan="9" class="empty">нет данных</td></tr>'}</table>`;
+ $('sub').textContent=`Баланс и развитие игры · ${per>=90?'всё время':per+' дн.'} · даты по UTC · винрейт считается без выходов из забега`;
+ $('err').textContent='';
  $('app').innerHTML=`
  <div class="grid kpi">
-  <div class="card k"><b>${inPer.length}</b><span>игроков за период</span><em>новых: ${newU}</em></div>
-  <div class="card k"><b>${dau(today)}</b><span>DAU сегодня</span><em>WAU: ${wau}</em></div>
-  <div class="card k"><b>${pct(tot[1][0],tot[1][1])}</b><span>ретеншн D1</span><em>${tot[1][0]} из ${tot[1][1]}</em></div>
-  <div class="card k"><b>${pct(tot[7][0],tot[7][1])}</b><span>ретеншн D7</span><em>${tot[7][0]} из ${tot[7][1]}</em></div>
-  <div class="card k"><b>${n}</b><span>забегов</span><em>начато ${starts} · кооп ${pct(coop,n)}</em></div>
-  <div class="card k"><b>${pct(o('win'),n-o('quit'))}</b><span>побед (без выходов)</span><em>${o('win')} / ${o('lose')} / ${o('quit')} выход</em></div>
-  <div class="card k"><b>${avg}</b><span>мин на забег</span><em>забегов на игрока: ${inPer.length?(n/inPer.length).toFixed(1):'—'}</em></div>
+  <div class="card k"><b>${n}</b><span>забегов</span><em>начато ${starts}</em></div>
+  <div class="card k"><b>${Math.round(W*100)}%</b><span>винрейт</span><em>${o('win')} побед / ${o('lose')} поражений</em></div>
+  <div class="card k"><b>${pct(o('quit'),n)}</b><span>выходов из забега</span><em>${o('quit')} шт.</em></div>
+  <div class="card k"><b>${avg(lose.map(x=>x.wave||0)).toFixed(1)}</b><span>волна поражения (ср.)</span></div>
+  <div class="card k"><b>${(avg(runs.map(x=>x.sec||0))/60).toFixed(1)}</b><span>мин на забег</span></div>
+  <div class="card k"><b>${pct(runs.filter(x=>x.players>1).length,n)}</b><span>доля коопа</span></div>
  </div>
  <div class="grid two">
-  <div class="card"><h2>DAU по дням</h2>${line(dauPts,'#5b9bff')}</div>
-  <div class="card"><h2>Забеги по дням</h2>${line(runPts,'#3ec97b')}</div>
+  <div class="card"><h2>Винрейт по дням, %</h2>${line(wrPts,'#3ec97b')}</div>
+  <div class="card"><h2>Забеги по дням</h2>${line(runPts,'#5b9bff')}</div>
  </div>
  <div class="grid two">
-  <div class="card"><h2>Ретеншн по когортам</h2><table class="cohort"><tr><th>Первый день</th><th>Игроков</th><th>D1</th><th>D7</th></tr>${rows.join('')||'<tr><td colspan="4" class="empty">нет данных</td></tr>'}</table><div class="note">Доля игроков когорты, вернувшихся ровно на 1-й / 7-й день. Релей хранит данные 90 дней.</div></div>
-  <div class="card"><h2>Новые и вернувшиеся</h2>${bars([['новые',newU],['вернулись',inPer.filter(u=>first[u]<from||ret(u)).length]])}<div class="note">Вернувшиеся — играли не только в день первого визита.</div><h2 style="margin-top:16px">Исходы</h2>${bars([['win',o('win')],['lose',o('lose')],['quit',o('quit')]],{win:'win',lose:'lose',quit:'quit'})}</div>
+  <div class="card"><h2>Версии: как менялся баланс</h2>${T(['Версия','Забегов','Винрейт','Волна пораж.','Мин'],vrows)}</div>
+  <div class="card"><h2>Размер группы</h2>${T(['Группа','Забегов','Винрейт','Мин'],grp)}<h2 style="margin-top:16px">Открыто крыльев</h2>${T(['Крылья','Забегов','Винрейт'],wings)}</div>
+ </div>
+ <div class="grid">
+  <div class="card"><h2>Герои — отклонение от среднего винрейта (${Math.round(W*100)}%)</h2>${T(['Герой','Выборов','Винрейт','Соло','Ур.','Смертей','Золото'],hrows.map(h=>`<tr><td>${h.k}</td><td class="num">${h.n}</td><td class="num" style="${col(h.w)}">${Math.round(h.w*100)}%</td><td class="num">${h.ws==null?'—':Math.round(h.ws*100)+'%'}</td><td class="num">${h.l.toFixed(1)}</td><td class="num">${h.d.toFixed(1)}</td><td class="num">${Math.round(h.g)}</td></tr>`).join(''))}<div class="note">Зелёный/красный — отклонение больше 8 п.п. от среднего. Соло — только забеги в одиночку (от 3).</div></div>
  </div>
  <div class="grid two">
-  <div class="card"><h2>Герои</h2><table><tr><th>Герой</th><th class="num">Выборов</th><th class="num">Победы</th><th class="num">Ур.</th><th class="num">Смертей</th></tr>${hrows.map(h=>`<tr><td>${h.k}</td><td class="num">${h.n}</td><td class="num">${Math.round(h.w*100)}%</td><td class="num">${h.l.toFixed(1)}</td><td class="num">${h.d.toFixed(1)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">нет данных</td></tr>'}</table><div class="note">Победы — среди завершённых забегов (без выходов).</div></div>
-  <div class="card"><h2>Волна, на которой закончился забег</h2>${bars(waves)}</div>
+  <div class="card"><h2>Вещи с лучшим винрейтом</h2>${T(['Вещь','Игр','Винрейт'],itop.map(irow).join(''))}<div class="note">Вещи в конце забега, от 5 завершённых игр. Корреляция, не причина: сильные забеги просто покупают больше.</div></div>
+  <div class="card"><h2>Вещи с худшим винрейтом</h2>${T(['Вещь','Игр','Винрейт'],ibot.map(irow).join(''))}</div>
  </div>
  <div class="grid two">
-  <div class="card"><h2>Размер группы</h2>${bars(cnt(runs,x=>x.players+' игр.').sort())}</div>
-  <div class="card"><h2>Устройства</h2>${bars(dv)}<div class="note">Средний FPS: ${fps.length?Math.round(fps.reduce((a,b)=>a+b,0)/fps.length):'—'}</div></div>
+  <div class="card"><h2>Где проигрывают (волна)</h2>${bars(lw)}</div>
+  <div class="card"><h2>Где умирали герои</h2>${bars(dl)}</div>
  </div>
  <div class="grid two">
-  <div class="card"><h2>Вещи в конце забега (топ‑12)</h2>${bars(cnt(hs,h=>h.items||[]).slice(0,12))}</div>
-  <div class="card"><h2>Где умирали</h2>${bars(cnt(runs,x=>(x.deaths_log||[]).map(d=>d[2]>=0?'комната '+(d[2]+1):'волна '+d[1])).slice(0,12))}</div>
+  <div class="card"><h2>Свет Маяка в момент поражения</h2>${bars(light.sort())}</div>
+  <div class="card"><h2>Подземелье</h2>${bars(dun)}</div>
+ </div>
+ <div class="grid two">
+  <div class="card"><h2>Средний FPS по волнам</h2>${bars(fw)}</div>
+  <div class="card"><h2>Устройства</h2>${bars(cnt(runs,x=>(x.device||'?').split(' ')[0]))}</div>
  </div>`;
 }
-function demo(){const out=[],H=['smith','weaver','bellringer','harpooner'];const now=Date.now();
- for(let u=0;u<60;u++){const f=Math.floor(Math.random()*20);for(let d=f;d>=0;d--){if(d<f&&Math.random()>.35)continue;const t=new Date(now-d*864e5).toISOString();const k=1+Math.floor(Math.random()*3);for(let i=0;i<k;i++){const h=H[Math.floor(Math.random()*4)];out.push({ts:t,uid:'u'+u,outcome:'start',ver:'0.5.9'});out.push({ts:t,uid:'u'+u,ver:'0.5.9',mode:Math.random()<.2?'coop':'solo',players:1,heroes:[h],hs:[{key:h,lvl:5+Math.floor(Math.random()*5),deaths:Math.floor(Math.random()*4),items:['x'],gold:100}],outcome:['win','lose','quit'][Math.floor(Math.random()*3)],wave:1+Math.floor(Math.random()*12),sec:300+Math.random()*900,device:'touch 390x844',fps:{avg:30}})}}}return out}
+function demo(){const out=[],H=['smith','weaver','bellringer','harpooner'],V=['0.5.8','0.5.9'];const now=Date.now();
+ for(let u=0;u<60;u++){const f=Math.floor(Math.random()*20);for(let d=f;d>=0;d--){if(d<f&&Math.random()>.35)continue;const t=new Date(now-d*864e5).toISOString();const k=1+Math.floor(Math.random()*3);for(let i=0;i<k;i++){const h=H[Math.floor(Math.random()*4)];out.push({ts:t,uid:'u'+u,outcome:'start',ver:V[Math.floor(Math.random()*2)],light_pct:Math.random()*100,items:['a']});out.push({ts:t,uid:'u'+u,ver:V[Math.floor(Math.random()*2)],light_pct:Math.random()*100,items:['a'],mode:Math.random()<.2?'coop':'solo',players:1,heroes:[h],hs:[{key:h,lvl:5+Math.floor(Math.random()*5),deaths:Math.floor(Math.random()*4),items:['lens','anvil','boots'].filter(()=>Math.random()>.4),gold:100}],outcome:['win','lose','quit'][Math.floor(Math.random()*3)],wave:1+Math.floor(Math.random()*12),sec:300+Math.random()*900,device:'touch 390x844',fps:{avg:30}})}}}return out}
 load();
 </script></main></body></html>
