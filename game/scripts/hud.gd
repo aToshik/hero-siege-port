@@ -1154,32 +1154,71 @@ func end_awards(es: Array, win: bool) -> Array:
 	return out
 
 
+## Перенос строки по ширине (по словам).
+func end_wrap(s: String, fs: int, w: float) -> Array:
+	var out := []
+	var cur := ""
+	for wd in s.split(" "):
+		var t: String = wd if cur == "" else cur + " " + wd
+		if cur != "" and font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+			out.append(cur)
+			cur = wd
+		else:
+			cur = t
+	if cur != "":
+		out.append(cur)
+	return out
+
+
 func draw_end_awards(S: Vector2) -> void:
 	var win: bool = game.state == "win"
 	draw_rect(Rect2(Vector2.ZERO, S), Color(0.04, 0.02, 0.07, 0.82))
 	var W: float = min(S.x - 24, 820.0)
 	var list := end_awards(game.end_stats, win)
-	var rh := 86.0
 	var cols: int = 1 if W < 560 else 2
-	var max_rows: int = max(1, int((S.y - 16 - 92 - 84) / rh))
-	var per_col: int = min(max_rows, int(ceil(float(list.size()) / cols)))
-	if list.size() > per_col * cols:
-		list.resize(per_col * cols)
-	var H: float = 92 + per_col * rh + 84
+	var cw := (W - 40) / cols
+	var tw := cw - 10 - 24   # ширина текста в карточке
+	var head := end_wrap(game.end_reason + " · время " + game.fmt_time(game.time), 18, W - 40)
+	var avail: float = S.y - 16 - 66 - head.size() * 22 - 84
+	# карточки: [значение строками, подколка строками, высота]
+	var cards := []
+	for it in list:
+		var vl := end_wrap(String(it[1]), 22, tw)
+		var ql := end_wrap(String(it[2]), 16, tw)
+		cards.append([it, vl, ql, 30.0 + vl.size() * 26.0 + ql.size() * 20.0 + 18.0])
+	var per_col: int = int(ceil(float(cards.size()) / cols))
+	var colh := func(c: int) -> float:
+		var t := 0.0
+		for k in range(c * per_col, min(cards.size(), (c + 1) * per_col)):
+			t += float(cards[k][3]) + 6.0
+		return t
+	while cards.size() > cols and max(colh.call(0), colh.call(1) if cols > 1 else 0.0) > avail:
+		cards.pop_back()
+		per_col = int(ceil(float(cards.size()) / cols))
+	var bodyh: float = max(colh.call(0), colh.call(1) if cols > 1 else 0.0)
+	var H: float = 66 + head.size() * 22 + bodyh + 84
 	var r := Rect2((S.x - W) / 2, (S.y - H) / 2, W, H)
 	panel(r, 18, GOLD if win else MIST)
 	text_c(Vector2(S.x / 2, r.position.y + 46), "ПОБЕДА" if win else "МАЯК ПОГАС", 38, GOLD_HI if win else MIST.lightened(0.3))
-	text_c(Vector2(S.x / 2, r.position.y + 74), "%s · время %s" % [game.end_reason, game.fmt_time(game.time)], 18, INK)
-	var top := r.position.y + 92
-	var cw := (W - 40) / cols
-	for k in list.size():
-		var cx: float = r.position.x + 20 + (k / per_col if cols > 1 else 0) * cw
-		var cy: float = top + (k % per_col if cols > 1 else k) * rh
-		var row := Rect2(cx, cy, cw - 10, rh - 6)
+	for i in head.size():
+		text_c(Vector2(S.x / 2, r.position.y + 72 + i * 22), head[i], 18, INK)
+	var top := r.position.y + 66 + head.size() * 22
+	var ys := [top, top]
+	for k in cards.size():
+		var c: int = k / per_col if cols > 1 else 0
+		var row := Rect2(r.position.x + 20 + c * cw, ys[c], cw - 10, float(cards[k][3]))
+		ys[c] += row.size.y + 6.0
 		draw_rect(row, Color(1, 1, 1, 0.06))
-		text(Vector2(row.position.x + 10, row.position.y + 22), String(list[k][0]), 19, GOLD_HI)
-		text(Vector2(row.position.x + 10, row.position.y + 47), String(list[k][1]), 22, INK)
-		text(Vector2(row.position.x + 10, row.position.y + 70), String(list[k][2]), 15, Color(0.8, 0.78, 0.88))
+		var y := row.position.y + 22
+		var x := row.position.x + 12
+		text(Vector2(x, y), String(cards[k][0][0]), 19, GOLD_HI)
+		y += 10
+		for ln in cards[k][1]:
+			y += 26
+			text(Vector2(x, y - 2), ln, 22, INK)
+		for ln in cards[k][2]:
+			y += 20
+			text(Vector2(x, y - 4), ln, 16, Color(0.8, 0.78, 0.88))
 	var by := r.end.y - 72
 	big_btn("restart", Rect2(S.x / 2 - 250, by, 240, 60), "В лобби" if main.coop else "Ещё раз", true)
 	big_btn("end_home", Rect2(S.x / 2 + 10, by, 240, 60), "На главную", false)
