@@ -1,61 +1,142 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Beacon Hero Siege — статистика</title>
+<title>Beacon Hero Siege — баланс и развитие</title>
 <style>
-body{margin:0;font:15px system-ui,sans-serif;background:#12151c;color:#e6e8ee;padding:16px;max-width:900px;margin:auto}
-h1{font-size:20px}h2{font-size:15px;margin:22px 0 8px;color:#9aa4b8;font-weight:600}
-.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
-.k{background:#1c212c;border-radius:10px;padding:12px}.k b{display:block;font-size:26px}.k span{color:#9aa4b8;font-size:12px}
-.row{display:flex;align-items:center;gap:8px;margin:4px 0}.row i{width:110px;font-style:normal;color:#c5cbd8;flex:none}
-.bar{height:16px;background:#4f8cff;border-radius:4px;min-width:2px}.row em{font-style:normal;color:#9aa4b8}
-.win{background:#3ec97b}.lose{background:#e5675c}.quit{background:#e0b341}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:4px 6px;text-align:left;border-bottom:1px solid #232938}
-#err{color:#e5675c}
-</style></head><body>
-<h1>Beacon Hero Siege — статистика забегов</h1><div id="err"></div><div id="app">Загрузка…</div>
+:root{--bg:#0f1218;--card:#181d27;--line:#242b39;--tx:#e8ebf2;--mu:#8e98ad;--ac:#5b9bff;--ok:#3ec97b;--bad:#e5675c;--wa:#e0b341}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--tx);padding:20px 16px 48px}
+main{max-width:1040px;margin:auto}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
+h1{font-size:20px;margin:0}h1 small{display:block;color:var(--mu);font-weight:400;font-size:12px;margin-top:2px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+select,label.chk{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit}
+label.chk{display:flex;gap:6px;align-items:center;cursor:pointer}
+.grid{display:grid;gap:12px;margin-bottom:12px}
+.kpi{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.two{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+.card h2{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mu);margin:0 0 10px;font-weight:600}
+.k b{display:block;font-size:28px;line-height:1.1}.k span{color:var(--mu);font-size:12px}.k em{font-style:normal;font-size:12px;color:var(--mu);display:block;margin-top:4px}
+.row{display:flex;align-items:center;gap:8px;margin:5px 0}.row i{width:110px;flex:none;font-style:normal;color:#c5cbd8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .tr{flex:1;background:#111520;border-radius:4px;height:14px;overflow:hidden}.row .bar{height:100%;background:var(--ac);border-radius:4px}
+.row em{font-style:normal;color:var(--mu);width:44px;text-align:right;flex:none}
+.win{background:var(--ok)!important}.lose{background:var(--bad)!important}.quit{background:var(--wa)!important}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line)}th{color:var(--mu);font-weight:500;font-size:12px}
+td.num,th.num{text-align:right}
+.cohort td{text-align:center;font-variant-numeric:tabular-nums}.cohort td:first-child{text-align:left}
+.empty{color:var(--mu)}#err{color:var(--bad);margin-bottom:10px}
+svg{width:100%;height:auto;display:block}
+.note{color:var(--mu);font-size:12px;margin-top:8px}
+</style></head><body><main>
+<header><h1>Beacon Hero Siege — баланс и развитие<small id="sub"></small></h1>
+<div class="filters"><select id="ver"></select><select id="per"><option value="7">7 дней</option><option value="14">14 дней</option><option value="30" selected>30 дней</option><option value="90">Всё (90)</option></select><label class="chk"><input type="checkbox" id="dev">тестовые</label></div></header>
+<div id="err"></div><div id="app">Загрузка…</div>
 <script>
 const q=new URLSearchParams(location.search);
 const relay=q.get('relay')||'https://mayak-relay.aa-nooker.workers.dev';
 const key=q.get('key');let ALL=[];
-function draw(){const dev=q.get('dev')==='1',ver=q.get('ver');let r=ALL.filter(x=>x.outcome!=='start'&&(dev||!x.dev)&&(!ver||x.ver===ver));const st=ALL.filter(x=>x.outcome==='start'&&(dev||!x.dev)).length;render(r,st,[...new Set(ALL.map(x=>x.ver).filter(Boolean))])}
-fetch(relay+'/stats'+(key?'?key='+encodeURIComponent(key):'')).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
-.then(t=>{const all=t.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(Boolean);ALL=all;draw()})
-.catch(e=>{document.getElementById('err').textContent='Не удалось загрузить: '+e.message;document.getElementById('app').textContent=''});
-function cnt(a,f){const m={};a.forEach(x=>[].concat(f(x)).forEach(k=>m[k]=(m[k]||0)+1));return Object.entries(m).sort((a,b)=>b[1]-a[1])}
-function bars(e,cls){const mx=Math.max(1,...e.map(x=>x[1]));return e.map(([k,v])=>`<div class="row"><i>${k}</i><div class="bar ${cls&&cls[k]||''}" style="width:${v/mx*55}%"></div><em>${v}</em></div>`).join('')||'—'}
-function render(r,starts,vers){
- document.getElementById('err').innerHTML='Версии: '+vers.map(v=>`<a style="color:#4f8cff" href="?ver=${v}${key?'&key='+key:''}">${v}</a>`).join(' · ')+' · <a style="color:#4f8cff" href="?dev=1'+(key?'&key='+key:'')+'">с тестовыми</a>';
- const n=r.length,solo=r.filter(x=>x.mode==='solo').length,coop=n-solo;
- const o=k=>r.filter(x=>x.outcome===k).length;
- const avg=n?Math.round(r.reduce((s,x)=>s+(x.sec||0),0)/n/60*10)/10:0;
- const days=cnt(r,x=>(x.ts||'').slice(0,10)).sort((a,b)=>a[0]<b[0]?-1:1).slice(-14);
- document.getElementById('app').innerHTML=
- `<div class="kpi"><div class="k"><b>${n}</b><span>забегов</span></div><div class="k"><b>${solo}</b><span>соло</span></div><div class="k"><b>${coop}</b><span>кооп</span></div>
- <div class="k"><b>${o('win')}</b><span>побед</span></div><div class="k"><b>${o('lose')}</b><span>поражений</span></div><div class="k"><b>${o('quit')}</b><span>выходов</span></div><div class="k"><b>${avg}</b><span>мин в среднем</span></div></div>
- <h2>Исходы</h2>${bars([['win',o('win')],['lose',o('lose')],['quit',o('quit')]],{win:'win',lose:'lose',quit:'quit'})}
- <h2>Игроков в коопе</h2>${bars(cnt(r.filter(x=>x.mode==='coop'),x=>x.players+' игр.'))}
- <h2>Герои (по выборам)</h2>${bars(cnt(r,x=>x.heroes||[]))}
- <h2>Волна, на которой закончился забег</h2>${bars(cnt(r,x=>'волна '+(x.wave||0)).sort((a,b)=>parseInt(a[0].slice(6))-parseInt(b[0].slice(6))))}
- <h2>Открыто крыльев</h2>${bars(cnt(r,x=>(x.wings||0)+' из 4').sort())}
- <h2>По дням</h2>${bars(days)}
- <h2>Последние забеги</h2><table><tr><th>Когда</th><th>Режим</th><th>Герои</th><th>Исход</th><th>Волна</th><th>Мин</th></tr>${r.slice(-25).reverse().map(x=>`<tr><td>${(x.ts||'').slice(5,16).replace('T',' ')}</td><td>${x.mode}${x.players>1?' ×'+x.players:''}</td><td>${(x.heroes||[]).join(', ')}</td><td>${x.outcome}</td><td>${x.wave}</td><td>${Math.round((x.sec||0)/6)/10}</td></tr>`).join('')}</table>`;
-
- const hs=r.flatMap(x=>(x.hs||[]).map(h=>({...h,o:x.outcome})));
- const hk=[...new Set(hs.map(h=>h.key))];
- const hrows=hk.map(k=>{const a=hs.filter(h=>h.key===k),w=a.filter(h=>h.o==='win').length,n=a.length;return `<tr><td>${k}</td><td>${n}</td><td>${Math.round(w/n*100)}%</td><td>${(a.reduce((s,h)=>s+h.lvl,0)/n).toFixed(1)}</td><td>${(a.reduce((s,h)=>s+h.deaths,0)/n).toFixed(1)}</td><td>${Math.round(a.reduce((s,h)=>s+h.gold,0)/n)}</td></tr>`}).join('');
- const it=cnt(hs,h=>h.items||[]).slice(0,15);
- const dl=cnt(r,x=>(x.deaths_log||[]).map(d=>d[2]>=0?'комната '+(d[2]+1):'волна '+d[1]));
- const dc=cnt(r.filter(x=>x.in_dun||x.dun_cleared),x=>'комнат пройдено: '+(x.dun_cleared||0)).sort();
- const fp=r.filter(x=>x.fps).map(x=>x.fps);
- const fbw={};fp.forEach(f=>Object.entries(f.by_wave||{}).forEach(([w,v])=>(fbw[w]=fbw[w]||[]).push(v)));
- const fw=Object.entries(fbw).sort((a,b)=>a[0]-b[0]).map(([w,a])=>['волна '+w,Math.round(a.reduce((s,v)=>s+v,0)/a.length)]);
- const dv=cnt(r,x=>(x.device||'?').split(' ')[0]+' '+(x.fps?Math.round(x.fps.avg/10)*10+' fps':''));
- document.getElementById('app').insertAdjacentHTML('beforeend',`<h2>Начато / закончено: ${starts} / ${r.length}</h2>
- <h2>Герои: игр, винрейт, ср. уровень, смертей, золото</h2><table><tr><th>Герой</th><th>Игр</th><th>Победы</th><th>Ур.</th><th>Смертей</th><th>Золото</th></tr>${hrows}</table>
- <h2>Вещи в конце забега (топ)</h2>${bars(it)}
- <h2>Где умирали</h2>${bars(dl)}
- <h2>Подземелье</h2>${bars(dc)}
- <h2>Средний FPS по волнам</h2>${bars(fw)}
- <h2>Устройство и FPS</h2>${bars(dv)}`);
+const $=id=>document.getElementById(id);
+const day=x=>(x.ts||'').slice(0,10);
+const pct=(a,b)=>b?Math.round(a/b*100)+'%':'—';
+const addDays=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
+function load(){
+ if(q.get('demo')){ALL=demo();init();return}
+ fetch(relay+'/stats'+(key?'?key='+encodeURIComponent(key):'')).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
+ .then(t=>{ALL=t.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(Boolean);init()})
+ .catch(e=>{$('err').textContent='Не удалось загрузить: '+e.message;$('app').textContent=''});
 }
-</script></body></html>
+function init(){
+ const vs=[...new Set(ALL.map(x=>x.ver).filter(Boolean))].sort();
+ $('ver').innerHTML='<option value="">Все версии</option>'+vs.map(v=>`<option>${v}</option>`).join('');
+ ['ver','per','dev'].forEach(i=>$(i).onchange=draw);draw();
+}
+function bars(e,cls){const mx=Math.max(1,...e.map(x=>x[1]));return e.map(([k,v])=>`<div class="row"><i title="${k}">${k}</i><div class="tr"><div class="bar ${cls&&cls[k]||''}" style="width:${v/mx*100}%"></div></div><em>${v}</em></div>`).join('')||'<span class="empty">нет данных</span>'}
+function cnt(a,f){const m={};a.forEach(x=>[].concat(f(x)).forEach(k=>m[k]=(m[k]||0)+1));return Object.entries(m).sort((a,b)=>b[1]-a[1])}
+function line(pts,color){ // pts: [[label,val]]
+ if(!pts.length)return '<span class="empty">нет данных</span>';
+ const W=480,H=120,P=22,mx=Math.max(1,...pts.map(p=>p[1])),n=pts.length;
+ const x=i=>P+(n<2?(W-2*P)/2:i*(W-2*P)/(n-1)),y=v=>H-P-v/mx*(H-2*P);
+ const d=pts.map((p,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(p[1]).toFixed(1)).join(' ');
+ const lab=i=>`<text x="${x(i)}" y="${H-5}" fill="#8e98ad" font-size="10" text-anchor="middle">${pts[i][0].slice(5)}</text>`;
+ return `<svg viewBox="0 0 ${W} ${H}"><line x1="${P}" x2="${W-P}" y1="${H-P}" y2="${H-P}" stroke="#242b39"/><text x="${P-4}" y="${y(mx)+3}" fill="#8e98ad" font-size="10" text-anchor="end">${mx}</text><path d="${d}" fill="none" stroke="${color}" stroke-width="2"/>${pts.map((p,i)=>`<circle cx="${x(i)}" cy="${y(p[1])}" r="3" fill="${color}"><title>${p[0]}: ${p[1]}</title></circle>`).join('')}${lab(0)}${n>1?lab(n-1):''}</svg>`;
+}
+function draw(){
+ const dev=$('dev').checked,ver=$('ver').value,per=+$('per').value;
+ const today=new Date().toISOString().slice(0,10),from=addDays(today,-per+1);
+ const base=ALL.filter(x=>dev||!x.dev);
+ const runs=base.filter(x=>x.outcome!=='start'&&day(x)>=from&&(!ver||x.ver===ver));
+ const fin=runs.filter(x=>x.outcome!=='quit');
+ const n=runs.length,o=k=>runs.filter(x=>x.outcome===k).length,wr=a=>{const f=a.filter(x=>(x.outcome||x.o)!=='quit');return f.length?f.filter(x=>(x.outcome||x.o)==='win').length/f.length:0};
+ const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:0;
+ const W=wr(runs);
+ const col=r=>Math.abs(r-W)<.08?'':(r>W?'color:#3ec97b':'color:#e5675c');
+ const starts=base.filter(x=>x.outcome==='start'&&day(x)>=from&&(!ver||x.ver===ver)).length;
+ const days=[];for(let i=Math.min(per,30)-1;i>=0;i--)days.push(addDays(today,-i));
+ const wrPts=days.map(d=>[d,Math.round(wr(runs.filter(x=>day(x)===d))*100)]).filter((p,i)=>runs.some(x=>day(x)===p[0]));
+ const runPts=days.map(d=>[d,runs.filter(x=>day(x)===d).length]);
+ // версии
+ const vers=[...new Set(base.filter(x=>x.outcome!=='start'&&day(x)>=from).map(x=>x.ver).filter(Boolean))].sort();
+ const vrows=vers.map(v=>{const a=base.filter(x=>x.outcome!=='start'&&x.ver===v&&day(x)>=from);const f=a.filter(x=>x.outcome==='lose');return `<tr><td>${v}</td><td class="num">${a.length}</td><td class="num">${Math.round(wr(a)*100)}%</td><td class="num">${avg(f.map(x=>x.wave||0)).toFixed(1)}</td><td class="num">${(avg(a.map(x=>x.sec||0))/60).toFixed(1)}</td></tr>`}).join('');
+ // герои
+ const hs=runs.flatMap(x=>(x.hs||[]).map(h=>({...h,o:x.outcome,players:x.players})));
+ const hrows=[...new Set(hs.map(h=>h.key))].map(k=>{const a=hs.filter(h=>h.key===k),s=a.filter(h=>h.players===1);return{k,n:a.length,w:wr(a),ws:s.length>=3?wr(s):null,l:avg(a.map(h=>h.lvl)),d:avg(a.map(h=>h.deaths)),g:avg(a.map(h=>h.gold||0))}}).sort((a,b)=>b.w-a.w);
+ // вещи
+ const items={};hs.forEach(h=>(h.items||[]).forEach(i=>{const e=items[i]=items[i]||[0,0,0];if(h.o!=='quit'){e[1]++;if(h.o==='win')e[2]++}e[0]++}));
+ const irows=Object.entries(items).filter(e=>e[1][1]>=5).map(([k,e])=>[k,e[0],e[2]/e[1]]).sort((a,b)=>b[2]-a[2]);
+ const itop=irows.slice(0,8),ibot=irows.slice(-8).reverse().filter(r=>!itop.includes(r));
+ const irow=r=>`<tr><td>${r[0]}</td><td class="num">${r[1]}</td><td class="num" style="${col(r[2])}">${Math.round(r[2]*100)}%</td></tr>`;
+ // поражения
+ const lose=runs.filter(x=>x.outcome==='lose');
+ const lw=cnt(lose,x=>'волна '+(x.wave||0)).sort((a,b)=>parseInt(a[0].slice(6))-parseInt(b[0].slice(6)));
+ const dl=cnt(runs,x=>(x.deaths_log||[]).map(d=>d[2]>=0?'подземелье, комната '+(d[2]+1):'волна '+d[1])).slice(0,12);
+ const dun=cnt(runs.filter(x=>x.in_dun||x.dun_cleared),x=>'пройдено комнат: '+(x.dun_cleared||0)).sort();
+ const grp=[...new Set(runs.map(x=>x.players))].sort().map(p=>{const a=runs.filter(x=>x.players===p);return `<tr><td>${p} игр.</td><td class="num">${a.length}</td><td class="num" style="${col(wr(a))}">${Math.round(wr(a)*100)}%</td><td class="num">${(avg(a.map(x=>x.sec||0))/60).toFixed(1)}</td></tr>`}).join('');
+ const wings=[0,1,2,3,4].map(k=>{const a=runs.filter(x=>(x.wings||0)===k);return a.length?`<tr><td>${k} из 4</td><td class="num">${a.length}</td><td class="num">${Math.round(wr(a)*100)}%</td></tr>`:''}).join('');
+ const fps=runs.filter(x=>x.fps);
+ const fbw={};fps.forEach(x=>Object.entries(x.fps.by_wave||{}).forEach(([w,v])=>(fbw[w]=fbw[w]||[]).push(v)));
+ const fw=Object.entries(fbw).sort((a,b)=>a[0]-b[0]).map(([w,a])=>['волна '+w,Math.round(avg(a))]);
+ const light=cnt(lose,x=>Math.floor((x.light_pct||0)/25)*25+'–'+(Math.floor((x.light_pct||0)/25)*25+25)+'% света');
+ const T=(h,rows)=>`<table><tr>${h.map((c,i)=>`<th class="${i?'num':''}">${c}</th>`).join('')}</tr>${rows||'<tr><td colspan="9" class="empty">нет данных</td></tr>'}</table>`;
+ $('sub').textContent=`Баланс и развитие игры · ${per>=90?'всё время':per+' дн.'} · даты по UTC · винрейт считается без выходов из забега`;
+ $('err').textContent='';
+ $('app').innerHTML=`
+ <div class="grid kpi">
+  <div class="card k"><b>${n}</b><span>забегов</span><em>начато ${starts}</em></div>
+  <div class="card k"><b>${Math.round(W*100)}%</b><span>винрейт</span><em>${o('win')} побед / ${o('lose')} поражений</em></div>
+  <div class="card k"><b>${pct(o('quit'),n)}</b><span>выходов из забега</span><em>${o('quit')} шт.</em></div>
+  <div class="card k"><b>${avg(lose.map(x=>x.wave||0)).toFixed(1)}</b><span>волна поражения (ср.)</span></div>
+  <div class="card k"><b>${(avg(runs.map(x=>x.sec||0))/60).toFixed(1)}</b><span>мин на забег</span></div>
+  <div class="card k"><b>${pct(runs.filter(x=>x.players>1).length,n)}</b><span>доля коопа</span></div>
+ </div>
+ <div class="grid two">
+  <div class="card"><h2>Винрейт по дням, %</h2>${line(wrPts,'#3ec97b')}</div>
+  <div class="card"><h2>Забеги по дням</h2>${line(runPts,'#5b9bff')}</div>
+ </div>
+ <div class="grid two">
+  <div class="card"><h2>Версии: как менялся баланс</h2>${T(['Версия','Забегов','Винрейт','Волна пораж.','Мин'],vrows)}</div>
+  <div class="card"><h2>Размер группы</h2>${T(['Группа','Забегов','Винрейт','Мин'],grp)}<h2 style="margin-top:16px">Открыто крыльев</h2>${T(['Крылья','Забегов','Винрейт'],wings)}</div>
+ </div>
+ <div class="grid">
+  <div class="card"><h2>Герои — отклонение от среднего винрейта (${Math.round(W*100)}%)</h2>${T(['Герой','Выборов','Винрейт','Соло','Ур.','Смертей','Золото'],hrows.map(h=>`<tr><td>${h.k}</td><td class="num">${h.n}</td><td class="num" style="${col(h.w)}">${Math.round(h.w*100)}%</td><td class="num">${h.ws==null?'—':Math.round(h.ws*100)+'%'}</td><td class="num">${h.l.toFixed(1)}</td><td class="num">${h.d.toFixed(1)}</td><td class="num">${Math.round(h.g)}</td></tr>`).join(''))}<div class="note">Зелёный/красный — отклонение больше 8 п.п. от среднего. Соло — только забеги в одиночку (от 3).</div></div>
+ </div>
+ <div class="grid two">
+  <div class="card"><h2>Вещи с лучшим винрейтом</h2>${T(['Вещь','Игр','Винрейт'],itop.map(irow).join(''))}<div class="note">Вещи в конце забега, от 5 завершённых игр. Корреляция, не причина: сильные забеги просто покупают больше.</div></div>
+  <div class="card"><h2>Вещи с худшим винрейтом</h2>${T(['Вещь','Игр','Винрейт'],ibot.map(irow).join(''))}</div>
+ </div>
+ <div class="grid two">
+  <div class="card"><h2>Где проигрывают (волна)</h2>${bars(lw)}</div>
+  <div class="card"><h2>Где умирали герои</h2>${bars(dl)}</div>
+ </div>
+ <div class="grid two">
+  <div class="card"><h2>Свет Маяка в момент поражения</h2>${bars(light.sort())}</div>
+  <div class="card"><h2>Подземелье</h2>${bars(dun)}</div>
+ </div>
+ <div class="grid two">
+  <div class="card"><h2>Средний FPS по волнам</h2>${bars(fw)}</div>
+  <div class="card"><h2>Устройства</h2>${bars(cnt(runs,x=>(x.device||'?').split(' ')[0]))}</div>
+ </div>`;
+}
+function demo(){const out=[],H=['smith','weaver','bellringer','harpooner'],V=['0.5.8','0.5.9'];const now=Date.now();
+ for(let u=0;u<60;u++){const f=Math.floor(Math.random()*20);for(let d=f;d>=0;d--){if(d<f&&Math.random()>.35)continue;const t=new Date(now-d*864e5).toISOString();const k=1+Math.floor(Math.random()*3);for(let i=0;i<k;i++){const h=H[Math.floor(Math.random()*4)];out.push({ts:t,uid:'u'+u,outcome:'start',ver:V[Math.floor(Math.random()*2)],light_pct:Math.random()*100,items:['a']});out.push({ts:t,uid:'u'+u,ver:V[Math.floor(Math.random()*2)],light_pct:Math.random()*100,items:['a'],mode:Math.random()<.2?'coop':'solo',players:1,heroes:[h],hs:[{key:h,lvl:5+Math.floor(Math.random()*5),deaths:Math.floor(Math.random()*4),items:['lens','anvil','boots'].filter(()=>Math.random()>.4),gold:100}],outcome:['win','lose','quit'][Math.floor(Math.random()*3)],wave:1+Math.floor(Math.random()*12),sec:300+Math.random()*900,device:'touch 390x844',fps:{avg:30}})}}}return out}
+load();
+</script></main></body></html>
