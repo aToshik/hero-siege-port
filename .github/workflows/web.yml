@@ -116,7 +116,9 @@ jobs:
           if [ -z "$notes" ]; then
             echo "Нет раздела «Для игроков» в PR, пропускаю"; exit 0
           fi
-          text=$(printf '🎮 Обновление игры\n\n%s\nИграть: %s' "$notes" "$PAGE_URL")
+          # Версия = первые 7 знаков коммита, как в углу экрана загрузки: игрок сверяет и понимает, пришло ли обновление
+          ver="v${GITHUB_SHA::7}"
+          text=$(printf '🎮 Обновление игры\n\n%s\nВерсия: %s (если в углу загрузки другая — обнови страницу или очисти кэш)\nИграть: %s' "$notes" "$ver" "$PAGE_URL")
           curl -sS --fail-with-body "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TG_CHAT}" \
             --data-urlencode "text=${text}" \
