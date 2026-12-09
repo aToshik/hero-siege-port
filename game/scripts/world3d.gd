@@ -1585,7 +1585,7 @@ func start_warmup() -> void:
 	# показываем по одной каждого вида у камеры на время прогрева (без этого рывок при первом выходе)
 	var wi := 0
 	for kind in CREATURES:
-		if kind == "shadow" or not game.is_dev_build():   # пока только dev: сначала проверка на телефоне
+		if kind == "shadow":
 			continue
 		var wu := {"kind": kind, "pos": game.NEST_POS, "cd_left": 0.0}
 		var wv := spawn_unit_visual(wu)
@@ -1654,7 +1654,7 @@ func sync_units(delta: float) -> void:
 	var step := 1 if n_units <= 16 else (2 if n_units <= 36 else (3 if n_units <= 120 else 4))
 	var idx := 0
 	# dev: анимация LOD по расстоянию до героя (скелеты считаются на процессоре, дальние — реже)
-	var lod_on: bool = game.is_dev_build() and n_units > 16 and not ("--nolod" in OS.get_cmdline_user_args())
+	var lod_on: bool = n_units > 16 and not ("--nolod" in OS.get_cmdline_user_args())
 	var lh = game.local_hero() if lod_on else null
 	for u in game.enemies:
 		alive[u] = true
