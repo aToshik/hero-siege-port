@@ -2469,7 +2469,7 @@ func lens_price(_stat := "") -> int:
 
 
 func lens_amount(stat: String) -> int:
-	return int(C_lens.amount_radiance) if stat == "radiance" else int(C_lens.amount)
+	return int(C_lens.amount_main) if stat == String(C_hero.get("main_stat", "power")) else int(C_lens.amount)
 
 
 ## Что даст «Улучшить» сейчас: [прирост (0 — не хватает золота), цена].

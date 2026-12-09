@@ -1553,7 +1553,7 @@ func draw_shop(r: Rect2, main_stat: String) -> void:
 		panel(rbn, 12, GOLD_HI if rok else Color(GOLD, 0.3), Color(0.55, 0.38, 0.12, 0.97) if rok else Color(0, 0, 0, 0.3), 2)
 		text_c(Vector2(rbn.get_center().x, rbn.position.y + 22), "+%d света" % int(rp[0]), 16, INK if rok else Color(INK, 0.5))
 		text_c(Vector2(rbn.get_center().x, rbn.position.y + 42), "%d зол." % int(rp[1]), 14, GOLD_HI if game.gold >= int(rp[1]) else Color(1.0, 0.6, 0.5, 0.8))
-	text_c(Vector2(r.get_center().x, r.end.y - 14), "Линза: +%d к стату (Магии +%d) · каждая следующая дороже · куплено %d" % [int(game.C_lens.amount), int(game.C_lens.amount_radiance), int(game.H.lenses)], 13, Color(INK, 0.55))
+	text_c(Vector2(r.get_center().x, r.end.y - 14), "Линза: +%d к стату (основному +%d) · каждая следующая дороже · куплено %d" % [int(game.C_lens.amount), int(game.C_lens.amount_main), int(game.H.lenses)], 13, Color(INK, 0.55))
 
 
 ## Рамка окна: тёмная плита, золотой кант, уголки-ромбы, лёгкий тёплый свет сверху.
