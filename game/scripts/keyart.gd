@@ -26,6 +26,8 @@ var cam_base := Vector3.ZERO
 var cam_look := Vector3.ZERO
 var t := 0.0
 var last_t := 0.0
+var flash := 0.0
+var next_flash := 4.0
 var embers: CPUParticles3D
 
 
@@ -95,7 +97,11 @@ func setup() -> void:
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
 	env.fog_light_color = Color(0.2, 0.11, 0.3)
-	env.fog_density = 0.016
+	env.fog_density = 0.017 if live else 0.016
+	if live:
+		sm.sky_top_color = Color(0.01, 0.01, 0.04)
+		sm.sky_horizon_color = Color(0.42, 0.12, 0.3)
+		env.fog_light_color = Color(0.28, 0.08, 0.22)
 	env.fog_sky_affect = 0.0
 	if world.spellfx:
 		world.spellfx.visible = false
@@ -106,8 +112,15 @@ func setup() -> void:
 	cam.fov = fov
 	cam.far = 400
 	world.add_child(cam)
+	if live:
+		cam_back = 10.0
+		cam_h = 0.7
+		fov = 42.0
+		cam.fov = fov
 	var look := lh + front * 4.0 + side * (group_side * 0.25) + Vector3(0, 3.6, 0)
 	cam.position = base + front * cam_back + side * (group_side * -0.3) + Vector3(0, cam_h, 0)
+	if live:
+		look.y = 4.6   # снизу вверх: Маяк нависает над строем
 	cam.look_at(look, Vector3.UP)
 	cam.make_current()
 	cam_base = cam.position
@@ -143,7 +156,7 @@ void fragment() {
 
 ## Твари выходят из Мглы справа, за Маяком: тёмные, с фиолетовой каймой
 func add_creatures(world, lh: Vector3, base: Vector3, front: Vector3, side: Vector3) -> void:
-	var list := [["melee", -6.0, -2.5], ["ranged", -8.0, -4.5], ["wave", -7.0, -6.5], ["melee", -10.0, -3.0], ["herald", -9.5, -8.5], ["ranged", -11.5, -6.0]]
+	var list := [["melee", -6.0, -2.5], ["ranged", -8.0, -4.5], ["wave", -7.0, -6.5], ["melee", -10.0, -3.0], ["herald", -9.5, -8.5], ["ranged", -11.5, -6.0], ["melee", -13.0, -1.5], ["melee", -14.0, -4.5], ["wave", -15.0, -7.5], ["melee", -16.0, -2.5]]
 	for i in list.size():
 		var c: Array = list[i]
 		var v: Dictionary = world.spawn_unit_visual({"kind": c[0], "pos": Vector2.ZERO, "cd_left": 0.0, "variant": 0})
@@ -152,6 +165,8 @@ func add_creatures(world, lh: Vector3, base: Vector3, front: Vector3, side: Vect
 		var to: Vector3 = base - n.position
 		n.rotation.y = atan2(to.x, to.z)
 		world.set_overlay(n, world.rim_mat)
+		if live:
+			add_eyes(n)
 		var ap: AnimationPlayer = v.anim
 		if ap:
 			ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
@@ -201,6 +216,24 @@ func add_mist(world, lh: Vector3, base: Vector3, front: Vector3, side: Vector3) 
 		mists.append(mi)
 
 
+## Красные глаза тварей в темноте: сразу читается угроза
+func add_eyes(n: Node3D) -> void:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1.0, 0.18, 0.12)
+	for dx in [-0.12, 0.12]:
+		var mi := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 0.06
+		sp.height = 0.12
+		sp.radial_segments = 6
+		sp.rings = 3
+		mi.mesh = sp
+		mi.material_override = m
+		mi.position = Vector3(dx, 1.15, 0.28)
+		n.add_child(mi)
+
+
 ## Искры и пепел поднимаются от площади к небу: один излучатель на 40 частиц, дёшево для телефона
 func add_embers(world, lh: Vector3) -> void:
 	embers = CPUParticles3D.new()
@@ -239,8 +272,16 @@ func live_tick(dt: float) -> void:
 		world.beam_pivot.rotation.y = 0.55 + t * 0.5
 	if cam:
 		# медленный дрейф камеры, как дыхание
-		cam.position = cam_base + Vector3(sin(t * 0.25) * 0.25 + 0.2, sin(t * 0.4) * 0.12, cos(t * 0.2) * 0.3)
+		cam.position = cam_base + Vector3(sin(t * 0.25) * 0.25 + 1.1, sin(t * 0.4) * 0.12, cos(t * 0.2) * 0.3)
 		cam.look_at(cam_look, Vector3.UP)
+	# редкая вспышка грозы над Мглой: небо и туман на миг светлеют
+	flash = maxf(flash - dt * 3.0, 0.0)
+	next_flash -= dt
+	if next_flash <= 0.0:
+		flash = 1.0
+		next_flash = randf_range(5.0, 11.0)
+	var envx: Environment = world.env
+	envx.ambient_light_energy = 0.55 + flash * 1.6
 	if warm_light:
 		warm_light.light_energy = 4.0 + sin(t * 9.0) * 0.35 + sin(t * 23.0) * 0.2
 	for mi in mists:
