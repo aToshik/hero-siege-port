@@ -372,6 +372,8 @@ func _ready() -> void:
 	for p in players:
 		open_bridges[int(p.slot)] = true
 		add_hero(int(p.slot), String(p.key))
+		if p.has("save"):
+			RunSave.apply(self, hero_by_slot[int(p.slot)], p.save)
 	for b in 4:
 		if open_bridges[b]:
 			nests.append({"pos": LH + BRIDGE_DIRS[b] * NEST_DIST, "bridge": b, "hp": float(C_en.nest.hp), "max_hp": float(C_en.nest.hp),
@@ -412,6 +414,23 @@ func add_hero(slot: int, key: String) -> void:
 
 
 ## Сделать героя текущим: поля hero_*, stats, gold, abil… теперь его.
+## Костёр-чекпоинт (вызывают этажи Бездны): соло пишет героя на устройство, хост шлёт гостям их блобы.
+var resume_floor := 0     # этаж Бездны из сохранения: этаж-тред стартует отсюда
+var abyss_floor := 0      # этаж Бездны (0 — вне Бездны); пишет тред Бездны
+signal checkpoint_saved(slot: int, entry: Dictionary)
+
+
+func save_checkpoint() -> void:
+	if net_role == "guest":
+		return
+	for h in heroes:
+		var e := {"v": RunSave.VERSION, "floor": abyss_floor, "hero": RunSave.hero_blob(h)}
+		checkpoint_saved.emit(h.slot, e)   # кооп: main пересылает гостям
+		if h.slot == local_slot:
+			RunSave.store(e)
+	announce("Прогресс сохранён")
+
+
 func use_hero(h) -> void:
 	H = h
 
