@@ -403,7 +403,7 @@ func start(hk := "") -> void:
 			game.announced.connect(session.send_banner)
 		else:
 			game.remote_act = session.send_action
-	elif is_dev and RunSave.valid(resume_save):
+	elif RunSave.valid(resume_save):
 		game.players = [{"slot": 0, "key": String(resume_save.hero.key), "save": resume_save.hero}]
 		game.resume_floor = int(resume_save.get("floor", 0))
 	game.checkpoint_saved.connect(func(slot, e): if coop and session.is_host: session.send_save(slot, e))
@@ -606,7 +606,7 @@ func _process(_delta: float) -> void:
 ## dev: «Продолжить забег» из сохранения (соло). В коопе запись уходит в session.my_save до входа в комнату.
 func continue_run() -> void:
 	var e := RunSave.load_entry()
-	if e.is_empty() or not is_dev:
+	if e.is_empty():
 		return
 	resume_save = e
 	picked_once = true

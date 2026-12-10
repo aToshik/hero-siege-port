@@ -355,7 +355,7 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 	# главная кнопка с «играть»
 	var pr := Rect2(x, y, w, h1)
 	big_btn("solo", pr, "Играть одному")
-	if main and main.is_dev:
+	if main:
 		if screen == "menu" and saved.is_empty():
 			saved = RunSave.load_entry()
 		if not saved.is_empty():
