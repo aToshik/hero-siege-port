@@ -44,6 +44,7 @@ jobs:
         run: |
           mkdir -p build/web
           sed -i "s/__BUILD__/${GITHUB_SHA::7}/" scripts/stats.gd
+          sed -i "s/__VERSION__/v$(tr -d '[:space:]' < VERSION)/" scripts/lobby.gd
           ../godot --headless --import || true
           ../godot --headless --export-release "Web" build/web/index.html
           # манифест и иконки для «На экран Домой» / во весь экран

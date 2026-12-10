@@ -74,6 +74,7 @@ var snap                  # net/snapshot.gd
 var snap_t := 0.0
 var keyart_path := ""     # отрисовать ключевой арт (scripts/keyart.gd) и выйти: -- --keyart=out.png
 var keyart_heroes: Array = []
+var menu_live := false   # dev: за меню живая 3D-сцена (keyart.gd, live)
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -223,6 +224,14 @@ func _ready() -> void:
 		lobby.visible = false
 		return
 	show_lobby((picking and shot_path == "") or "--menu" in OS.get_cmdline_user_args() or force_pick)
+	if picking and shot_path == "" and not bench and not coop:
+		# живое меню — настоящая сцена вместо статичной картинки
+		menu_live = true
+		var ml := Node.new()
+		ml.set_script(load("res://scripts/keyart.gd"))
+		ml.main = self
+		ml.live = true
+		add_child(ml)
 	if force_pick:
 		lobby.open_pick("solo")
 	if room_arg != "":
