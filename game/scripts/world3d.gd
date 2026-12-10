@@ -68,6 +68,9 @@ var maze_built_id := -1
 var maze_fire: Node3D
 var maze_stairs_fx: Node3D
 var maze_torch: OmniLight3D
+var maze_torches: Array = []   # позиции факелов этажа (Vector3)
+var maze_lights: Array = []
+var maze_light_t := 0.0
 var dun_fire_nodes: Array = []
 var dun_exit_node: Node3D
 var portal_info: Array = []   # [{node, rune, fx, lamp, beam, halo}] порталы площади по слотам
@@ -2199,6 +2202,7 @@ func build_maze() -> void:
 		maze_stairs_fx.visible = false
 	else:
 		maze_stairs_fx = null
+	_maze_decor(data, cfg)
 	build_shop(run.shop)
 	if maze_torch == null:
 		maze_torch = OmniLight3D.new()
@@ -2207,6 +2211,108 @@ func build_maze() -> void:
 		maze_torch.light_energy = 1.8
 		add_child(maze_torch)
 	build_parent = old_bp
+
+
+## Факелы на стенах и предметы вдоль стен, колонны в комнатах (бюджет ограничен ради телефонов).
+func _maze_decor(data: Dictionary, cfg: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(data.seed) * 13 + int(data.floor)
+	var B: float = AbyssScript.BLOCK
+	var w: int = data.w
+	var floor_i: int = int(data.floor)
+	var bracket := StandardMaterial3D.new()
+	bracket.albedo_color = Color(0.12, 0.1, 0.09)
+	var flame_col := Color(1.0, 0.62, 0.2)
+	if floor_i == 2:
+		flame_col = Color(0.5, 1.0, 0.35)
+	elif floor_i == 3:
+		flame_col = Color(0.55, 0.8, 1.0)
+	elif floor_i == 4:
+		flame_col = Color(1.0, 0.3, 0.25)
+	var flame_m := StandardMaterial3D.new()
+	flame_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_m.albedo_color = flame_col
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = Color(cfg.wall[0] * 3.0 + 0.25, cfg.wall[1] * 1.5, cfg.wall[2] * 1.5).clamp()
+	maze_torches.clear()
+	var props := 0
+	var torches := 0
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for by in w:
+		for bx in w:
+			if AbyssScript.is_wall(data, bx, by):
+				continue
+			var c: Vector2 = AbyssScript.block_center(data, bx, by)
+			if c.distance_to(data.start) < B * 1.2:
+				continue
+			for d in dirs:
+				if not AbyssScript.is_wall(data, bx + d.x, by + d.y):
+					continue
+				var wp: Vector2 = c + Vector2(d) * (B * 0.5 - 14.0)   # у самой стены, внутри
+				var r := rng.randf()
+				if r < 0.22 and torches < 70:
+					torches += 1
+					var tp := to3(wp, 1.9)
+					var br := box(Vector3(0.14, 0.5, 0.14), bracket)
+					br.position = tp - Vector3(0, 0.25, 0)
+					maze_root.add_child(br)
+					var fl := cyl(0.1, 0.2, 0.34, 6, flame_m)
+					fl.position = tp + Vector3(0, 0.12, 0)
+					maze_root.add_child(fl)
+					maze_torches.append(tp + Vector3(-d.x, 0.4, -d.y) * Vector3(0.8, 1.0, 0.8))
+				elif r < 0.5 and props < 150:
+					props += 1
+					var pos := to3(c + Vector2(d) * (B * 0.5 - 40.0 - rng.randf() * 20.0), 0.0)
+					var rot := rng.randf() * TAU
+					match rng.randi() % 9:
+						0:
+							put("res://assets/halloween/skull.gltf", pos, 1.6, rot)
+						1:
+							put("res://assets/halloween/bone_A.gltf", pos, 1.8, rot)
+						2:
+							put("res://assets/halloween/ribcage.gltf", pos, 1.4, rot)
+						3:
+							put("res://assets/env/crate_B_small.gltf", pos, 1.5, rot)
+						4:
+							put("res://assets/env/barrel.gltf", pos, 1.4, rot)
+						5:
+							put("res://assets/env/sack.gltf", pos, 1.4, rot)
+						6:
+							var rk := put("res://assets/env/rock_single_" + ["A", "B", "C"][rng.randi() % 3] + ".gltf", pos, 0.5, rot)
+							tint(rk, Color(cfg.floor[0] * 2.5 + 0.2, cfg.floor[1] * 2.5 + 0.2, cfg.floor[2] * 2.5 + 0.2))
+						7:
+							put("res://assets/halloween/gravestone.gltf", pos, 1.3, rot)
+						_:
+							# знамя на стене
+							var bn := box(Vector3(0.9, 1.6, 0.06), cloth)
+							bn.position = to3(wp, 1.7)
+							bn.rotation.y = 0.0 if d.x == 0 else PI / 2.0
+							maze_root.add_child(bn)
+	# комнаты: колонны по углам, фонарь в центре
+	for r in data.rooms:
+		if String(r.kind) in ["start", "arena"]:
+			continue
+		var wr: Rect2 = AbyssScript.world_rect(data, r.rect)
+		for sx in [0.12, 0.88]:
+			for sy in [0.12, 0.88]:
+				var pl := put("res://assets/halloween/pillar.gltf", to3(wr.position + wr.size * Vector2(sx, sy), 0.0), 0.8, 0.0)
+				tint(pl, Color(0.4, 0.36, 0.45))
+		if String(r.kind) == "stairs":
+			put("res://assets/halloween/arch_gate.gltf", to3(r.center, 0.0), 1.0, 0.0)
+		maze_torches.append(to3(r.center, 2.2))
+	# пул огней: ходят за ближайшими к герою факелами
+	for l in maze_lights:
+		if is_instance_valid(l):
+			l.queue_free()
+	maze_lights.clear()
+	for k in 7:
+		var l := OmniLight3D.new()
+		l.light_color = flame_col.lerp(Color(1, 0.7, 0.4), 0.4)
+		l.omni_range = 8.0
+		l.light_energy = 1.6
+		maze_root.add_child(l)
+		maze_lights.append(l)
+
 
 
 func _maze_edge(data: Dictionary, bx: int, by: int) -> bool:
@@ -2229,6 +2335,14 @@ func update_maze(delta: float) -> void:
 	var tl = game.local_hero()
 	if tl and maze_torch:
 		maze_torch.position = to3(tl.pos, 2.2)
+		maze_light_t -= delta
+		if maze_light_t <= 0.0 and not maze_torches.is_empty():
+			maze_light_t = 0.4
+			var hp3 := to3(tl.pos)
+			var idx: Array = range(maze_torches.size())
+			idx.sort_custom(func(x, y): return maze_torches[x].distance_squared_to(hp3) < maze_torches[y].distance_squared_to(hp3))
+			for k in mini(maze_lights.size(), idx.size()):
+				maze_lights[k].position = maze_torches[idx[k]]
 
 
 func build_dungeon() -> void:
