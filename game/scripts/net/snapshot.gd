@@ -6,7 +6,7 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 8
+const VERSION := 9
 const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone", "shadow"]
 const STATES := ["play", "win", "lose"]
 
@@ -59,6 +59,11 @@ func encode(g) -> PackedByteArray:
 	b.put_u8(STATES.find(g.state) | (0x80 if g.paused else 0) | (0x40 if g.dungeon else 0))
 	b.put_u8(g.dun_cleared)
 	b.put_u8(g.dun_bs)
+	# ключ Бездны: 0 нет, иначе 1 + слот носителя (0 — на полу)
+	b.put_u8(0 if not g.key_on else 1 + (g.key_holder + 1))
+	if g.key_on:
+		b.put_16(int(round(g.key_pos.x)))
+		b.put_16(int(round(g.key_pos.y)))
 	b.put_u8(g.tier)
 	b.put_u8(g.wave_n)
 	b.put_float(g.next_wave_at)
@@ -199,6 +204,11 @@ func apply(g, data: PackedByteArray) -> void:
 	g.state = STATES[clamp(sb & 0x3f, 0, 2)]
 	g.dun_cleared = b.get_u8()
 	g.dun_bs = b.get_u8()
+	var kb := b.get_u8()
+	g.key_on = kb > 0
+	g.key_holder = kb - 2 if kb > 0 else -1
+	if g.key_on:
+		g.key_pos = Vector2(b.get_16(), b.get_16())
 	g.ensure_dun_shop()
 	g.tier = b.get_u8()
 	g.wave_n = b.get_u8()
