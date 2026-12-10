@@ -33,6 +33,7 @@ const BUILD_SETS := {
 	"sapper": ["belt", "scholar_robe", "hp_charm", "storm_staff", "mage_amulet", "life_stone", "vest", "cuirass", "mist_cloak", "dawn_censer", "mist_eye", "lh_armor"],
 	"attack": ["gloves", "cutlass", "harpoon_blade", "boots", "breakwater", "gaff", "sail_cloak", "herald_fang", "lh_heart"],
 	"magic": ["lamp", "storm_staff", "charm", "dawn_censer", "mist_eye", "amber_lamp", "lh_heart", "gather_bell"],
+	"abyss": ["gloves", "harpoon_blade", "breakwater", "warhammer", "reaper", "abyss_hammer", "lh_armor", "tower_shield", "abyss_plate", "herald_fang", "deep_fang"],
 	"mix": ["charm", "hp_charm", "balance_crown", "life_stone", "cuirass", "lh_armor", "mist_eye", "gather_bell", "ankh"],
 }
 var build_name := ""
