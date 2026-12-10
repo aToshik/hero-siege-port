@@ -64,6 +64,14 @@ func start() -> void:
 	trap_t = float(C.traps.every)
 	summon_t = float(C.summon.every)
 	var demo := OS.get_environment("ARENA_DEMO")   # кадры для превью: lit — жаровни горят, traps — ловушки, splash — замах
+	if demo.contains("show"):   # витрина моделей: демон и свита в ряд, герой далеко за кадром (камера: ARENA_CAM)
+		for h in g.heroes:
+			h.pos = AC + Vector2(0, 600)
+		demon.pos = AC
+		var rc := {"tier_add": 0, "power_mult": 1.0}
+		for k in 4:
+			var mu = g.make_dun_unit("melee" if k < 2 else "ranged", AC + Vector2(-150.0 + 100.0 * k, 130.0), rc)
+			mu.aggro = false
 	if demo != "":
 		for i in 4:
 			g.arena_braz[i].lit = demo.contains("lit") and (i % 2 == 0 or demo.contains("all"))
@@ -148,6 +156,9 @@ func step(delta: float) -> void:
 	# враги-прислужники ведут себя как обычные (update_enemies), демон — своя логика
 	g.update_enemies(delta)
 	g.use_hero(g.local_hero())
+	if OS.get_environment("ARENA_DEMO").contains("show"):
+		g.arena_bs = BITS_ON | (BITS_INV if OS.get_environment("ARENA_DEMO").contains("inv") else 0)
+		return
 	var was_inv := inv()
 	var rv := revealed()
 	var bs := BITS_ON | (BITS_RAGE if demon.hp < demon.max_hp * float(C.boss.rage_hp) else 0)

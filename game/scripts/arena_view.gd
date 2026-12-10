@@ -122,6 +122,9 @@ func update(_delta: float) -> void:
 	var me = g.local_hero()
 	if me != null:
 		torch.position = w.to3(me.pos, 2.4)
+		if OS.get_environment("ARENA_CAM") != "":
+			torch.position = w.to3(g.Arena.AC, 6.0) + Vector3(2.0, 0, 6.0)
+			torch.omni_range = 30.0
 	for i in braz.size():
 		if i >= g.arena_braz.size():
 			break

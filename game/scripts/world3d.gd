@@ -2508,6 +2508,12 @@ func _dun_wall(a: Vector2, b: Vector2, m: Material) -> void:
 
 
 func update_camera(delta: float) -> void:
+	if game.arena_on and OS.get_environment("ARENA_CAM") != "":   # витрина моделей: ARENA_CAM=dx,dy,dz,ty — смещение камеры от демона и высота цели
+		var cv := OS.get_environment("ARENA_CAM").split_floats(",")
+		var tg := to3(game.Arena.AC, cv[3])
+		cam.position = tg + Vector3(cv[0], cv[1], cv[2])
+		cam.look_at(tg, Vector3.UP)
+		return
 	if game.dungeon or game.arena_on:
 		var dl = game.local_hero()
 		var dp: Vector2 = dl.pos if dl else game.DUN_IN
