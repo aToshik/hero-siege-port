@@ -416,7 +416,6 @@ func add_hero(slot: int, key: String) -> void:
 ## Сделать героя текущим: поля hero_*, stats, gold, abil… теперь его.
 ## Костёр-чекпоинт (вызывают этажи Бездны): соло пишет героя на устройство, хост шлёт гостям их блобы.
 var resume_floor := 0     # этаж Бездны из сохранения: этаж-тред стартует отсюда
-var abyss_floor := 0      # этаж Бездны (0 — вне Бездны); пишет тред Бездны
 signal checkpoint_saved(slot: int, entry: Dictionary)
 
 
