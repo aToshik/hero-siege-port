@@ -441,6 +441,8 @@ func start(hk := "") -> void:
 		game.debug_abyss(abyss_arg)
 	elif dungeon_arg >= 0 and game.net_role != "guest":
 		game.debug_dungeon(dungeon_arg)
+	if ("--abykey" in OS.get_cmdline_user_args() or (is_dev and OS.has_feature("web") and bool(JavaScriptBridge.eval("/[?&]abykey\\b/.test(location.search)", true)))) and game.net_role != "guest":
+		game.key_spawn(game.hero_pos + Vector2(110, 0))   # тест ключа Бездны: лежит рядом с героем
 	if wing_arg and game.net_role != "guest":
 		game.debug_open_wings()
 	if preview_pos != Vector2.ZERO:

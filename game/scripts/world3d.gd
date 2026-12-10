@@ -2075,7 +2075,75 @@ func spark(p: Vector3, col: Color) -> void:
 	effects.append({"node": mi, "t": 0.18, "max": 0.18, "kind": "spark"})
 
 
+var key_node: Node3D   # ключ Бездны: парит над головой носителя или лежит на полу
+
+
+func make_key_node() -> Node3D:
+	var n := Node3D.new()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.82, 0.25)
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.7, 0.15)
+	m.emission_energy_multiplier = 1.6
+	m.metallic = 0.8
+	m.roughness = 0.3
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.17
+	tm.outer_radius = 0.34
+	ring.mesh = tm
+	ring.rotation_degrees = Vector3(90, 0, 0)
+	ring.position = Vector3(0, 0.55, 0)
+	ring.material_override = m
+	n.add_child(ring)
+	var shaft := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.12, 0.8, 0.12)
+	shaft.mesh = bm
+	shaft.position = Vector3(0, -0.05, 0)
+	shaft.material_override = m
+	n.add_child(shaft)
+	for k in 2:
+		var tooth := MeshInstance3D.new()
+		var tb := BoxMesh.new()
+		tb.size = Vector3(0.3, 0.1, 0.1)
+		tooth.mesh = tb
+		tooth.position = Vector3(0.17, -0.3 + k * 0.2, 0)
+		tooth.material_override = m
+		n.add_child(tooth)
+	var gl := OmniLight3D.new()
+	gl.light_color = Color(1.0, 0.8, 0.3)
+	gl.omni_range = 5.0
+	gl.light_energy = 1.2
+	gl.position = Vector3(0, 0.3, 0)
+	n.add_child(gl)
+	add_child(n)
+	return n
+
+
+func update_key_vis(delta: float) -> void:
+	if not game.key_on:
+		if key_node:
+			key_node.visible = false
+		return
+	if key_node == null:
+		key_node = make_key_node()
+	key_node.visible = true
+	var carrier = game.key_carrier()
+	var bob := sin(game.time * 3.0) * 0.12
+	var target: Vector3
+	if carrier != null:
+		var v: Dictionary = hero_vis.get(carrier.slot, {})
+		var base: Vector3 = v.node.position if not v.is_empty() else to3(carrier.pos)
+		target = base + Vector3(0, 3.6 + bob, 0)
+	else:
+		target = to3(game.key_pos) + Vector3(0, 0.9 + bob, 0)
+	key_node.position = key_node.position.lerp(target, min(delta * 14.0, 1.0)) if key_node.position.distance_to(target) < 8.0 else target
+	key_node.rotation.y += delta * 2.0
+
+
 func update_world(delta: float) -> void:
+	update_key_vis(delta)
 	var ratio: float = clamp(game.light / game.light_max, 0.0, 1.0)
 	# Радиус света Маяка: тот же, что рисовала 2D-версия
 	var lr: float = game.light_radius() / S

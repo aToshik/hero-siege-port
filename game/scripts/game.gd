@@ -106,6 +106,11 @@ var dun_shops: Array = []   # лавки у костров подземелья 
 var dun_cleared := 0    # сколько боссов подземелья убито (столько костров горит; 4 — выход открыт)
 var smoke_tick_t := 0.0  # до следующего зелёного числа урона от дыма (dev)
 var dun_bs := 0         # состояние босса для HUD: бит 1 — неуязвим, бит 2 — ярость (синхронизируется)
+# Ключ от лестницы Бездны (dev): лежит на полу или у одного из героев. Хост считает, гость получает в снимке.
+const KEY_PICK_R := 90.0
+var key_on := false       # ключ есть на этаже (выпал из босса)
+var key_holder := -1      # слот героя-носителя; -1 — лежит на полу в key_pos
+var key_pos := Vector2.ZERO
 var dun_spawned := 0    # у хоста: сколько комнат с коридорами уже заселено
 var C_dun: Dictionary
 var abyss_floor := 0   # Спуск в Бездну (только dev): этаж 1..5, 0 — не в Бездне (dungeon при этом тоже true)
@@ -538,6 +543,7 @@ func _process(delta: float) -> void:
 
 func step(delta: float) -> void:
 	time += delta
+	update_key()
 	if dungeon:
 		step_dungeon(delta)
 		return
@@ -735,6 +741,61 @@ func wing_heroes(b: int) -> Array:
 ## Портал героя слота s у Маяка. Ключ = побеждённая Тень своего моста (fire[s] горит).
 func portal_pos(slot: int) -> Vector2:
 	return LH + PORTAL_SPOTS[slot % PORTAL_SPOTS.size()]
+
+
+## --- Ключ от лестницы Бездны ---
+func key_carrier():
+	return hero_by_slot.get(key_holder) if key_on and key_holder >= 0 else null
+
+
+func is_key_carrier(h) -> bool:
+	return h != null and key_on and key_holder == h.slot
+
+
+## Ключ упал из босса: лежит на полу в точке pos.
+func key_spawn(pos: Vector2) -> void:
+	key_on = true
+	key_holder = -1
+	key_pos = pos
+	announce("Выпал ключ от лестницы! Поднимите его")
+
+
+## Этаж пройден или забег кончился: ключа больше нет.
+func key_clear() -> void:
+	key_on = false
+	key_holder = -1
+
+
+## Кнопка ключа: носитель бросает, остальные (и он сам) поднимают, если стоят рядом.
+func key_use(slot: int) -> void:
+	if net_role == "guest" and remote_act.is_valid():
+		remote_act.call("key", null)
+		return
+	var h = hero_by_slot.get(slot)
+	if h == null or not key_on or h.dead > 0.0 or state != "play":
+		return
+	if key_holder == slot:
+		key_holder = -1
+		key_pos = h.pos
+		fx.append({"type": "ring", "p": h.pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(1, 0.85, 0.3)})
+	elif key_holder < 0 and h.pos.distance_to(key_pos) <= KEY_PICK_R:
+		key_holder = slot
+		h.attack_hold = false
+		fx.append({"type": "ring", "p": h.pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(1, 0.85, 0.3)})
+
+
+## Хост: ключ ходит за носителем; погиб или вышел — роняет на месте.
+func update_key() -> void:
+	if not key_on or net_role == "guest" or key_holder < 0:
+		return
+	var h = hero_by_slot.get(key_holder)
+	if h == null:
+		key_holder = -1
+		return
+	key_pos = h.pos
+	if h.dead > 0.0 or not h.online:
+		key_holder = -1
+		announce("Ключ упал!")
 
 
 func has_key(h) -> bool:
@@ -1939,7 +2000,7 @@ func update_hero(delta: float) -> void:
 					damage_target(o, d.burn * 0.5 + d.get("burn_pct", 0.0) * o.max_hp * k * 0.5, true, "magic")
 
 	# Атака ближайшей цели: сама (авто) или пока зажата кнопка атаки
-	if attack_cd_left <= 0.0 and (H.auto_attack or H.attack_hold):
+	if attack_cd_left <= 0.0 and (H.auto_attack or H.attack_hold) and not is_key_carrier(H):
 		var target = nearest_target(float(C_hero.attack_range))
 		if target != null:
 			attack_cd_left = d.attack_cd / (1.0 + max(zm[0], H.buff_haste if H.buff_t > 0.0 else 0.0))
@@ -2019,6 +2080,7 @@ func act(slot: int, name: String, arg = null) -> void:
 		"repair": repair_lighthouse(int(arg))
 		"attack": set_attack(bool(arg))
 		"auto_attack": set_auto_attack(bool(arg))
+		"key": key_use(slot)
 	use_hero(local_hero())
 
 
@@ -2128,6 +2190,15 @@ func kill(u: Unit) -> void:
 	if gg > 0:
 		add_text(u.pos, "+%d" % gg, Color(1, 0.85, 0.3))
 	gain_xp(u.xp)
+	# носитель ключа не бьёт сам, но получает ровно столько же, сколько убийца (не отстаёт)
+	var kh = key_carrier()
+	if kh != null and kh != killer and kh.online and kh.dead <= 0.0:
+		use_hero(kh)
+		gold += gg
+		H.earned += gg
+		gain_xp(u.xp)
+		if gg > 0:
+			add_text(kh.pos + Vector2(0, -20), "+%d" % gg, Color(1, 0.85, 0.3))
 	use_hero(prev)
 
 
@@ -2472,6 +2543,9 @@ func set_auto_attack(on: bool) -> void:
 ## off — ручной прицел (смещение от героя до точки в px мира), null — авто-прицел.
 ## Хосту уходит смещение, а не точка: так прицел не съезжает из-за задержки сети.
 func cast(i: int, off = null) -> bool:
+	if is_key_carrier(hero_by_slot.get(local_slot)):
+		announce("С ключом нельзя применять умения: бросьте его")
+		return false
 	if net_role == "guest":
 		remote_act.call("cast", [i, off.x, off.y] if off is Vector2 else i)
 		return true
@@ -2519,6 +2593,9 @@ func spawn_guardian(p: Vector2, hp: float, dmg: float, dur: float) -> void:
 
 
 func recall() -> void:
+	if is_key_carrier(H):
+		announce("С ключом к Маяку не вернуться: бросьте его")
+		return
 	if dungeon:
 		return   # из подземелья к Маяку не вернуться
 	if net_role == "guest":
