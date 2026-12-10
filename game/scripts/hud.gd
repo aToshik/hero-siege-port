@@ -682,6 +682,16 @@ func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
 	var inv: bool = (game.dun_bs & 1) != 0
 	var rage: bool = (game.dun_bs & 2) != 0
 	panel(lr, 14, Color(0.95, 0.4, 0.3) if rage else (GOLD_HI if inv else GOLD))
+	if game.abyss_floor > 0:   # Спуск в Бездну: название этажа вместо счёта боссов подземелья; имя босса — из настроек этажа
+		var ab: Dictionary = game.abyss_run.cfg
+		if boss == null:
+			text_c(Vector2(lr.get_center().x, T + 40), "Бездна · этаж %d: %s" % [game.abyss_floor, String(ab.get("name", ""))], 17, INK)
+			return
+		var bname := String(ab.get("key_boss", {}).get("name", "Хозяин этажа"))
+		text_c(Vector2(lr.get_center().x, T + 24), bname, 19, GOLD_HI)
+		gem_bar(Rect2(lr.position.x + 14, T + 34, lw - 28, 16), boss.hp / max(boss.max_hp, 1.0), Color(0.8, 0.3, 0.25))
+		text_c(Vector2(lr.get_center().x, T + 47), "%d%%" % int(ceil(100.0 * boss.hp / max(boss.max_hp, 1.0))) if game.net_role == "guest" else "%d / %d" % [int(boss.hp), int(boss.max_hp)], 12, INK)
+		return
 	if boss == null:
 		var rooms: int = game.dun_cleared
 		var msg := "Подземелье · боссов повержено %d из %d" % [rooms, game.DUN_ROOMS]

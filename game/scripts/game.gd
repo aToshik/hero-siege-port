@@ -86,6 +86,7 @@ const SHOP_SOLID_R := 52.0         # сквозь здание не пройти
 const SHOP_FAR := "Подойдите к лавке"
 
 const AbilitiesScript = preload("res://scripts/abilities.gd")
+const AbyssRunScript = preload("res://scripts/abyss_run.gd")
 
 var hud  # ссылка на HUD (ставит main.gd)
 var _solo_key := "signal"
@@ -107,6 +108,8 @@ var smoke_tick_t := 0.0  # до следующего зелёного числа
 var dun_bs := 0         # состояние босса для HUD: бит 1 — неуязвим, бит 2 — ярость (синхронизируется)
 var dun_spawned := 0    # у хоста: сколько комнат с коридорами уже заселено
 var C_dun: Dictionary
+var abyss_floor := 0   # Спуск в Бездну (только dev): этаж 1..5, 0 — не в Бездне (dungeon при этом тоже true)
+var abyss_run = null    # abyss_run.gd
 var dungeon := false   # герои в подземелье: мир Маяка заморожен, волн нет
 var wing_open: Array = [false, false, false, false]
 var torch_lit: Array = [false, false, false, false]
@@ -321,6 +324,7 @@ class Unit:
 	var haste_t := 0.0     # Боевой рёв на призыве
 	var haste_amt := 0.0
 	var dboss := false     # босс подземелья (только у хоста)
+	var tag := ""           # метка роли в Бездне (только у хоста): "key_boss" и т.п.
 	var inv_t := 0.0       # босс: неуязвим ещё столько секунд
 	var phase := 0         # босс: фаза боя (0..2)
 	var rev_t := 0.0       # финальный босс: до восстания из мёртвых
@@ -358,6 +362,7 @@ func _ready() -> void:
 	C_dark = Cfg.load_json("darkness")
 	C_wing = Cfg.load_json("wing")
 	C_dun = Cfg.load_json("dungeon")
+	abyss_run = AbyssRunScript.new(self)
 
 	light_max = float(C_lh.light)
 	light = light_max
@@ -795,6 +800,34 @@ func debug_dungeon(n: int) -> void:
 		h.checkpoint = dun_fire_pos(n - 1) if n > 0 else h.pos
 
 
+## Спуск в Бездну (dev): вход после победы над четырьмя боссами подземелья.
+func enter_abyss(f := 1) -> void:
+	announce("Портал вниз: Спуск в Бездну")
+	abyss_run.enter(f)
+
+
+## Гость: этаж Бездны из снимка (строим тот же лабиринт по seed, твари приходят снимками).
+func abyss_sync(f: int, sd: int, open: bool) -> void:
+	if f <= 0:
+		return
+	if abyss_run.floor != f or abyss_run.seed != sd:
+		abyss_run.seed = sd
+		abyss_run.load_floor(f)
+	abyss_run.stairs_open = open
+
+
+## Отладка: сразу на этаж f Бездны (-- --abyss=f или ?abyss=f в dev).
+func debug_abyss(f: int) -> void:
+	enter_dungeon()
+	dun_cleared = DUN_ROOMS
+	ensure_dun_shop()
+	enter_abyss(f)
+	if "--abyss-unlock" in OS.get_cmdline_user_args():   # проверка спуска: лестница открыта, герои стоят у неё
+		abyss_run.unlock_stairs()
+		for h in heroes:
+			h.pos = abyss_run.data.stairs
+
+
 func make_dun_unit(kk: String, pos: Vector2, rc: Dictionary) -> Unit:
 	var tdata: Dictionary = C_en.tiers[clamp(tier + int(rc.tier_add), 1, C_en.tiers.size()) - 1]
 	var kd: Dictionary = C_en.kinds[kk]
@@ -1014,6 +1047,9 @@ func ensure_dun_shop() -> void:
 
 
 func step_dungeon(delta: float) -> void:
+	if abyss_floor > 0:
+		abyss_run.step(delta)
+		return
 	ensure_dun_shop()
 	# коридор следующей комнаты заселяем, когда герой в него вошёл
 	if dun_spawned < DUN_ROOMS:
@@ -1065,7 +1101,9 @@ func step_dungeon(delta: float) -> void:
 							add_text(hero_pos + Vector2(0, -34), "−%d дым" % int(d.max_hp * float(C_dun.revive.smoke_dps_frac)), Color(0.55, 0.95, 0.25))
 							fx.append({"type": "ring", "p": hero_pos, "r": 60, "t": 0.6, "max": 0.6, "col": Color(0.5, 1.0, 0.3)})
 				use_hero(local_hero())
-	if ok and n > 0 and dun_cleared >= DUN_ROOMS:
+	if ok and n > 0 and dun_cleared >= DUN_ROOMS and is_dev_build():
+		enter_abyss()
+	elif ok and n > 0 and dun_cleared >= DUN_ROOMS:
 		finish("win", "Все боссы подземелья побеждены (финальный босс с тремя фазами впереди)")
 
 
@@ -1828,6 +1866,8 @@ func update_hero(delta: float) -> void:
 			hero_dead = 0.0
 			hero_pos = H.checkpoint if H.checkpoint != Vector2.ZERO else hero_home()
 			hero_hp = d.max_hp
+			if abyss_floor > 0:
+				abyss_run.hook("on_hero_revived", [H])
 		return
 
 	# Движение: стик своего игрока (read_local_input) или пришедший по сети
@@ -2045,6 +2085,8 @@ func kill(u: Unit) -> void:
 		shadow_down(u)
 	if u.dboss:
 		dungeon_boss_down(u)
+	if abyss_floor > 0 and is_instance_valid(abyss_run):
+		abyss_run.on_enemy_killed(u)
 	# золото и опыт — тому, кто ударил последним (горение, мороки и т.п. тоже его)
 	var prev = H
 	var killer = hero_by_slot.get(u.last_hit, H)
@@ -2370,6 +2412,8 @@ func hero_take_damage(amount: float, pierce := false) -> void:
 	elif hero_hp <= 0.0:
 		hero_hp = 0.0
 		deaths += 1
+		if abyss_floor > 0:
+			abyss_run.hook("on_hero_died", [H])
 		stat_deaths.append([int(time), wave_n, (dun_cleared if dungeon else -1), int(100.0 * light / max(1.0, light_max)), heroes.find(H)])
 		var who: String = "Смотритель" if n_players() == 1 else String(C_hero.get("name", "Смотритель"))
 		if respawn_limited() and deaths > int(C_hero.get("free_respawns", 3)):
@@ -2612,7 +2656,9 @@ func update_enemies(delta: float) -> void:
 					fx.append({"type": "shot", "a": u.pos, "b": u.pos - wall.dir * ua, "t": 0.15, "max": 0.15, "col": Color(0.8, 0.4, 1)})
 		elif dist > u.range:
 			var dir: Vector2 = (tpos - u.pos).normalized()
-			if dungeon:
+			if abyss_floor > 0:
+				dir = abyss_run.steer(u.pos, tpos, u.size)
+			elif dungeon:
 				dir = dun_steer(u.pos, tpos, u.size)
 			u.pos = clamp_walk(u.pos + (dir * spd + separation(u) * 60.0) * delta, u.size)
 			if wall != null:
@@ -2747,6 +2793,8 @@ func dun_steer(p: Vector2, tp: Vector2, r: float) -> Vector2:
 
 ## Держим точку на острове или на открытом мосту.
 func clamp_walk(p: Vector2, r: float) -> Vector2:
+	if abyss_floor > 0:
+		return abyss_run.clamp(p, r)
 	if dungeon:
 		var q := Vector2(clamp(p.x, DUN_X0 + r, DUN_X0 + DUN_LEN - r), clamp(p.y, DUN_CY - DUN_HW + r, DUN_CY + DUN_HW - r))
 		var idx: int = clamp(floori((q.x - DUN_X0) / DUN_PERIOD), 0, DUN_ROOMS - 1)
