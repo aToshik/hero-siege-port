@@ -118,7 +118,7 @@ func encode(g) -> PackedByteArray:
 		for id in h.items:
 			b.put_u8(max(item_ids(g).find(id), 0))
 		b.put_u8(1 if h.online else 0)
-		b.put_u8((1 if h.stealth_t > 0.0 else 0) | (2 if h.buff_t > 0.0 else 0))
+		b.put_u8((1 if h.stealth_t > 0.0 else 0) | (2 if h.buff_t > 0.0 else 0) | (4 if h.stun_t > 0.0 else 0) | (8 if h.slow_t > 0.0 else 0))
 		b.put_u8(int(round(h.dark)))
 		b.put_u8(h.in_seq & 255)   # последний ввод гостя, который хост уже применил
 		b.put_u8(int(clamp((Time.get_ticks_msec() - h.in_ms) / 4.0, 0.0, 255.0)))   # и сколько он уже действует, ×4 мс
@@ -294,6 +294,8 @@ func apply(g, data: PackedByteArray) -> void:
 		h.online = online
 		h.stealth_t = 1.0 if hf & 1 else 0.0
 		h.buff_t = 1.0 if hf & 2 else 0.0
+		h.stun_t = 1.0 if hf & 4 else 0.0
+		h.slow_t = 1.0 if hf & 8 else 0.0
 		h.dark = dark
 		for k in min(cds.size(), h.abil.list.size()):
 			h.abil.cd_left[h.abil.list[k].id] = cds[k]
