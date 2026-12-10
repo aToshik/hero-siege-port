@@ -914,7 +914,10 @@ func do_summon(a: Dictionary) -> bool:
 		u.ally = true
 		u.ally_t = float(val(a, "dur", 30.0))
 		u.owner = g.H.slot
+		# dev: здоровье зверей растёт от Силы (hp_coef на очко), в релизе только ранг умения
 		u.max_hp = float(val(a, "hp", 500.0))
+		if g.is_dev_build():
+			u.max_hp += float(a.get("hp_coef", 0.0)) * float(g.eff_stats().get("power", 0))
 		u.hp = u.max_hp
 		u.size = float(a.get("size", 12.0))
 		u.speed = float(a.get("speed", 250.0))
