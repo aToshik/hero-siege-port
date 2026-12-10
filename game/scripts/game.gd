@@ -1522,12 +1522,8 @@ func hero_effects(h) -> Array:
 		out.append(["stun", h.stun_t])
 	if h.slow_t > 0.0:
 		out.append(["slow", h.slow_t])
-	if dungeon and abyss_floor > 0:
-		var ai: Dictionary = abyss_run.hud_info(h.slot)
-		if ai.get("kind", "") == "poison":
-			out.append(["poison", -1.0])
-		elif ai.get("kind", "") == "frost" and (float(ai.get("frac", 0.0)) > 0.02 or ai.get("frozen", false)):
-			out.append(["cold", -1.0])
+	if abyss_floor > 0:
+		out += abyss_run.hero_effects(h)
 	for k in ab.buffs.keys():
 		out.append(["b:" + String(k), float(ab.buffs[k].t)])
 	if h.stealth_t > 0.0:
@@ -1680,6 +1676,8 @@ func effect_info(h, id: String) -> Dictionary:
 					info.until = "В свете Маяка пройдёт за ~%d с" % int(ceil(h.dark / float(C_dark.decay_per_sec)))
 				else:
 					info.until = "Растёт вне света Маяка. Вернись в свет"
+			"poison", "cold", "frozen":
+				abyss_run.effect_info(h, id, info, L)
 			"stun":
 				info.name = "Оглушение"
 				info.icon = "fx_stun"
@@ -1694,21 +1692,6 @@ func effect_info(h, id: String) -> Dictionary:
 				info.kind = "debuff"
 				L.append("Скорость −%d%%" % int(round(TRAP_SLOW_K * 100)))
 				L.append("Наступил на ловушку")
-			"poison":
-				info.name = "Яд Бездны"
-				info.icon = "fx_poison"
-				info.col = Color(0.55, 0.95, 0.25)
-				info.kind = "debuff"
-				L.append("Яд растёт. Когда время вышло, он убивает")
-				info.until = "Найди чистый источник: он снимает яд на время"
-			"cold":
-				info.name = "Холод Бездны"
-				info.icon = "fx_cold"
-				info.col = Color(0.6, 0.85, 1.0)
-				info.kind = "debuff"
-				L.append("Вдали от группы растёт обморожение")
-				L.append("Полное обморожение: заморожен, не двигаешься")
-				info.until = "Держись рядом с союзниками, они отогреют"
 			"caustic":
 				var rv: Dictionary = C_dun.revive
 				info.name = "Едкий дым"

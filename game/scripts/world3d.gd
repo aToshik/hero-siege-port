@@ -1569,6 +1569,8 @@ func sync_hero(delta: float) -> void:
 				lift = 1.8
 		v["lift"] = lerpf(float(v.get("lift", 0.0)), lift, min(delta * 6.0, 1.0))
 		v.node.position = to3(p) + Vector3(0, float(v.lift), 0)
+		if game.abyss_floor > 0:
+			_frost_shell(h, v)
 		var ghost: bool = h.stealth_t > 0.0
 		if ghost != v.get("ghost", false):
 			v["ghost"] = ghost
@@ -2609,10 +2611,167 @@ func _maze_edge(data: Dictionary, bx: int, by: int) -> bool:
 	return false
 
 
+## Иней на герое (этаж 3): прозрачная льдина вокруг героя, плотнее по мере обморожения; заморожен — глыба льда.
+func _frost_shell(h, v: Dictionary) -> void:
+	var fm = game.abyss_run.floors_mod()
+	var lvl: float = fm.frost_level(h) if fm else 0.0
+	var ice: MeshInstance3D = v.get("ice")
+	if lvl < 0.25:
+		if ice:
+			ice.visible = false
+		return
+	if ice == null:
+		ice = MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1.7, 2.6, 1.7)
+		ice.mesh = bm
+		ice.position = Vector3(0, 1.2, 0)
+		var m := StandardMaterial3D.new()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(0.6, 0.85, 1.0, 0.3)
+		m.emission_enabled = true
+		m.emission = Color(0.4, 0.7, 1.0)
+		m.emission_energy_multiplier = 0.6
+		m.roughness = 0.1
+		ice.material_override = m
+		v.node.add_child(ice)
+		v["ice"] = ice
+	ice.visible = true
+	var m2: StandardMaterial3D = ice.material_override
+	m2.albedo_color.a = 0.12 + 0.5 * lvl
+	ice.scale = Vector3.ONE * (0.85 + 0.2 * lvl)
+
+
+## Реквизит этажей 2–4 (источники яда, жаровни, плиты, рычаги) по точкам модуля abyss_floors.gd.
+var fprops: Array = []
+var fprops_key := ""
+
+
+func _emit_mat(c: Color, e: float, a := 1.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(c.r, c.g, c.b, a)
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = e
+	if a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
+
+
+func _cyl(r_top: float, r_bot: float, hh: float, mat: Material, y: float, parent: Node3D) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_top
+	cm.bottom_radius = r_bot
+	cm.height = hh
+	cm.radial_segments = 14
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position.y = y
+	parent.add_child(mi)
+	return mi
+
+
+func _sync_floor_props(delta: float) -> void:
+	var fm = game.abyss_run.floors_mod()
+	var spots: Array = fm.spots if fm else []
+	var key := "%d:%d" % [game.abyss_run.built_id, spots.size()]
+	for sp in spots:
+		key += String(sp.kind)[0]
+	if key != fprops_key:
+		fprops_key = key
+		for e in fprops:
+			if is_instance_valid(e.root):
+				e.root.queue_free()
+		fprops.clear()
+		for sp in spots:
+			var root := Node3D.new()
+			root.position = to3(sp.p, 0.0)
+			maze_root.add_child(root)
+			var e := {"root": root, "kind": String(sp.kind)}
+			var stone := StandardMaterial3D.new()
+			stone.albedo_color = Color(0.36, 0.35, 0.4)
+			match e.kind:
+				"source":
+					_cyl(1.5, 1.7, 0.7, stone, 0.35, root)
+					e["water"] = _cyl(1.25, 1.25, 0.06, _emit_mat(Color(0.1, 0.6, 1.0), 0.9), 0.72, root)
+					e["beam"] = _cyl(0.35, 0.5, 5.0, _emit_mat(Color(0.5, 0.9, 1.0), 1.2, 0.28), 3.2, root)
+					var l := OmniLight3D.new()
+					l.light_color = Color(0.5, 0.85, 1.0)
+					l.omni_range = 9.0
+					l.light_energy = 1.4
+					l.position.y = 2.0
+					root.add_child(l)
+					e["light"] = l
+				"brazier":
+					_cyl(0.3, 0.45, 1.4, stone, 0.7, root)
+					_cyl(1.0, 0.55, 0.55, stone, 1.55, root)
+					e["coals"] = _cyl(0.85, 0.85, 0.06, _emit_mat(Color(0.9, 0.3, 0.1), 0.8), 1.8, root)
+					var fl := _cyl(0.0, 0.7, 1.7, _emit_mat(Color(1.0, 0.55, 0.15), 2.2, 0.8), 2.7, root)
+					e["flame"] = fl
+					var l2 := OmniLight3D.new()
+					l2.light_color = Color(1.0, 0.65, 0.3)
+					l2.omni_range = 8.0
+					l2.light_energy = 1.3
+					l2.position.y = 3.0
+					root.add_child(l2)
+					e["light"] = l2
+				"plate":
+					_cyl(2.0, 2.0, 0.1, _emit_mat(Color(1.0, 0.85, 0.35), 0.9), 0.06, root)
+					_cyl(1.2, 1.2, 0.14, _emit_mat(Color(1.0, 0.95, 0.65), 1.4), 0.08, root)
+					e["beam"] = _cyl(0.15, 0.15, 3.0, _emit_mat(Color(1.0, 0.9, 0.5), 1.0, 0.25), 1.6, root)
+				_:
+					_cyl(0.9, 1.1, 0.5, stone, 0.25, root)
+					var knob := MeshInstance3D.new()
+					var sm := SphereMesh.new()
+					sm.radius = 0.5
+					sm.height = 1.0
+					knob.mesh = sm
+					knob.position.y = 1.3
+					root.add_child(knob)
+					e["knob"] = knob
+					_cyl(0.12, 0.12, 1.0, stone, 0.9, root)
+			fprops.append(e)
+	var t := Time.get_ticks_msec() * 0.001
+	for i in fprops.size():
+		if i >= spots.size():
+			break
+		var sp: Dictionary = spots[i]
+		var e: Dictionary = fprops[i]
+		match e.kind:
+			"source":
+				var on: bool = int(sp.uses) > 0
+				e.beam.visible = on
+				e.light.visible = on
+				e.water.material_override.emission = Color(0.1, 0.6, 1.0) if on else Color(0.2, 0.22, 0.25)
+				e.water.material_override.albedo_color = e.water.material_override.emission
+				e.beam.scale = Vector3(1.0 + 0.1 * sin(t * 3.0 + i), 1.0, 1.0 + 0.1 * sin(t * 3.0 + i))
+			"brazier":
+				var lit: bool = sp.lit
+				e.flame.visible = lit
+				e.light.visible = lit
+				e.coals.material_override.emission = Color(1.0, 0.5, 0.2) if lit else Color(0.5, 0.15, 0.08)
+				if lit:
+					e.flame.scale = Vector3(1.0 + 0.12 * sin(t * 9.0 + i), 1.0 + 0.2 * sin(t * 7.0 + i * 2.0), 1.0 + 0.12 * sin(t * 9.0 + i))
+					e.light.light_energy = 1.3 + 0.3 * sin(t * 8.0 + i)
+			"lever":
+				var on2: bool = sp.on
+				var km: StandardMaterial3D = StandardMaterial3D.new() if e.knob.material_override == null else e.knob.material_override
+				km.albedo_color = Color(1.0, 0.9, 0.4) if on2 else Color(0.75, 0.2, 0.2)
+				km.emission_enabled = true
+				km.emission = km.albedo_color
+				km.emission_energy_multiplier = 1.6 if on2 else 0.6
+				e.knob.material_override = km
+			"plate":
+				e.beam.scale = Vector3(1.0 + 0.2 * sin(t * 2.5 + i), 1.0, 1.0 + 0.2 * sin(t * 2.5 + i))
+
+
 func update_maze(delta: float) -> void:
 	var run = game.abyss_run
 	if maze_built_id != run.built_id:
 		build_maze()
+	_sync_floor_props(delta)
 	if maze_stairs_fx:
 		maze_stairs_fx.visible = run.stairs_open
 	var a: Array = run.cfg.ambient
