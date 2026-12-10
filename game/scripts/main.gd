@@ -165,6 +165,9 @@ func _ready() -> void:
 		dungeon_arg = int(JavaScriptBridge.eval("(location.search.match(/[?&]dungeon=(\\d)/) || [0, -1])[1]", true))
 	if OS.has_feature("web") and is_dev:
 		abyss_arg = int(JavaScriptBridge.eval("(location.search.match(/[?&]abyss=(\\d)/) || [0, 0])[1]", true))
+	if OS.has_feature("web") and is_dev:   # ?level=N и ?gold=N (только dev): старт на нужном уровне и с золотом для тестов
+		preview_level = int(JavaScriptBridge.eval("(location.search.match(/[?&]level=(\\d+)/) || [0, 0])[1]", true))
+		preview_gold = int(JavaScriptBridge.eval("(location.search.match(/[?&]gold=(\\d+)/) || [0, -1])[1]", true))
 	if abyss_arg > 0:
 		dungeon_arg = 0
 	if dungeon_arg >= 0:   # тест подземелья: герой 20 уровня и золото на лавку
