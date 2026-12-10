@@ -22,6 +22,7 @@ var douse_w := 0.0
 var douse_i := -1
 var trap_t := 0.0
 var summon_t := 0.0
+var ex := {}            # умения rain/nova/dash: {t до следующего, w замах, p/q точки, ms метеоры}
 var atk_t := 0.0
 var done := false
 var center := AC
@@ -70,6 +71,12 @@ func start() -> void:
 	douse_t = float(C.douse.first)
 	trap_t = float(C.traps.every)
 	summon_t = float(C.summon.every)
+	ex = {"rain": {"t": float(C.rain.every) * 0.6, "w": 0.0}, "nova": {"t": float(C.nova.every) * 0.8, "w": 0.0}, "dash": {"t": float(C.dash.every) * 0.5, "w": 0.0}}
+	var rr: Dictionary = C.retinue
+	var rcs := {"tier_add": int(C.tier_add), "power_mult": float(rr.power_mult)}
+	for k in int(rr.melee) + int(rr.ranged):
+		var ang := TAU * k / float(int(rr.melee) + int(rr.ranged))
+		g.make_dun_unit("melee" if k < int(rr.melee) else "ranged", center + Vector2.from_angle(ang) * (rad * 0.35), rcs).aggro = true
 	var demo := OS.get_environment("ARENA_DEMO")   # кадры для превью: lit — жаровни горят, traps — ловушки, splash — замах
 	if demo.contains("show"):   # витрина моделей: демон и свита в ряд, герой далеко за кадром (камера: ARENA_CAM)
 		for h in g.heroes:
@@ -330,6 +337,7 @@ func _demon(delta: float) -> void:
 				var mu = g.make_dun_unit("melee", u.pos + Vector2.from_angle(a) * (u.size + 50.0), rc)
 				mu.aggro = true
 			g.fx.append({"type": "ring", "p": u.pos, "r": 120, "t": 0.5, "max": 0.5, "col": Color(0.6, 0.3, 1)})
+	_extra(delta, rage)
 	# движение и удар
 	var th3 = g.nearest_hero(u.pos, INF)
 	if th3 == null:
@@ -358,3 +366,87 @@ func _won() -> void:
 	g.arena_bs = 0
 	g.announce("Владыка Бездны повержен!")
 	g.finish("win", "Демон Бездны побеждён")
+
+
+## Зрелищные умения: метеоры (rain), огненная волна (nova), рывок по линии (dash). У каждого замах с предупреждением.
+func _extra(delta: float, rage: float) -> void:
+	var u = demon
+	# метеоры: круги вокруг героя, потом по очереди взрываются
+	var rn: Dictionary = ex.rain
+	if rn.w > 0.0:
+		rn.w -= delta
+		if rn.w <= 0.0:
+			for p in rn.ms:
+				for h in g.heroes:
+					if h.dead <= 0.0 and h.pos.distance_to(p) < float(C.rain.r) + 14.0:
+						g.use_hero(h)
+						g.hero_take_damage(g.d.max_hp * float(C.rain.hp_frac))
+				g.fx.append({"type": "impact", "p": p, "k": 0.8, "t": 0.15, "max": 0.15, "col": Color(1.0, 0.6, 0.2)})
+				g.fx.append({"type": "ring", "p": p, "r": float(C.rain.r) * 1.3, "t": 0.35, "max": 0.35, "col": Color(1.0, 0.7, 0.3)})
+			g.use_hero(g.local_hero())
+			rn.t = float(C.rain.every) * rage
+	else:
+		rn.t -= delta
+		if rn.t <= 0.0:
+			var th = g.nearest_hero(u.pos, INF)
+			if th != null:
+				rn["ms"] = []
+				for k in int(C.rain.meteors):
+					var p: Vector2 = th.pos + Vector2.from_angle(randf() * TAU) * randf() * float(C.rain.spread)
+					p = center + (p - center).limit_length(rad - 40.0)
+					rn.ms.append(p)
+					g.fx.append({"type": "ring", "p": p, "r": float(C.rain.r), "t": float(C.rain.wind), "max": float(C.rain.wind), "col": Color(1.0, 0.5, 0.15)})
+				rn.w = float(C.rain.wind)
+				g.announce("Демон призывает огненный дождь!")
+	# огненная волна вокруг демона
+	var nv: Dictionary = ex.nova
+	if nv.w > 0.0:
+		nv.w -= delta
+		if nv.w <= 0.0:
+			for h in g.heroes:
+				if h.dead <= 0.0 and h.pos.distance_to(nv.p) < float(C.nova.r) + 14.0:
+					g.use_hero(h)
+					g.hero_take_damage(g.d.max_hp * float(C.nova.hp_frac))
+			g.use_hero(g.local_hero())
+			g.fx.append({"type": "impact", "p": nv.p, "k": 1.0, "t": 0.2, "max": 0.2, "col": Color(1.0, 0.4, 0.2)})
+			for k in 3:   # расходящиеся кольца
+				g.fx.append({"type": "ring", "p": nv.p, "r": float(C.nova.r) * (0.5 + 0.25 * k), "t": 0.5 + 0.12 * k, "max": 0.5 + 0.12 * k, "col": Color(1.0, 0.45, 0.15)})
+			nv.t = float(C.nova.every) * rage
+	else:
+		nv.t -= delta
+		if nv.t <= 0.0:
+			nv["p"] = u.pos
+			nv.w = float(C.nova.wind)
+			g.fx.append({"type": "ring", "p": u.pos, "r": float(C.nova.r), "t": nv.w, "max": nv.w, "col": Color(0.9, 0.2, 0.15)})
+			g.announce("Демон готовит огненную волну: бегите от него!")
+	# рывок по линии
+	var ds: Dictionary = ex.dash
+	if ds.w > 0.0:
+		ds.w -= delta
+		if ds.w <= 0.0:
+			var a: Vector2 = ds.p
+			var b: Vector2 = ds.q
+			for h in g.heroes:
+				if h.dead <= 0.0:
+					var cp := Geometry2D.get_closest_point_to_segment(h.pos, a, b)
+					if cp.distance_to(h.pos) < float(C.dash.width) + 14.0:
+						g.use_hero(h)
+						g.hero_take_damage(g.d.max_hp * float(C.dash.hp_frac))
+			g.use_hero(g.local_hero())
+			u.pos = b
+			for k in 5:
+				g.fx.append({"type": "ring", "p": a.lerp(b, k / 4.0), "r": float(C.dash.width), "t": 0.4, "max": 0.4, "col": Color(1.0, 0.5, 0.3)})
+			g.fx.append({"type": "impact", "p": b, "k": 0.8, "t": 0.15, "max": 0.15, "col": Color.WHITE})
+			ds.t = float(C.dash.every) * rage
+	else:
+		ds.t -= delta
+		if ds.t <= 0.0:
+			var th2 = g.nearest_hero(u.pos, INF)
+			if th2 != null:
+				var dir: Vector2 = (th2.pos - u.pos).normalized()
+				ds["p"] = u.pos
+				ds["q"] = center + (u.pos + dir * float(C.dash.len) - center).limit_length(rad - 40.0)
+				ds.w = float(C.dash.wind)
+				for k in 6:   # красная дорожка предупреждения
+					g.fx.append({"type": "ring", "p": ds.p.lerp(ds.q, k / 5.0), "r": float(C.dash.width), "t": ds.w, "max": ds.w, "col": Color(1.0, 0.25, 0.2)})
+				g.announce("Рывок демона: уйдите с линии!")
