@@ -1051,7 +1051,7 @@ func _draw_p() -> void:
 				break
 
 	# --- Справа сверху: золото и служебные кнопки ---
-	var top_w := 300.0
+	var top_w := 300.0 if (not v2() or can_upgrade() or shop_open) else 180.0
 	var mb := Rect2(R - 50, T, 50, 46)
 	var gr := Rect2(mb.position.x - 8 - top_w, T, top_w, 46)
 	draw_gold_bar(gr)
