@@ -31,9 +31,9 @@ func _init() -> void:
 		n.scale = Vector3.ONE * cfg.get("scale", 1.0) * 0.8
 		world.add_child(n)
 		var cam := Camera3D.new()
-		cam.fov = 38
+		cam.fov = 46
 		world.add_child(cam)
-		cam.look_at_from_position(Vector3(1.6, 2.0, -3.8) if args.has("back") else Vector3(1.6, 2.0, 3.8), Vector3(0, 1.0, 0))
+		cam.look_at_from_position(Vector3(1.6, 2.0, -3.8) if args.has("back") else (Vector3(-6.0, 1.6, 0.2) if args.has("side") else Vector3(1.6, 2.0, 3.8)), Vector3(0, 1.0, 0))
 		var l := DirectionalLight3D.new()
 		l.rotation_degrees = Vector3(-45, 35, 0)
 		world.add_child(l)
@@ -46,9 +46,10 @@ func _init() -> void:
 		we.environment = env
 		world.add_child(we)
 		var ap := n.find_child("AnimationPlayer", true, false) as AnimationPlayer
-		if ap and ap.has_animation("Idle"):
-			ap.play("Idle")
-			ap.seek(0.3, true)
+		var clip: String = args.get("clip", "Idle")
+		if ap and ap.has_animation(clip):
+			ap.play(clip)
+			ap.seek(float(args.get("t", "0.3")), true)
 		await process_frame
 		await process_frame
 		await process_frame

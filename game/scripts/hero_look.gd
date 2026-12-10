@@ -45,7 +45,9 @@ const LOOKS := {
 	"sapper": {"ring": Color(1.0, 0.6, 0.2), "glow": Color(1.0, 0.5, 0.1), "parts": [
 		["hips", "sphere", Vector3(0.4, 0.4, 0.4), Vector3(0.0, 0.0, -0.42), Vector3.ZERO, Color(0.12, 0.1, 0.1), 0.0],   # мешок с бомбами
 		["hips", "sphere", Vector3(0.08, 0.08, 0.08), Vector3(0.0, 0.25, -0.42), Vector3.ZERO, Color(1.0, 0.6, 0.1), 4.0]]},
-	"gunner": {"ring": Color(0.5, 0.6, 0.8), "glow": Color(1.0, 0.6, 0.2), "parts": [
+	"gunner": {"ring": Color(0.5, 0.6, 0.8), "glow": Color(1.0, 0.6, 0.2),
+		"models": [["chest", "res://assets/heroes/gear/cannon.gltf", Vector3(-0.36, -0.3, -0.19), Vector3(0, 180, 0), 1.7, "wood"]],   # ручная пушка (Kenney Pirate Kit, CC0)
+		"parts": [
 		["chest", "sphere", Vector3(0.28, 0.2, 0.28), Vector3(0.24, 0.12, 0), Vector3.ZERO, Color(0.35, 0.37, 0.45), 0.0],
 		["chest", "sphere", Vector3(0.28, 0.2, 0.28), Vector3(-0.24, 0.12, 0), Vector3.ZERO, Color(0.35, 0.37, 0.45), 0.0]]},
 }
@@ -71,7 +73,7 @@ static func apply(n: Node, key: String) -> void:
 	var tex := tex_for(key)
 	if tex:
 		for mi in n.find_children("*", "MeshInstance3D", true, false):
-			if mi.get_parent() is BoneAttachment3D:
+			if _on_gear(mi):
 				continue
 			for s in mi.mesh.get_surface_count():
 				var mat = mi.mesh.surface_get_material(s)
@@ -94,6 +96,28 @@ static func apply(n: Node, key: String) -> void:
 						mm.emission_energy_multiplier = 0.35
 						mi.set_surface_override_material(s, mm)
 	if sk:
+		for m in look.get("models", []):
+			var mb := BoneAttachment3D.new()
+			mb.bone_name = m[0]
+			sk.add_child(mb)
+			var mn: Node3D = load(m[1]).instantiate()
+			for q in mn.find_children("*", "MeshInstance3D", true, false):
+				if q.position.length() > 3.0:
+					q.position = Vector3.ZERO   # в Kenney-модели корневой меш смещён
+				if m.size() > 5 and m[5] != "":   # убрать поверхность с материалом по имени (деревянный лафет)
+					var src: Mesh = q.mesh
+					var am := ArrayMesh.new()
+					for si in src.get_surface_count():
+						var sm := src.surface_get_material(si)
+						if sm and sm.resource_name == m[5]:
+							continue
+						am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, src.surface_get_arrays(si))
+						am.surface_set_material(am.get_surface_count() - 1, sm)
+					q.mesh = am
+			mn.position = m[2]
+			mn.rotation_degrees = m[3]
+			mn.scale = Vector3.ONE * m[4]
+			mb.add_child(mn)
 		for p in look.get("parts", []):
 			var ba := BoneAttachment3D.new()
 			ba.bone_name = p[0]
@@ -119,6 +143,15 @@ static func apply(n: Node, key: String) -> void:
 	ring.position.y = 0.03
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(ring)
+
+
+static func _on_gear(n: Node) -> bool:
+	var p := n.get_parent()
+	while p:
+		if p is BoneAttachment3D:
+			return true
+		p = p.get_parent()
+	return false
 
 
 static func ring_texture() -> Texture2D:
