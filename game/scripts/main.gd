@@ -49,6 +49,7 @@ var bench_frames := 0
 var force_pick := false
 var preview_pos := Vector2.ZERO
 var dungeon_arg := -1   # -- --dungeon=N: сразу в подземелье у коридора комнаты N (0..3), предыдущие боссы убиты
+var arena_arg := false   # -- --arena / ?arena (только dev): сразу на арену демона Бездны
 var wing_arg := false   # ?wing в адресе / -- --wing: гнёзда сразу погашены, проверка финала в крыле
 var preview_buffs := false  # превью: --buffs — набор баффов и дебафов у рамки героя (--dark=N держит Тьму)
 var preview_dark := -1.0
@@ -114,6 +115,8 @@ func _ready() -> void:
 			fx_preview = a.substr(5)
 		elif a.begins_with("--cd-cap="):
 			cd_cap = float(a.substr(9))
+		elif a == "--arena":
+			arena_arg = true
 		elif a == "--wing":
 			wing_arg = true
 		elif a.begins_with("--dungeon="):
@@ -157,9 +160,10 @@ func _ready() -> void:
 		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
 		if bool(JavaScriptBridge.eval("/[?&]new\\b/.test(location.search)", true)):
 			SessionScript.secret_on = true   # ?new=1 (только dev): открыть секретных героев (Светоносица, Минёр)
+		arena_arg = bool(JavaScriptBridge.eval("/[?&]arena\\b/.test(location.search)", true))
 		# ?dungeon=N (0..3, только dev): сразу в подземелье у коридора комнаты N, для теста
 		dungeon_arg = int(JavaScriptBridge.eval("(location.search.match(/[?&]dungeon=(\\d)/) || [0, -1])[1]", true))
-	if dungeon_arg >= 0:   # тест подземелья: герой 20 уровня и золото на лавку
+	if dungeon_arg >= 0 or arena_arg:   # тест подземелья: герой 20 уровня и золото на лавку
 		if preview_level == 0:
 			preview_level = 20
 		if preview_gold < 0:
@@ -422,6 +426,8 @@ func start(hk := "") -> void:
 	game.hud = hud
 	if dungeon_arg >= 0 and game.net_role != "guest":
 		game.debug_dungeon(dungeon_arg)
+	if arena_arg and game.net_role != "guest":
+		game.enter_arena()
 	if wing_arg and game.net_role != "guest":
 		game.debug_open_wings()
 	if preview_pos != Vector2.ZERO:

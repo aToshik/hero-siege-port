@@ -104,6 +104,12 @@ const DUN_GRACE := 5.0
 var dun_shops: Array = []   # лавки у костров подземелья (добавляются по мере dun_cleared, у хоста и гостя)
 var dun_cleared := 0    # сколько боссов подземелья убито (столько костров горит; 4 — выход открыт)
 var smoke_tick_t := 0.0  # до следующего зелёного числа урона от дыма (dev)
+var arena_on := false   # этаж 5 «Бездны»: арена и демон (arena.gd, только dev)
+var arena_bs := 0       # состояние демона для HUD и вида (биты в arena.gd, синхронизируется)
+var arena_traps: Array = []   # ловушки арены {pos, kind 0 оглушение/1 замедление, arm}
+var arena_braz: Array = []    # жаровни арены {pos, p 0..1, lit}
+var arena = null
+const Arena = preload("res://scripts/arena.gd")
 var dun_bs := 0         # состояние босса для HUD: бит 1 — неуязвим, бит 2 — ярость (синхронизируется)
 var dun_spawned := 0    # у хоста: сколько комнат с коридорами уже заселено
 var C_dun: Dictionary
@@ -276,6 +282,9 @@ class Hero:
 	var checkpoint := Vector2.ZERO  # зажжённый огонь крыла: возрождение здесь (ZERO — у Маяка)
 	var in_ms := 0            # у хоста: когда пришёл этот ввод
 	var in_seq := 0           # у хоста: номер последнего ввода гостя (уходит в снимок, гость меряет пинг)
+	var stun_t := 0.0         # ловушка: не двигается, не бьёт, не применяет умения
+	var slow_t := 0.0         # ловушка: медленнее на slow_amt
+	var slow_amt := 0.0
 	var fx_net: Array = []    # у гостя: эффекты героя из снимка хоста [[id, осталось с], …]
 
 
@@ -320,6 +329,7 @@ class Unit:
 	var dmg_pct := 0.0     # двойник: доля урона хозяина
 	var haste_t := 0.0     # Боевой рёв на призыве
 	var haste_amt := 0.0
+	var demon := false     # демон арены (arena.gd): ходит по своей логике
 	var dboss := false     # босс подземелья (только у хоста)
 	var inv_t := 0.0       # босс: неуязвим ещё столько секунд
 	var phase := 0         # босс: фаза боя (0..2)
@@ -515,6 +525,9 @@ func _process(delta: float) -> void:
 
 func step(delta: float) -> void:
 	time += delta
+	if arena_on:
+		arena.step(delta)
+		return
 	if dungeon:
 		step_dungeon(delta)
 		return
@@ -770,6 +783,12 @@ func enter_dungeon() -> void:
 	dun_cleared = 0
 	dun_spawned = 0
 	announce("Подземелье: тьма. Четыре комнаты, в каждой хозяин. Костёр после босса — чекпоинт и лавка")
+
+
+## Этаж 5 «Бездны»: арена и демон. Вызывает каркас этажей (или -- --arena для теста).
+func enter_arena() -> void:
+	arena = Arena.new(self)
+	arena.start()
 
 
 ## Отладка и превью: сразу в подземелье у коридора комнаты n (-- --dungeon=n), боссы до неё убиты.
@@ -1833,12 +1852,12 @@ func update_hero(delta: float) -> void:
 	# Движение: стик своего игрока (read_local_input) или пришедший по сети
 	var mv: Vector2 = H.mv
 	var beam_k := 0.35 if not abil.beam_s.is_empty() else 1.0   # Луч рассвета: стик ведёт луч, шаг медленнее
-	if mv.length() > 0.05:
+	if mv.length() > 0.05 and H.stun_t <= 0.0:
 		hero_dir = mv.normalized() if beam_k == 1.0 else abil.beam_s.dir
 		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * hero_speed_k() * beam_k * delta, 16.0)
 
 	# Тьма: вне света копится, в свете спадает; на порогах — дебафы
-	var lit: bool = dungeon or in_light(hero_pos) or abil.lumen_radius() > 0.0   # в подземелье Тьма не копится (пока без света костров)
+	var lit: bool = dungeon or arena_on or in_light(hero_pos) or abil.lumen_radius() > 0.0   # в подземелье Тьма не копится (пока без света костров)
 	H.dark = clamp(H.dark + (-float(C_dark.decay_per_sec) if lit else float(C_dark.gain_per_sec)) * delta, 0.0, 100.0)
 	var dt: Dictionary = dark_tier()
 	if dt.has("strike_pct"):
@@ -1874,7 +1893,7 @@ func update_hero(delta: float) -> void:
 					damage_target(o, d.burn * 0.5 + d.get("burn_pct", 0.0) * o.max_hp * k * 0.5, true, "magic")
 
 	# Атака ближайшей цели: сама (авто) или пока зажата кнопка атаки
-	if attack_cd_left <= 0.0 and (H.auto_attack or H.attack_hold):
+	if attack_cd_left <= 0.0 and H.stun_t <= 0.0 and (H.auto_attack or H.attack_hold):
 		var target = nearest_target(float(C_hero.attack_range))
 		if target != null:
 			attack_cd_left = d.attack_cd / (1.0 + max(zm[0], H.buff_haste if H.buff_t > 0.0 else 0.0))
@@ -1906,7 +1925,7 @@ func update_hero(delta: float) -> void:
 
 ## Множитель скорости текущего героя H (туман, рёв, зоны). Гость считает им шаг своего героя.
 func hero_speed_k() -> float:
-	return 1.0 + H.d.get("move", 0.0) + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
+	return (1.0 - H.slow_amt if H.slow_t > 0.0 else 1.0) * (1.0 + H.d.get("move", 0.0) + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5])
 
 
 ## Стик своего игрока: экранный стик HUD или клавиатура.
@@ -1962,7 +1981,7 @@ func nearest_target(r: float):
 	var best_d := INF
 	var hp_: Vector2 = hero_pos
 	for u in enemies:
-		if u.ally:
+		if u.ally or (u.demon and arena != null and arena.inv()):
 			continue
 		var dist: float = hp_.distance_to(u.pos) - u.size
 		if dist <= r and dist < best_d:
@@ -1995,6 +2014,8 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 	if target is Unit:
 		if target.ally or target.hp <= 0.0:
 			return
+		if target.demon and arena != null and arena.inv():
+			return   # невидимый демон неуязвим
 		if target.dboss and target.inv_t > 0.0:
 			return   # босс подземелья неуязвим в фазе щита
 		if target.mark_t > 0.0:
@@ -2403,6 +2424,8 @@ func set_auto_attack(on: bool) -> void:
 ## off — ручной прицел (смещение от героя до точки в px мира), null — авто-прицел.
 ## Хосту уходит смещение, а не точка: так прицел не съезжает из-за задержки сети.
 func cast(i: int, off = null) -> bool:
+	if local_hero() != null and local_hero().stun_t > 0.0:
+		return false   # оглушён ловушкой
 	if net_role == "guest":
 		remote_act.call("cast", [i, off.x, off.y] if off is Vector2 else i)
 		return true
@@ -2549,6 +2572,8 @@ func update_enemies(delta: float) -> void:
 			damage_target(u, u.burn_dps * delta, true)
 			if u.hp <= 0.0:
 				continue
+		if u.demon:
+			continue
 		if u.ally:
 			update_ally(u, delta)
 			continue
@@ -2747,6 +2772,8 @@ func dun_steer(p: Vector2, tp: Vector2, r: float) -> Vector2:
 
 ## Держим точку на острове или на открытом мосту.
 func clamp_walk(p: Vector2, r: float) -> Vector2:
+	if arena_on:
+		return Arena.AC + (p - Arena.AC).limit_length(float(arena.C.radius) - r)
 	if dungeon:
 		var q := Vector2(clamp(p.x, DUN_X0 + r, DUN_X0 + DUN_LEN - r), clamp(p.y, DUN_CY - DUN_HW + r, DUN_CY + DUN_HW - r))
 		var idx: int = clamp(floori((q.x - DUN_X0) / DUN_PERIOD), 0, DUN_ROOMS - 1)
