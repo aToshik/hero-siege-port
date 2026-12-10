@@ -63,3 +63,8 @@
 | `fx_awaken.svg` | star-swirl | Lorc |
 | `fx_aura.svg` | beams-aura | Lorc |
 Иконка веб-приложения (`web/icon-*.png`) собрана из `lighthouse` (Delapouite, CC BY 3.0).
+
+| `fx_stun.svg` | knocked-out-stars | Delapouite |
+| `fx_slow.svg` | snail | Lorc |
+| `fx_poison.svg` | poison-bottle | Lorc |
+| `fx_cold.svg` | snowflake-1 | Lorc |

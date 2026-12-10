@@ -1520,6 +1520,10 @@ func hero_effects(h) -> Array:
 		out.append(["dark", -1.0])
 	if in_caustic(h):
 		out.append(["caustic", -1.0])
+	if h.stun_t > 0.0:
+		out.append(["stun", h.stun_t])
+	if h.slow_t > 0.0:
+		out.append(["slow", h.slow_t])
 	if abyss_floor > 0:
 		out += abyss_run.hero_effects(h)
 	for k in ab.buffs.keys():
@@ -1676,6 +1680,20 @@ func effect_info(h, id: String) -> Dictionary:
 					info.until = "Растёт вне света Маяка. Вернись в свет"
 			"poison", "cold", "frozen":
 				abyss_run.effect_info(h, id, info, L)
+			"stun":
+				info.name = "Оглушение"
+				info.icon = "fx_stun"
+				info.col = Color(1.0, 0.85, 0.3)
+				info.kind = "debuff"
+				L.append("Не можешь ходить, бить и применять умения")
+				L.append("Наступил на ловушку")
+			"slow":
+				info.name = "Замедление"
+				info.icon = "fx_slow"
+				info.col = Color(0.5, 0.8, 1.0)
+				info.kind = "debuff"
+				L.append("Скорость −%d%%" % int(round(TRAP_SLOW_K * 100)))
+				L.append("Наступил на ловушку")
 			"caustic":
 				var rv: Dictionary = C_dun.revive
 				info.name = "Едкий дым"
