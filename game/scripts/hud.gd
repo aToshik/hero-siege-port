@@ -1762,10 +1762,10 @@ func draw_items(r: Rect2) -> void:
 	var slots_h: float = clamp(r.size.y * 0.11, 52.0, 66.0)
 	var grid_top := top
 	var grid_bot := r.end.y - 16 - slots_h - 14
-	var tile: float = clamp((grid_bot - grid_top) / 3.0 - 28.0, 56.0, 92.0)
+	var tile: float = clamp((grid_bot - grid_top) / 3.4 - 26.0, 48.0, 76.0)
 	var cols := maxi(1, int((gw - 30) / (tile + gap)))
 	tile = min(tile, (gw - 30) / cols - gap)
-	var row_h := tile + 28.0
+	var row_h := tile + 26.0
 	shop_row_h = row_h
 	var ids := shop_ids(shop_cat)
 	var nrows := int(ceil(ids.size() / float(cols)))
