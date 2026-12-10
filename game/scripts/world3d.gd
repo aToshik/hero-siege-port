@@ -18,6 +18,8 @@ const BW := 1.5           # во сколько раз мосты шире пе�
 const GoreScript = preload("res://scripts/gore.gd")
 const SpellFxScript = preload("res://scripts/spellfx.gd")
 
+## Демон арены Бездны: у модели один клип Flying_Idle (он же и ход, и удар); взмах и парение делаем кодом в sync_units.
+const DEMON_CFG := {"scene": "res://assets/monsters/Demon_Flying.glb", "attack": "Flying_Idle", "scale": 1.0, "move": "Flying_Idle", "dev": true}
 const CREATURES := {
 	"melee": {"scene": "res://assets/creatures/Skeleton_Minion.glb", "weapon": "res://assets/creatures/Skeleton_Blade.gltf", "attack": "Chop", "scale": 0.88, "move": "Walk"},
 	"ranged": {"scene": "res://assets/creatures/Skeleton_Rogue.glb", "weapon": "res://assets/creatures/Skeleton_Crossbow.gltf", "attack": "Shoot", "scale": 0.85, "move": "Walk"},
@@ -1255,6 +1257,8 @@ func spawn_unit_visual(u) -> Dictionary:
 	var c: Dictionary = CREATURES.get(u.kind, CREATURES.melee)
 	if u.kind == "shadow":
 		c = shadow_cfg(u)
+	elif vkey(u) == "demon":
+		c = DEMON_CFG   # демон арены: летающий Demon (Quaternius, CC0)
 	var n: Node3D
 	if c.has("beast"):
 		n = make_beast(String(c.beast))
@@ -1272,7 +1276,8 @@ func spawn_unit_visual(u) -> Dictionary:
 			tc = Color(0.5, 0.56, 0.66)   # бронированная: холодная сталь
 		elif uv == 2:
 			tc = Color(0.62, 0.78, 1.0)   # тронутая Мглой: бледно-голубая
-		tint(n, tc)
+		if not c.get("dev", false):
+			tint(n, tc)
 		if u.kind == "shadow":
 			var srim: ShaderMaterial = rim_mat.duplicate()
 			srim.set_shader_parameter("rim_col", Color(0.75, 0.3, 1.0))
@@ -1383,13 +1388,12 @@ func decorate_dboss(n: Node3D, room: int) -> void:
 
 ## Демон арены: тёмно-красный, крылья, рога, светящиеся глаза. Кузов (n.get_meta демона) гасится при невидимости.
 func decorate_demon(n: Node3D) -> void:
-	tint(n, Color(0.55, 0.12, 0.16))
 	var glow := StandardMaterial3D.new()
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	glow.albedo_color = Color(1.0, 0.55, 0.2)
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.12, 0.05, 0.08)
-	for sx in [-1.0, 1.0]:
+	for sx in []:
 		var e := box(Vector3(0.09, 0.05, 0.05), glow)
 		e.position = Vector3(0.08 * sx, 1.52, 0.2)
 		n.add_child(e)
@@ -1733,6 +1737,7 @@ func sync_units(delta: float) -> void:
 		var dp: Vector2 = u.pos - v.prev
 		n.position = to3(u.pos)
 		if vkey(u) == "demon":
+			n.position.y = 1.4 + 0.25 * sin(Time.get_ticks_msec() * 0.003)   # парит
 			var hid: bool = (game.arena_bs & 2) != 0
 			if hid != v.get("hid", false):
 				v["hid"] = hid
