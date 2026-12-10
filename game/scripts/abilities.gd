@@ -927,6 +927,8 @@ func do_summon(a: Dictionary) -> bool:
 			u.attack_cd = float(g.d.attack_cd)
 		else:
 			u.damage = power_of(a)
+			if g.is_dev_build():
+				u.damage *= float(val(a, "dev_dmg_mult", 1.0))   # dev-эксперимент баланса зверей
 			u.range = float(a.get("range", 24.0))
 			u.attack_cd = float(a.get("attack_cd", 1.0))
 		g.add_unit(u, g.bridge_at(p))
