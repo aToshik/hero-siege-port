@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # вся история: дашборд сопоставляет хеш коммита с номером версии
       - name: Install Godot and web templates
         run: |
           set -e
@@ -47,6 +49,10 @@ jobs:
           # манифест и иконки для «На экран Домой» / во весь экран
           cp web/manifest.webmanifest web/icon-*.png web/keyart.jpg web/stats.html web/sw-register.js web/sw.js build/web/
           sed -i "s/__BUILD__/${GITHUB_SHA}/" build/web/sw.js
+          # хеш коммита (так версия попадает в статистику) -> номер версии на тот момент; для stats.html
+          { echo -n '{'; first=1
+            for c in $(git rev-list --reverse HEAD); do v=$(git show "$c:game/VERSION" 2>/dev/null | tr -d '[:space:]') || true; [ -n "$v" ] || continue
+              [ $first = 1 ] || echo -n ','; first=0; echo -n "\"${c:0:7}\":\"v$v\""; done; echo '}'; } > build/web/versions.json
           VER="v$(tr -d '[:space:]' < VERSION)"
           sed -i "s/__VERSION__/${VER}/" build/web/index.html
           # Две версии из одной сборки: публичная в корне, dev — в /dev/ (свой манифест и сервис-воркер, отдельное «приложение»)
