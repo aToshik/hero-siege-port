@@ -154,9 +154,6 @@ func fight(delta: float) -> void:
 	if done:
 		return
 	t += delta
-	for h in g.heroes:
-		h.stun_t -= delta
-		h.slow_t -= delta
 	_braziers(delta)
 	_traps(delta)
 	var all_out: bool = not g.heroes.is_empty()
@@ -237,7 +234,6 @@ func _traps(delta: float) -> void:
 				g.add_text(fired.pos + Vector2(0, -34), "оглушён", Color(1, 0.9, 0.4))
 			else:
 				fired.slow_t = float(tc.slow)
-				fired.slow_amt = float(tc.slow_amt)
 				g.add_text(fired.pos + Vector2(0, -34), "замедлен", Color(0.5, 0.8, 1))
 			g.fx.append({"type": "ring", "p": tp.pos, "r": 70, "t": 0.4, "max": 0.4, "col": Color(1, 0.4, 0.4)})
 		elif dis:

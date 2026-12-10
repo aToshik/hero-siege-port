@@ -325,9 +325,8 @@ func apply(g, data: PackedByteArray) -> void:
 		h.online = online
 		h.stealth_t = 1.0 if hf & 1 else 0.0
 		h.buff_t = 1.0 if hf & 2 else 0.0
-		h.stun_t = 0.3 if hf & 4 else 0.0
-		h.slow_t = 0.3 if hf & 8 else 0.0
-		h.slow_amt = 0.5 if hf & 8 else 0.0   # значение как в config/arena.json traps.slow_amt
+		h.stun_t = 1.0 if hf & 4 else 0.0
+		h.slow_t = 1.0 if hf & 8 else 0.0
 		h.dark = dark
 		for k in min(cds.size(), h.abil.list.size()):
 			h.abil.cd_left[h.abil.list[k].id] = cds[k]

@@ -48,6 +48,7 @@ var bench_t := 0.0
 var bench_frames := 0
 var force_pick := false
 var preview_pos := Vector2.ZERO
+var traps_arg := false   # -- --traps: подземелье с рядом ловушек (превью)
 var dungeon_arg := -1   # -- --dungeon=N: сразу в подземелье у коридора комнаты N (0..3), предыдущие боссы убиты
 var arena_arg := false   # -- --arena / ?arena (только dev): сразу на арену демона Бездны
 var abyss_arg := 0      # -- --abyss=N / ?abyss=N (только dev): сразу на этаж N Бездны (1..5)
@@ -121,6 +122,8 @@ func _ready() -> void:
 			arena_arg = true
 		elif a == "--wing":
 			wing_arg = true
+		elif a == "--traps":
+			traps_arg = true
 		elif a.begins_with("--abyss="):
 			abyss_arg = int(a.substr(8))
 		elif a.begins_with("--dungeon="):
@@ -447,6 +450,8 @@ func start(hk := "") -> void:
 		game.debug_dungeon(dungeon_arg)
 	if arena_arg and game.net_role != "guest":
 		game.enter_arena()
+	if traps_arg and game.net_role != "guest":
+		game.debug_traps()
 	if ("--abykey" in OS.get_cmdline_user_args() or (is_dev and OS.has_feature("web") and bool(JavaScriptBridge.eval("/[?&]abykey\\b/.test(location.search)", true)))) and game.net_role != "guest":
 		game.key_spawn(game.hero_pos + Vector2(110, 0))   # тест ключа Бездны: лежит рядом с героем
 	if wing_arg and game.net_role != "guest":
