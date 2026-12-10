@@ -1,0 +1,356 @@
+extends RefCounted
+## «Спуск в Бездну», этажи 2–4 (только dev, подключается из abyss_run.gd по run.cfg.mod):
+##   poison — ядовитый: у каждого героя таймер яда; кончился — яд убивает; «чистые источники» в лабиринте
+##            сбрасывают таймер всем рядом (источник работает, пока герой стоит на месте, и он не атакует)
+##   frost  — холодный: полоска обморожения растёт вдали от союзников и тепла; полная — герой заморожен,
+##            отогревают союзники. Соло: только штраф скорости и отката, пока не у костра/жаровни
+##   vampire— вампирский: твари встают второй раз (не у освящённой плиты); босс склепа неуязвим, пока два героя
+##            одновременно не стоят на рычагах-плитах (соло — один рычаг)
+## Всё считает хост. Состояние героев — в словарях по ссылке на героя; в ядро выходит через
+## Hero.ab_move / ab_cd / ab_frozen / ab_noatk (game.gd). Баланс — константы K ниже, тюнить по плейтесту.
+
+const AbyssScript = preload("res://scripts/abyss.gd")
+
+const K := {
+	"poison_time": 180.0,      # секунд до смертельного яда
+	"poison_dps": 0.12,        # доля макс. HP в секунду, когда время вышло
+	"src_uses": 2,             # сколько раз источник работает
+	"src_count": 3,
+	"src_r": 90.0,             # встать так близко
+	"src_heal_r": 300.0,       # всех в таком радиусе очищает
+	"src_channel": 2.0,        # секунд стоять на месте
+	"cold_rate": 5.0,          # %/с вдали от группы
+	"cold_cool": 14.0,         # %/с рядом с союзником или теплом
+	"cold_ally_r": 380.0,
+	"warm_r": 230.0,
+	"brazier_count": 4,
+	"brazier_light_r": 80.0,
+	"thaw_time": 3.0,          # секунд рядом с союзником, чтобы отогреть
+	"thaw_failsafe": 14.0,     # все заморожены — оттаивают сами
+	"solo_slow": -0.2, "solo_cd": 1.25,
+	"coop_slow": -0.3, "coop_cd": 1.4,   # при полной полоске
+	"revive_chance": 0.35, "revive_delay": 2.5, "revive_hp": 0.5,
+	"plate_r": 150.0, "plate_count": 3, "lever_r": 70.0,
+	"regen_pct": 0.015,        # регенерация вампирских тварей, доля макс. HP в секунду
+}
+
+var run                       # abyss_run.gd
+var g
+var mod := ""
+var st := {}                  # состояние героев: hero -> словарь
+var spots: Array = []         # [{p, kind, uses, lit...}]
+var pending: Array = []       # вторая жизнь: [{t, u}]
+var open_crypt := false
+var fx_t := 0.0
+var say_t := 0.0
+
+
+func _init(r) -> void:
+	run = r
+	g = r.g
+
+
+func on_floor_start(_floor: int) -> void:
+	mod = String(run.cfg.get("mod", ""))
+	st.clear()
+	spots.clear()
+	pending.clear()
+	open_crypt = false
+	if not run.is_host() or mod == "":
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run.seed * 13 + run.floor
+	var d: Dictionary = run.data
+	match mod:
+		"poison":
+			var pts: Array = AbyssScript.pick_cells(d, int(K.src_count), "dead_end", rng)
+			if pts.size() < int(K.src_count):
+				pts += AbyssScript.pick_cells(d, int(K.src_count) - pts.size(), "room", rng)
+			for p in pts:
+				spots.append({"p": p, "kind": "source", "uses": int(K.src_uses)})
+		"frost":
+			for p in AbyssScript.pick_cells(d, int(K.brazier_count), "any", rng):
+				spots.append({"p": p, "kind": "brazier", "lit": false, "prog": 0.0})
+		"vampire":
+			for p in AbyssScript.pick_cells(d, int(K.plate_count), "dead_end", rng):
+				spots.append({"p": p, "kind": "plate"})
+			for p in AbyssScript.pick_cells(d, 2, "empty_room", rng):
+				spots.append({"p": p, "kind": "lever", "on": false})
+			g.announce("Склеп закрыт. Двое на рычагах откроют его, плиты не дают тварям встать.")
+	for h in g.heroes:
+		_hero(h)
+	_debug()
+
+
+## Отладка (dev): -- --abyss-at=spot ставит героя у первой точки этажа (источник, жаровня, плита); --abyss-poison=N — таймер яда.
+func _debug() -> void:
+	for ar in OS.get_cmdline_user_args():
+		if ar == "--abyss-at=spot" and not spots.is_empty():
+			for h in g.heroes:
+				h.pos = spots[0].p + Vector2(40, 0)
+		elif ar.begins_with("--abyss-poison="):
+			for h in g.heroes:
+				_hero(h).poison = float(ar.substr(15))
+
+
+func on_floor_end(_floor: int) -> void:
+	for h in g.heroes:
+		_clear(h)
+	st.clear()
+	spots.clear()
+
+
+func _hero(h) -> Dictionary:
+	if not st.has(h):
+		st[h] = {"poison": float(K.poison_time), "cold": 0.0, "chan": 0.0, "thaw": 0.0, "frozen_t": 0.0, "warn": 3}
+	return st[h]
+
+
+func _clear(h) -> void:
+	h.ab_move = 0.0
+	h.ab_cd = 1.0
+	h.ab_frozen = false
+	h.ab_noatk = false
+
+
+func on_hero_revived(h) -> void:
+	var s := _hero(h)
+	s.poison = float(K.poison_time) * 0.5
+	s.cold = 0.0
+	s.frozen_t = 0.0
+	_clear(h)
+
+
+func on_hero_died(h) -> void:
+	_clear(h)
+
+
+func _dead_t(h) -> float:
+	g.use_hero(h)
+	var t: float = g.hero_dead
+	return t
+
+
+func tick(delta: float) -> void:
+	if mod == "" or not run.is_host():
+		return
+	fx_t -= delta
+	say_t -= delta
+	var live: Array = []
+	for h in g.heroes:
+		if h.online and _dead_t(h) <= 0.0:
+			live.append(h)
+	g.use_hero(g.local_hero())
+	match mod:
+		"poison":
+			_poison(live, delta)
+		"frost":
+			_frost(live, delta)
+		"vampire":
+			_vampire(live, delta)
+	if fx_t <= 0.0:
+		fx_t = 0.8
+		for s in spots:
+			_marker(s)
+	_pending(delta)
+
+
+func _marker(s: Dictionary) -> void:
+	var col := Color(0.4, 0.8, 1.0)
+	var r := 60.0
+	match String(s.kind):
+		"source":
+			col = Color(0.4, 0.85, 1.0) if int(s.uses) > 0 else Color(0.35, 0.4, 0.4)
+		"brazier":
+			col = Color(1.0, 0.6, 0.2) if s.lit else Color(0.5, 0.5, 0.6)
+			r = float(K.warm_r) if s.lit else 40.0
+		"plate":
+			col = Color(1.0, 0.9, 0.4)
+			r = float(K.plate_r)
+		"lever":
+			col = Color(1.0, 0.95, 0.5) if s.on else Color(0.8, 0.3, 0.3)
+	g.fx.append({"type": "ring", "p": s.p, "r": r, "t": 0.9, "max": 0.9, "col": col})
+
+
+func _near(h, p: Vector2, r: float) -> bool:
+	return h.pos.distance_to(p) <= r
+
+
+## Ядовитый этаж.
+func _poison(live: Array, delta: float) -> void:
+	for h in live:
+		var s := _hero(h)
+		var chan := false
+		var ss: Dictionary = {}
+		if h.mv.length() < 0.05:
+			for sp in spots:
+				if int(sp.uses) > 0 and _near(h, sp.p, float(K.src_r)):
+					ss = sp
+					break
+		if not ss.is_empty():
+			chan = true
+			s.chan += delta
+			if s.chan >= float(K.src_channel):
+				s.chan = 0.0
+				ss.uses = int(ss.uses) - 1
+				for o in live:
+					if _near(o, ss.p, float(K.src_heal_r)):
+						_hero(o).poison = float(K.poison_time)
+						_hero(o).warn = 3
+						g.add_text(o.pos + Vector2(0, -40), "яд снят", Color(0.5, 1.0, 0.6))
+				g.fx.append({"type": "ring", "p": ss.p, "r": float(K.src_heal_r), "t": 0.8, "max": 0.8, "col": Color(0.5, 1.0, 0.8)})
+		else:
+			s.chan = 0.0
+		h.ab_noatk = chan
+		s.poison = max(s.poison - delta, 0.0)
+		if s.poison <= 0.0:
+			g.use_hero(h)
+			g.hero_take_damage(g.d.max_hp * float(K.poison_dps) * delta, true)
+			if say_t <= 0.0:
+				g.add_text(h.pos + Vector2(0, -44), "ЯД!", Color(0.5, 1.0, 0.2))
+		else:
+			var t: float = s.poison
+			if say_t <= 0.0 and t < 60.0:
+				g.add_text(h.pos + Vector2(0, -44), "яд %d с" % int(t), Color(0.55, 1.0, 0.35))
+			if (t < 60.0 and s.warn >= 3) or (t < 30.0 and s.warn >= 2) or (t < 10.0 and s.warn >= 1):
+				s.warn -= 1
+				g.use_hero(h)
+				g.announce("Яд: осталось %d с! Найдите чистый источник" % int(t))
+		h.ab_move = -0.1 * (1.0 - clampf(s.poison / 60.0, 0.0, 1.0))   # слабость перед концом
+		g.use_hero(g.local_hero())
+	if say_t <= 0.0:
+		say_t = 1.0
+
+
+## Холодный этаж.
+func _frost(live: Array, delta: float) -> void:
+	var solo: bool = g.n_players() <= 1
+	# жаровни: зажигаются, если постоять рядом
+	for sp in spots:
+		if sp.lit:
+			continue
+		var held := false
+		for h in live:
+			if _near(h, sp.p, float(K.brazier_light_r)):
+				held = true
+		sp.prog = (sp.prog + delta) if held else max(sp.prog - delta, 0.0)
+		if sp.prog >= 2.0:
+			sp.lit = true
+			g.announce("Жаровня горит: рядом тепло")
+	var warm: Array = [run.data.fire]
+	for sp in spots:
+		if sp.lit:
+			warm.append(sp.p)
+	var all_frozen := not live.is_empty()
+	for h in live:
+		var s := _hero(h)
+		var in_warm := false
+		for w in warm:
+			if _near(h, w, float(K.warm_r)):
+				in_warm = true
+		var ally_near := false
+		for o in live:
+			if o != h and _near(o, h.pos, float(K.cold_ally_r)):
+				ally_near = true
+		if s.frozen_t > 0.0:
+			# заморожен: отогревает союзник рядом (или сам тепло, или по таймеру)
+			s.frozen_t += delta
+			var helper := false
+			for o in live:
+				if o != h and not _hero(o).frozen_t > 0.0 and _near(o, h.pos, 130.0):
+					helper = true
+			if helper or in_warm:
+				s.thaw += delta
+			if s.thaw >= float(K.thaw_time) or s.frozen_t >= float(K.thaw_failsafe) and not helper:
+				s.frozen_t = 0.0
+				s.thaw = 0.0
+				s.cold = 40.0
+				g.add_text(h.pos + Vector2(0, -40), "отогрет", Color(1.0, 0.8, 0.5))
+			h.ab_frozen = true
+			h.ab_move = 0.0
+			h.ab_cd = 1.0
+			continue
+		all_frozen = false
+		h.ab_frozen = false
+		if solo:
+			h.ab_move = 0.0 if in_warm else float(K.solo_slow)
+			h.ab_cd = 1.0 if in_warm else float(K.solo_cd)
+			continue
+		var safe: bool = in_warm or ally_near
+		s.cold = clampf(s.cold + (-float(K.cold_cool) if safe else float(K.cold_rate)) * delta, 0.0, 100.0)
+		var k: float = s.cold / 100.0
+		h.ab_move = float(K.coop_slow) * k
+		h.ab_cd = 1.0 + (float(K.coop_cd) - 1.0) * k
+		if s.cold >= 100.0:
+			s.frozen_t = 0.01
+			s.thaw = 0.0
+			g.add_text(h.pos + Vector2(0, -44), "заморожен!", Color(0.6, 0.85, 1.0))
+			g.announce("Смотритель заморожен — отогрейте его, встав рядом")
+		elif say_t <= 0.0 and s.cold > 70.0:
+			g.add_text(h.pos + Vector2(0, -44), "холод %d%%" % int(s.cold), Color(0.6, 0.85, 1.0))
+	if all_frozen:
+		pass   # аварийное оттаивание по frozen_t выше
+	if say_t <= 0.0:
+		say_t = 1.5
+
+
+## Вампирский этаж.
+func _vampire(live: Array, delta: float) -> void:
+	var on := 0
+	var levers := 0
+	for sp in spots:
+		if sp.kind != "lever":
+			continue
+		levers += 1
+		var held := false
+		for h in live:
+			if _near(h, sp.p, float(K.lever_r)):
+				held = true
+		sp.on = held
+		if held:
+			on += 1
+	var need: int = 2 if g.n_players() > 1 and levers >= 2 else 1
+	if not open_crypt and on >= need:
+		open_crypt = true
+		g.announce("Склеп открыт! Босс уязвим")
+	for u in g.enemies:
+		if u.ally or u.hp <= 0.0:
+			continue
+		if u.tag == "key_boss" and not open_crypt:
+			u.hp = u.max_hp
+			u.inv_t = 0.0
+		elif not u.boss and u.hp < u.max_hp:
+			u.hp = min(u.max_hp, u.hp + u.max_hp * float(K.regen_pct) * delta)
+
+
+func on_enemy_killed(u) -> void:
+	if mod != "vampire" or u.ally or u.boss or u.tag != "":
+		return
+	if randf() > float(K.revive_chance):
+		return
+	for sp in spots:
+		if sp.kind == "plate" and u.pos.distance_to(sp.p) <= float(K.plate_r):
+			g.add_text(u.pos + Vector2(0, -30), "не встанет", Color(1.0, 0.9, 0.5))
+			return
+	pending.append({"t": float(K.revive_delay), "u": u})
+	g.fx.append({"type": "ring", "p": u.pos, "r": 50.0, "t": 0.8, "max": 0.8, "col": Color(0.8, 0.1, 0.2)})
+
+
+func _pending(delta: float) -> void:
+	for e in pending.duplicate():
+		e.t -= delta
+		if e.t > 0.0:
+			continue
+		pending.erase(e)
+		var o = e.u
+		var n = g.make_dun_unit(o.kind, o.pos, run._rc())
+		n.tag = "revived"
+		n.tier = o.tier
+		n.max_hp = o.max_hp
+		n.hp = o.max_hp * float(K.revive_hp)
+		n.damage = o.damage
+		n.gold = o.gold / 2
+		n.xp = o.xp / 2
+		n.wing = false
+		n.aggro = true
+		g.add_text(n.pos + Vector2(0, -30), "встаёт!", Color(0.9, 0.2, 0.3))
