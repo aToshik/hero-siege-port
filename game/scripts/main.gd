@@ -164,7 +164,7 @@ func _ready() -> void:
 		is_dev = bool(JavaScriptBridge.eval("/\\/dev(\\/|$)/.test(location.pathname) || /[?&]dev\\b/.test(location.search) || location.hostname === 'localhost'", true))
 	if not OS.has_feature("web") and "--dev" in OS.get_cmdline_user_args():
 		is_dev = true   # превью на ПК: новые экраны (меню, выбор героя, лавка)
-	HeroLook.on = is_dev and not ("--classic-heroes" in OS.get_cmdline_user_args())
+	HeroLook.on = not ("--classic-heroes" in OS.get_cmdline_user_args())
 	if OS.has_feature("web") and is_dev:
 		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
 		if bool(JavaScriptBridge.eval("/[?&]new\\b/.test(location.search)", true)):
