@@ -223,8 +223,8 @@ func _ready() -> void:
 		lobby.visible = false
 		return
 	show_lobby((picking and shot_path == "") or "--menu" in OS.get_cmdline_user_args() or force_pick)
-	if is_dev and picking and shot_path == "" and not bench and not coop:
-		# dev: живое меню — настоящая сцена вместо статичной картинки
+	if picking and shot_path == "" and not bench and not coop:
+		# живое меню — настоящая сцена вместо статичной картинки
 		menu_live = true
 		var ml := Node.new()
 		ml.set_script(load("res://scripts/keyart.gd"))
