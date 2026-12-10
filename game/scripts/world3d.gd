@@ -2365,25 +2365,7 @@ func build_maze() -> void:
 			wn.position = to3(org + Vector2((bx + ex + 1) * 0.5, by + 0.5) * B, 1.3)
 			maze_root.add_child(wn)
 			bx = ex + 1
-	# комнаты: ключ — багровый пол, старт и лестница — светлее
-	for r in data.rooms:
-		var tint := Color.TRANSPARENT
-		match String(r.kind):
-			"key":
-				tint = Color(0.55, 0.12, 0.12)
-			"start":
-				tint = Color(0.5, 0.4, 0.2)
-			"stairs":
-				tint = Color(0.2, 0.4, 0.6)
-		if tint.a == 0.0 and String(r.kind) != "empty":
-			continue
-		var rm := StandardMaterial3D.new()
-		rm.albedo_color = tint if tint.a > 0.0 else Color(cfg.floor[0], cfg.floor[1], cfg.floor[2]).lightened(0.12)
-		rm.roughness = 1.0
-		var wr: Rect2 = AbyssScript.world_rect(data, r.rect)
-		var rn := box(Vector3(wr.size.x / S, 0.05, wr.size.y / S), rm)
-		rn.position = to3(wr.get_center(), 0.02)
-		maze_root.add_child(rn)
+	# пол единого цвета на весь этаж (комнаты не перекрашиваем: свой цвет только у этажа)
 	maze_fire = _dun_campfire(data.fire, maze_root)
 	maze_fire.visible = true
 	if not data.arena:
@@ -2468,15 +2450,18 @@ func _maze_decor(data: Dictionary, cfg: Dictionary) -> void:
 					halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					maze_root.add_child(halo)
 					maze_torches.append(tp + Vector3(-d.x, 0.4, -d.y) * Vector3(0.8, 1.0, 0.8))
-				elif r < 0.5 and props < 150:
+				elif r < 0.62 and props < 230:
 					props += 1
+					if rng.randf() < 0.5:
+						_maze_theme_prop(floor_i, to3(c + Vector2(d) * (B * 0.5 - 45.0 - rng.randf() * 25.0), 0.0), rng)
+						continue
 					var pos := to3(c + Vector2(d) * (B * 0.5 - 40.0 - rng.randf() * 20.0), 0.0)
 					var rot := rng.randf() * TAU
 					match rng.randi() % 9:
 						0:
-							put("res://assets/halloween/skull.gltf", pos, 1.6, rot)
+							put("res://assets/halloween/skull.gltf", pos, 0.9, rot)
 						1:
-							put("res://assets/halloween/bone_A.gltf", pos, 1.8, rot)
+							put("res://assets/halloween/bone_A.gltf", pos, 1.6, rot)
 						2:
 							put("res://assets/halloween/ribcage.gltf", pos, 1.4, rot)
 						3:
@@ -2539,6 +2524,80 @@ func _brick_tex() -> ImageTexture:
 			img.fill_rect(Rect2i(x0 + 1, row * 16 + 1, 30, 14), Color(v, v * 0.97, v * 0.95))
 	maze_brick = ImageTexture.create_from_image(img)
 	return maze_brick
+
+
+## Предмет под тему этажа: 1 склеп-подвал, 2 ядовитый (лужи, мёртвые деревья), 3 ледяной (кристаллы, снег), 4 кровавый (свечи, гробы, кровь).
+func _maze_theme_prop(floor_i: int, pos: Vector3, rng: RandomNumberGenerator) -> void:
+	var rot := rng.randf() * TAU
+	match floor_i:
+		1:
+			put(["res://assets/halloween/grave_A.gltf", "res://assets/halloween/grave_B.gltf", "res://assets/halloween/fence_broken.gltf"][rng.randi() % 3], pos, 1.1, rot)
+		2:
+			if rng.randf() < 0.55:
+				var m := StandardMaterial3D.new()   # ядовитая лужа
+				m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				m.albedo_color = Color(0.3, 0.9, 0.2, 0.8)
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				var rr := rng.randf_range(0.5, 1.1)
+				var pd := cyl(rr, rr, 0.04, 10, m)
+				pd.position = pos + Vector3(0, 0.03, 0)
+				maze_root.add_child(pd)
+				var bub := MeshInstance3D.new()
+				var sp := SphereMesh.new()
+				sp.radius = 0.16
+				sp.height = 0.32
+				sp.radial_segments = 6
+				sp.rings = 3
+				bub.mesh = sp
+				bub.material_override = m
+				bub.position = pos + Vector3(rng.randf_range(-0.3, 0.3), 0.15, rng.randf_range(-0.3, 0.3))
+				maze_root.add_child(bub)
+			else:
+				put(["res://assets/halloween/tree_dead_small.gltf", "res://assets/halloween/tree_dead_medium.gltf"][rng.randi() % 2], pos, 0.7, rot)
+		3:
+			var ice := StandardMaterial3D.new()
+			ice.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			ice.albedo_color = Color(0.6, 0.85, 1.0, 0.75)
+			ice.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			if rng.randf() < 0.7:
+				for k in rng.randi_range(2, 4):   # ледяные кристаллы
+					var cone := cyl(0.0, rng.randf_range(0.15, 0.3), rng.randf_range(0.8, 1.8), 5, ice)
+					cone.position = pos + Vector3(rng.randf_range(-0.4, 0.4), 0.5, rng.randf_range(-0.4, 0.4))
+					cone.rotation = Vector3(rng.randf_range(-0.3, 0.3), 0.0, rng.randf_range(-0.3, 0.3))
+					maze_root.add_child(cone)
+			else:
+				var snow := StandardMaterial3D.new()   # сугроб
+				snow.albedo_color = Color(0.85, 0.9, 0.95)
+				var sn := MeshInstance3D.new()
+				var sps := SphereMesh.new()
+				sps.radius = 0.8
+				sps.height = 0.7
+				sn.mesh = sps
+				sn.material_override = snow
+				sn.position = pos
+				maze_root.add_child(sn)
+		4:
+			var r4 := rng.randf()
+			if r4 < 0.4:
+				put("res://assets/halloween/shrine_candles.gltf", pos, 1.2, rot)
+			elif r4 < 0.7:
+				var wood := StandardMaterial3D.new()   # гроб
+				wood.albedo_color = Color(0.2, 0.1, 0.1)
+				var cb := box(Vector3(0.7, 0.45, 1.8), wood)
+				cb.position = pos + Vector3(0, 0.22, 0)
+				cb.rotation.y = rot
+				maze_root.add_child(cb)
+				var lid := box(Vector3(0.78, 0.1, 1.9), wood)
+				lid.position = pos + Vector3(0, 0.5, 0)
+				lid.rotation.y = rot
+				maze_root.add_child(lid)
+			else:
+				var bl := StandardMaterial3D.new()   # лужа крови
+				bl.albedo_color = Color(0.4, 0.03, 0.05)
+				var rr := rng.randf_range(0.4, 0.9)
+				var pd := cyl(rr, rr, 0.04, 10, bl)
+				pd.position = pos + Vector3(0, 0.03, 0)
+				maze_root.add_child(pd)
 
 
 func _maze_edge(data: Dictionary, bx: int, by: int) -> bool:
