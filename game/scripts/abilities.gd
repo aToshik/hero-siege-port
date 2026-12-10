@@ -914,10 +914,9 @@ func do_summon(a: Dictionary) -> bool:
 		u.ally = true
 		u.ally_t = float(val(a, "dur", 30.0))
 		u.owner = g.H.slot
-		# dev: здоровье зверей растёт от Силы (hp_coef на очко), в релизе только ранг умения
+		# здоровье зверей растёт от Силы (hp_coef на очко) сверху ранга умения
 		u.max_hp = float(val(a, "hp", 500.0))
-		if g.is_dev_build():
-			u.max_hp += float(a.get("hp_coef", 0.0)) * float(g.eff_stats().get("power", 0))
+		u.max_hp += float(a.get("hp_coef", 0.0)) * float(g.eff_stats().get("power", 0))
 		u.hp = u.max_hp
 		u.size = float(a.get("size", 12.0))
 		u.speed = float(a.get("speed", 250.0))
@@ -927,8 +926,7 @@ func do_summon(a: Dictionary) -> bool:
 			u.attack_cd = float(g.d.attack_cd)
 		else:
 			u.damage = power_of(a)
-			if g.is_dev_build():
-				u.damage *= float(val(a, "dev_dmg_mult", 1.0))   # dev-эксперимент баланса зверей
+			u.damage *= float(val(a, "dmg_mult", 1.0))   # добавка по рангам к урону зверей
 			u.range = float(a.get("range", 24.0))
 			u.attack_cd = float(a.get("attack_cd", 1.0))
 		g.add_unit(u, g.bridge_at(p))
