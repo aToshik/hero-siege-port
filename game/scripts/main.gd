@@ -401,11 +401,14 @@ func start(hk := "") -> void:
 		snap.interp_delay = float(Cfg.load_json("net").get("interp_delay", 0.1))
 		if session.is_host:
 			game.announced.connect(session.send_banner)
+			if RunSave.valid(session.my_save):
+				game.resume_world = session.my_save.get("world", {})
 		else:
 			game.remote_act = session.send_action
 	elif RunSave.valid(resume_save):
 		game.players = [{"slot": 0, "key": String(resume_save.hero.key), "save": resume_save.hero}]
 		game.resume_floor = int(resume_save.get("floor", 0))
+		game.resume_world = resume_save.get("world", {})
 	game.checkpoint_saved.connect(func(slot, e): if coop and session.is_host: session.send_save(slot, e))
 	resume_save = {}
 	add_child(game)
