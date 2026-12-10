@@ -9,6 +9,7 @@ signal snapshot(data: PackedByteArray)   # гость: пришёл снимок
 signal remote_input(slot: int, mv: Vector2, seq: int)  # хост: стик гостя и номер ввода
 signal remote_action(slot: int, act: String, arg)    # хост: кнопка гостя
 signal banner(text: String)       # гость: объявление хоста
+signal save_point(entry: Dictionary)   # гость: хост просит записать героя
 signal left(reason: String)       # сессия закончилась
 
 const NetScript = preload("res://scripts/net/net.gd")
@@ -20,6 +21,8 @@ const PICK := 2      # гость → хост: [hero_key]
 const READY := 3     # гость → хост: [bool]
 const INPUT := 4     # гость → хост: int8 x, int8 y, u8 номер
 const ACT := 5       # гость → хост: [name, arg]
+const RESUME := 6    # гость → хост: [блоб героя из сохранения]
+const SAVEPT := 26   # хост → гость: [запись сохранения] (чекпоинт у костра)
 const WELCOME := 20  # хост → гость: [slot]
 const LOBBY := 21    # хост → гость: [slots]
 const START := 22    # хост → гость: [seed, slots]
@@ -34,6 +37,7 @@ var my_slot := -1
 var pid := ""                 # постоянный id игрока: вернуться в свой слот после обрыва
 var pid_hint := ""            # pid, с которым этот браузер раньше играл в этой комнате (вкладка упала и потеряла pid)
 var slots := []               # MAX_PLAYERS × {} пусто | {peer, pid, hero, ready, online}
+var my_save := {}             # запись RunSave этого игрока (пусто — новый забег)
 var in_game := false
 var seed_v := 0
 var status := ""              # для экрана лобби: connecting / open / error:<reason>
@@ -71,6 +75,9 @@ func host(relay_url: String, hero_key: String) -> void:
 	_begin(relay_url)
 	is_host = true
 	slots[0] = {"peer": NetScript.HOST_ID, "pid": pid, "hero": hero_key, "ready": true, "online": true}
+	if RunSave.valid(my_save):
+		slots[0].hero = String(my_save.hero.key)
+		slots[0].save = my_save.hero
 	my_slot = 0
 	net.host_room(relay)
 
@@ -211,6 +218,12 @@ func _host_packet(from: int, t: int, body) -> void:
 				slots[i].hero = String(body[0])
 				slots[i].ready = false
 				_broadcast_lobby()
+		RESUME:
+			if not in_game and typeof(body[0]) == TYPE_DICTIONARY:
+				slots[i].save = body[0]
+				slots[i].hero = String(body[0].get("key", slots[i].hero))
+				slots[i].ready = false
+				_broadcast_lobby()
 		READY:
 			if not in_game:
 				slots[i].ready = bool(body[0])
@@ -244,6 +257,12 @@ func start() -> void:
 	_send_all(START, [seed_v, slots])
 	_broadcast_lobby()
 	game_started.emit(seed_v)
+
+
+## Хост: отдать гостю его героя для записи на его устройство.
+func send_save(slot: int, entry: Dictionary) -> void:
+	if is_host and slot > 0 and slot < slots.size() and not slots[slot].is_empty() and slots[slot].get("online", true):
+		_send(int(slots[slot].peer), SAVEPT, [entry])
 
 
 func send_snapshot(data: PackedByteArray) -> void:
@@ -282,6 +301,9 @@ func _guest_packet(t: int, body) -> void:
 	match t:
 		WELCOME:
 			my_slot = int(body[0])
+			if RunSave.valid(my_save):
+				slots[my_slot].hero = String(my_save.hero.key)
+				_send_host(RESUME, [my_save.hero])
 			_save_last_pid(code())
 			changed.emit()
 		LOBBY:
@@ -295,6 +317,9 @@ func _guest_packet(t: int, body) -> void:
 			if body.size() > 1 and typeof(body[1]) == TYPE_ARRAY:
 				slots = body[1]
 			game_started.emit(seed_v)
+		SAVEPT:
+			if typeof(body[0]) == TYPE_DICTIONARY and RunSave.valid(body[0]):
+				save_point.emit(body[0])
 		BANNER:
 			banner.emit(String(body[0]))
 		BYE:
