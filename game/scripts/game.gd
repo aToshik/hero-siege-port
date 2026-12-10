@@ -403,6 +403,8 @@ func _ready() -> void:
 	next_wave_at = float(C_tl.big_wave_first_at)
 	spawn_timer = 1.5
 	herald_timer = float(C_tl.herald_interval)
+	if not resume_world.is_empty():
+		apply_world(resume_world)
 
 
 func add_hero(slot: int, key: String) -> void:
@@ -437,11 +439,46 @@ var resume_floor := 0     # этаж Бездны из сохранения: э�
 signal checkpoint_saved(slot: int, entry: Dictionary)
 
 
+var resume_world := {}    # мир обороны из сохранения (RunSave.world), применяется в конце _ready
+
+
+## Состояние обороны на момент чекпоинта: время, волна, свет, погашенные гнёзда и крылья.
+func world_blob() -> Dictionary:
+	var dead := []
+	for ns in nests:
+		if ns.hp <= 0.0:
+			dead.append(int(ns.bridge))
+	return {"time": time, "tier": tier, "wave_n": wave_n, "next_in": next_wave_at - time, "storm": storm, "light": light,
+		"dead": dead, "wing_open": wing_open.duplicate(), "torch": torch_lit.duplicate(), "fire": fire.duplicate()}
+
+
+func apply_world(w: Dictionary) -> void:
+	time = float(w.get("time", 0.0))
+	tier = int(w.get("tier", 1))
+	wave_n = int(w.get("wave_n", 0))
+	next_wave_at = time + float(w.get("next_in", 60.0))
+	storm = bool(w.get("storm", false))
+	light = clamp(float(w.get("light", light_max)), 1.0, light_max)
+	var dead := []
+	for v in w.get("dead", []):
+		dead.append(int(v))   # из JSON приходят числа с плавающей точкой
+	for ns in nests:
+		if int(ns.bridge) in dead:
+			ns.hp = 0.0
+	for b in 4:
+		if open_bridges[b] and b in dead:
+			wing_open[b] = bool(w.wing_open[b])
+			torch_lit[b] = bool(w.torch[b])
+			fire[b] = float(w.fire[b])
+
+
 func save_checkpoint() -> void:
 	if net_role == "guest":
 		return
 	for h in heroes:
 		var e := {"v": RunSave.VERSION, "floor": abyss_floor, "hero": RunSave.hero_blob(h)}
+		if h.slot == local_slot and abyss_floor == 0 and not dungeon:
+			e["world"] = world_blob()
 		checkpoint_saved.emit(h.slot, e)   # кооп: main пересылает гостям
 		if h.slot == local_slot:
 			RunSave.store(e)
@@ -740,6 +777,8 @@ func open_wing(b: int) -> void:
 		return
 	wing_open[b] = true
 	wing_pack_t[b] = 3.0
+	if abyss_floor == 0 and not dungeon:
+		save_checkpoint.call_deferred()   # чекпоинт: гнездо погашено
 	if nests_alive() == 0:
 		announce("Гнездо погашено! За ним путь во тьму: зажги костёр в конце" if nests.size() == 1 else "Все гнёзда погашены! Зажгите костры в конце крыльев")
 	else:
