@@ -1498,7 +1498,7 @@ func draw_gold_bar(gr: Rect2) -> void:
 
 
 ## Окно лавки: «Статы» (линзы) и «Предметы» (витрина, карточка вещи, подсветка сборки).
-const TIER_COL := {"base": Color(0.78, 0.74, 0.66), "craft": Color(0.45, 0.82, 1.0), "master": Color(0.78, 0.52, 1.0), "relic": Color(1.0, 0.62, 0.2)}
+const TIER_COL := {"base": Color(0.78, 0.74, 0.66), "craft": Color(0.45, 0.82, 1.0), "master": Color(0.78, 0.52, 1.0), "relic": Color(1.0, 0.62, 0.2), "abyss": Color(0.35, 0.9, 0.7), "deep": Color(0.95, 0.3, 0.45)}
 const PART_COL := Color(0.45, 0.95, 0.55)    # подсветка: из чего собирается
 const INTO_COL := Color(1.0, 0.72, 0.3)      # подсветка: во что входит
 const SHOP_BG := Color(0.075, 0.06, 0.1, 0.985)
