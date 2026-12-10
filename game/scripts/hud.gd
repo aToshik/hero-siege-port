@@ -491,6 +491,7 @@ func press(id: String) -> void:
 					else:
 						show_banner("%s: %s" % [pa.name, pa.get("desc", "")])
 		"recall": game.recall()
+		"key": game.key_use(game.local_slot)
 		"shop":
 			shop_open = not shop_open
 			menu_open = false
@@ -1064,6 +1065,7 @@ func _draw_p() -> void:
 	# «К Маяку» — внизу по центру (просьба пользователя 2026-12-09: слева сверху под панелью будут бары союзников), кулдаун как у умений
 	if not game.dungeon:
 		ability("recall", Vector2(S.x / 2.0, B - 62), 38, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall", 0, 1)
+	draw_key_button(S, B)
 	for lb in learn_badges:
 		learn_badge(lb[0], lb[1], lb[2])
 	learn_badges.clear()
@@ -2395,6 +2397,41 @@ func big_btn(id: String, r: Rect2, label: String, active: bool) -> void:
 	buttons.append({"id": id, "rect": r})
 	panel(r, 14, GOLD_HI if active else Color(GOLD, 0.5), Color(0.55, 0.38, 0.12, 0.95) if active else PANEL, 3)
 	text_c(r.get_center() + Vector2(0, 8), label, 22, INK if active else Color(INK, 0.6))
+
+
+## Ключ от лестницы Бездны: кнопка внизу по центру (носитель — «Бросить», рядом с ключом на полу — «Поднять») и строка о том, у кого он.
+func draw_key_button(S: Vector2, B: float) -> void:
+	if not game.key_on:
+		return
+	var me = game.hero_by_slot.get(game.local_slot)
+	var mine: bool = game.is_key_carrier(me)
+	var near: bool = me != null and game.key_holder < 0 and me.pos.distance_to(game.key_pos) <= game.KEY_PICK_R
+	var who := "лежит на полу"
+	if mine:
+		who = "у вас: бросьте, чтобы биться"
+	elif game.key_holder >= 0:
+		who = "несёт игрок %d" % (game.key_holder + 1)
+	text_c(Vector2(S.x / 2.0, 150), "Ключ от лестницы: " + who, 17, GOLD_HI)
+	if not (mine or near):
+		return
+	var c := Vector2(S.x / 2.0, B - 62)
+	buttons.append({"id": "key", "c": c, "r": 40.0})
+	draw_circle(c + Vector2(0, 4), 44.0, Color(0, 0, 0, 0.4))
+	draw_circle(c, 42.0, Color(0.12, 0.09, 0.15))
+	draw_circle(c, 38.0, Color(0.34, 0.27, 0.1))
+	draw_arc(c, 37.0, 0, TAU, 48, Color(GOLD_HI, 0.9), 3, true)
+	draw_key_glyph(c, 38.0, Color(1.0, 0.88, 0.4))
+	text_c(c + Vector2(0, 57), "Бросить" if mine else "Поднять", 15, INK)
+
+
+## Значок ключа: кольцо, стержень и два зубца.
+func draw_key_glyph(c: Vector2, r: float, col: Color) -> void:
+	var ring := c + Vector2(-0.3, -0.3) * r
+	draw_arc(ring, r * 0.25, 0, TAU, 24, col, 4.0, true)
+	var tip := c + Vector2(0.5, 0.5) * r
+	draw_line(ring + Vector2(0.18, 0.18) * r, tip, col, 4.0, true)
+	draw_line(c + Vector2(0.3, 0.3) * r, c + Vector2(0.5, 0.1) * r, col, 4.0, true)
+	draw_line(c + Vector2(0.45, 0.45) * r, c + Vector2(0.62, 0.28) * r, col, 4.0, true)
 
 
 func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd: float, icon: String, locked_lvl := 0, rank := 0, max_rank := 0, learn_id := "", passive := false) -> void:
