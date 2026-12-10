@@ -568,6 +568,10 @@ func _process(_delta: float) -> void:
 		fx_t -= _delta
 		if fx_t <= 0.0:
 			fx_t = 1.3
+			if fx_preview.begins_with("atk:"):   # превью авто-атаки: --fx=atk:smith
+				fx_t = 0.5
+				world.spellfx.basic_attack(fx_preview.substr(4), game.hero_pos, game.hero_pos + Vector2(230, -40))
+				return
 			var ids := fx_preview.split(",")
 			var hp3: Vector3 = world.to3(game.hero_pos)
 			world.spellfx.on_cast(ids[fx_i % ids.size()], hp3, hp3 + Vector3(5, 0, 0), 150.0)

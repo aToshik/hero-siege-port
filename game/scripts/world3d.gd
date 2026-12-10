@@ -1906,7 +1906,7 @@ func consume_fx() -> void:
 			var hero_shot: bool = shooter != null or hk != ""
 			var hc: Dictionary = HeroModels.get_cfg(shooter.key) if shooter != null else {}
 			var basic: bool = hero_shot and absf(float(f.max) - 0.12) < 0.005  # обычная атака героя
-			if basic and shooter != null and game.is_dev_build() and spellfx.basic_attack(String(shooter.key), f.a, f.b):
+			if basic and shooter != null and spellfx.basic_attack(String(shooter.key), f.a, f.b):
 				pass  # dev: эффекты авто-атаки по типу героя
 			elif basic and hc.get("melee", false):
 				spark(to3(f.b, 1.0), Color(1.0, 0.85, 0.6))  # удар клинком: искры на цели
