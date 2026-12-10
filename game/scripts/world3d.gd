@@ -2817,7 +2817,7 @@ func update_torch_lights(p: Vector3) -> void:
 		dun_torch_lights[k].position = dun_torches[idx[k]]
 
 
-## Плиты ловушек: еле заметны (альфа 0.16), сработавшая вспыхивает.
+## Плиты ловушек: почти невидимы (альфа 0.03), проявляются при подходе героя, сработавшая вспыхивает.
 var trap_nodes: Array = []
 var trap_mats := {}
 var trap_ids := Vector2.ZERO   # первая плита: сменилась — этаж другой, узлы пересоздать
@@ -2848,7 +2848,11 @@ func update_traps() -> void:
 		trap_nodes.append(q)
 	for i in trap_nodes.size():
 		var f: float = clamp(game.traps[i].flash / 1.2, 0.0, 1.0)
-		(trap_nodes[i].material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, 0.16 + 0.84 * f)
+		var near: float = 0.0
+		var lh = game.local_hero()
+		if lh != null and lh.dead <= 0.0:
+			near = 1.0 - clamp((lh.pos.distance_to(game.traps[i].pos) - 60.0) / 140.0, 0.0, 1.0)   # проявляется вблизи (60..200 px)
+		(trap_nodes[i].material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, max(0.03 + 0.67 * near * near, f))
 
 
 ## Костёр (брёвна, камни; пламя и свет в узле lit, который возвращается скрытым).
