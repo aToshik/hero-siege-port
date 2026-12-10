@@ -46,7 +46,7 @@ const LOOKS := {
 		["hips", "sphere", Vector3(0.4, 0.4, 0.4), Vector3(0.0, 0.0, -0.42), Vector3.ZERO, Color(0.12, 0.1, 0.1), 0.0],   # мешок с бомбами
 		["hips", "sphere", Vector3(0.08, 0.08, 0.08), Vector3(0.0, 0.25, -0.42), Vector3.ZERO, Color(1.0, 0.6, 0.1), 4.0]]},
 	"gunner": {"ring": Color(0.5, 0.6, 0.8), "glow": Color(1.0, 0.6, 0.2),
-		"models": [["handslot.r", "res://assets/heroes/gear/cannon.gltf", Vector3(0, 0.12, 0.1), Vector3(0, 0, 0), 1.7]],   # ручная пушка (Kenney Pirate Kit, CC0)
+		"models": [["handslot.r", "res://assets/heroes/gear/cannon.gltf", Vector3(0, 0.12, 0.1), Vector3(0, 0, 0), 1.7, "wood"]],   # ручная пушка (Kenney Pirate Kit, CC0)
 		"parts": [
 		["chest", "sphere", Vector3(0.28, 0.2, 0.28), Vector3(0.24, 0.12, 0), Vector3.ZERO, Color(0.35, 0.37, 0.45), 0.0],
 		["chest", "sphere", Vector3(0.28, 0.2, 0.28), Vector3(-0.24, 0.12, 0), Vector3.ZERO, Color(0.35, 0.37, 0.45), 0.0]]},
@@ -104,6 +104,16 @@ static func apply(n: Node, key: String) -> void:
 			for q in mn.find_children("*", "MeshInstance3D", true, false):
 				if q.position.length() > 3.0:
 					q.position = Vector3.ZERO   # в Kenney-модели корневой меш смещён
+				if m.size() > 5 and m[5] != "":   # убрать поверхность с материалом по имени (деревянный лафет)
+					var src: Mesh = q.mesh
+					var am := ArrayMesh.new()
+					for si in src.get_surface_count():
+						var sm := src.surface_get_material(si)
+						if sm and sm.resource_name == m[5]:
+							continue
+						am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, src.surface_get_arrays(si))
+						am.surface_set_material(am.get_surface_count() - 1, sm)
+					q.mesh = am
 			mn.position = m[2]
 			mn.rotation_degrees = m[3]
 			mn.scale = Vector3.ONE * m[4]
