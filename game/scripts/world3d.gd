@@ -30,6 +30,18 @@ const CREATURES := {
 	"eagle": {"beast": "eagle", "attack": "Chop", "scale": 1.0, "move": "Run"},
 }
 
+## dev: мультяшные модели Quaternius Ultimate Monsters (CC0) вместо скелетов KayKit.
+## У вида несколько обликов, облик тваре достаётся по её id (стабильно). Включается только в dev (Main.is_dev).
+const MON := "res://assets/monsters/"
+const DEV_MON := {
+	"melee": [["Orc", 0.5], ["Dino", 0.5], ["Frog", 0.5]],
+	"ranged": [["Cactoro", 0.5], ["Tribal", 0.5], ["Birb", 0.5]],
+	"wave": [["Orc_Skull", 0.7], ["Yeti", 0.7], ["Alien", 0.7]],
+	"herald": [["Demon", 0.85]],
+}
+## боссы комнат подземелья: Ржавчина, Пепел, Прилив, Тишина
+const DEV_BOSS := [["Orc_Skull", 0.8], ["Demon", 0.85], ["Yeti", 0.85], ["Alien", 0.85]]
+
 var game
 var off: PackedStringArray = []   # отладка: что выключить (fog, units, fx, labels, world)
 var hero_key := "signal"
@@ -1259,10 +1271,33 @@ func build_hero() -> void:
 			hero_anim = ap
 
 
+func dev_models() -> bool:
+	var par = game.get_parent() if game else null
+	return par != null and bool(par.get("is_dev")) and not ("--classic-models" in OS.get_cmdline_user_args())
+
+
+## Облик из подборки dev: [файл, масштаб] → конфиг твари; {} — оставить скелета.
+func dev_cfg(u) -> Dictionary:
+	var e: Array = []
+	var k: String = u.kind
+	if u is Object and game.dungeon and k == "wave" and u.size >= 30.0:
+		e = DEV_BOSS[dun_theme(u.pos)]
+	elif DEV_MON.has(k):
+		var l: Array = DEV_MON[k]
+		e = l[(u.get_instance_id() % l.size()) if u is Object else 0]
+	if e.is_empty():
+		return {}
+	return {"scene": MON + String(e[0]) + ".glb", "attack": "Punch", "scale": float(e[1]), "move": "Run" if k == "wave" else "Walk", "dev": true}
+
+
 func spawn_unit_visual(u) -> Dictionary:
 	var c: Dictionary = CREATURES.get(u.kind, CREATURES.melee)
 	if u.kind == "shadow":
 		c = shadow_cfg(u)
+	elif dev_models():
+		var dc := dev_cfg(u)
+		if not dc.is_empty():
+			c = dc
 	var n: Node3D
 	if c.has("beast"):
 		n = make_beast(String(c.beast))
@@ -1280,7 +1315,10 @@ func spawn_unit_visual(u) -> Dictionary:
 			tc = Color(0.5, 0.56, 0.66)   # бронированная: холодная сталь
 		elif uv == 2:
 			tc = Color(0.62, 0.78, 1.0)   # тронутая Мглой: бледно-голубая
-		tint(n, tc)
+		if not c.get("dev", false):
+			tint(n, tc)
+		elif uv > 0:
+			tint(n, tc.lerp(Color.WHITE, 0.45))
 		if u.kind == "shadow":
 			var srim: ShaderMaterial = rim_mat.duplicate()
 			srim.set_shader_parameter("rim_col", Color(0.75, 0.3, 1.0))
@@ -1292,8 +1330,11 @@ func spawn_unit_visual(u) -> Dictionary:
 					var om = mi.get_surface_override_material(si)
 					if om is BaseMaterial3D:
 						om.albedo_texture = tx
-	if u is Object and vkey(u) != u.kind:
-		decorate_dboss(n, dun_theme(u.pos))
+	if u is Object and vkey(u).begins_with("dboss"):
+		if c.get("dev", false):
+			tint(n, DUN_COLS[dun_theme(u.pos)].lerp(Color.WHITE, 0.55))   # новые модели: босс комнаты в её цвете
+		else:
+			decorate_dboss(n, dun_theme(u.pos))
 	var rim = null
 	var ap := anim_of(n)
 	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -1309,6 +1350,8 @@ func spawn_unit_visual(u) -> Dictionary:
 func vkey(u) -> String:
 	if u is Object and game.dungeon and u.kind == "wave" and u.size >= 30.0:
 		return "dboss%d" % dun_theme(u.pos)
+	if u is Object and DEV_MON.has(u.kind) and dev_models():
+		return "%s#%d" % [u.kind, u.get_instance_id() % DEV_MON[u.kind].size()]
 	return u.kind
 
 
@@ -1677,7 +1720,7 @@ func sync_units(delta: float) -> void:
 				fresh += 1
 			spawned += 1
 			Prof.begin("w.spawn"); units[u] = take_visual(u); Prof.end("w.spawn")
-			units[u].kind = u.kind
+			units[u].kind = vkey(u)
 			if "units" in off:
 				units[u].node.visible = false
 		var v: Dictionary = units[u]
