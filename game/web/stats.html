@@ -34,12 +34,15 @@ svg{width:100%;height:auto;display:block}
 <script>
 const q=new URLSearchParams(location.search);
 const relay=q.get('relay')||'https://mayak-relay.aa-nooker.workers.dev';
-const key=q.get('key');let ALL=[];
+const key=q.get('key');let ALL=[],VM={};
+const vname=v=>VM[v]||v;
 const $=id=>document.getElementById(id);
 const day=x=>(x.ts||'').slice(0,10);
 const pct=(a,b)=>b?Math.round(a/b*100)+'%':'—';
 const addDays=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
 function load(){
+ fetch('versions.json',{cache:'no-store'}).then(r=>r.ok?r.json():{}).catch(()=>({})).then(m=>{VM=m;load2()})}
+function load2(){
  if(q.get('demo')){ALL=demo();init();return}
  fetch(relay+'/stats'+(key?'?key='+encodeURIComponent(key):'')).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
  .then(t=>{ALL=t.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(Boolean);init()})
@@ -47,7 +50,7 @@ function load(){
 }
 function init(){
  const vs=[...new Set(ALL.map(x=>x.ver).filter(Boolean))].sort();
- $('ver').innerHTML='<option value="">Все версии</option>'+vs.map(v=>`<option>${v}</option>`).join('');
+ $('ver').innerHTML='<option value="">Все версии</option>'+vs.map(v=>`<option value="${v}">${vname(v)}</option>`).join('');
  ['ver','per','dev'].forEach(i=>$(i).onchange=draw);draw();
 }
 function bars(e,cls){const mx=Math.max(1,...e.map(x=>x[1]));return e.map(([k,v])=>`<div class="row"><i title="${k}">${k}</i><div class="tr"><div class="bar ${cls&&cls[k]||''}" style="width:${v/mx*100}%"></div></div><em>${v}</em></div>`).join('')||'<span class="empty">нет данных</span>'}
@@ -75,8 +78,8 @@ function draw(){
  const wrPts=days.map(d=>[d,Math.round(wr(runs.filter(x=>day(x)===d))*100)]).filter((p,i)=>runs.some(x=>day(x)===p[0]));
  const runPts=days.map(d=>[d,runs.filter(x=>day(x)===d).length]);
  // версии
- const vers=[...new Set(base.filter(x=>x.outcome!=='start'&&day(x)>=from).map(x=>x.ver).filter(Boolean))].sort();
- const vrows=vers.map(v=>{const a=base.filter(x=>x.outcome!=='start'&&x.ver===v&&day(x)>=from);const f=a.filter(x=>x.outcome==='lose');return `<tr><td>${v}</td><td class="num">${a.length}</td><td class="num">${Math.round(wr(a)*100)}%</td><td class="num">${avg(f.map(x=>x.wave||0)).toFixed(1)}</td><td class="num">${(avg(a.map(x=>x.sec||0))/60).toFixed(1)}</td></tr>`}).join('');
+ const vers=[...new Set(base.filter(x=>x.outcome!=='start'&&day(x)>=from).map(x=>x.ver).filter(Boolean))].sort((a,b)=>vname(a).localeCompare(vname(b),undefined,{numeric:true}));
+ const vrows=vers.map(v=>{const a=base.filter(x=>x.outcome!=='start'&&x.ver===v&&day(x)>=from);const f=a.filter(x=>x.outcome==='lose');return `<tr><td>${vname(v)}</td><td class="num">${a.length}</td><td class="num">${Math.round(wr(a)*100)}%</td><td class="num">${avg(f.map(x=>x.wave||0)).toFixed(1)}</td><td class="num">${(avg(a.map(x=>x.sec||0))/60).toFixed(1)}</td></tr>`}).join('');
  // герои
  const hs=runs.flatMap(x=>(x.hs||[]).map(h=>({...h,o:x.outcome,players:x.players})));
  const hrows=[...new Set(hs.map(h=>h.key))].map(k=>{const a=hs.filter(h=>h.key===k),s=a.filter(h=>h.players===1);return{k,n:a.length,w:wr(a),ws:s.length>=3?wr(s):null,l:avg(a.map(h=>h.lvl)),d:avg(a.map(h=>h.deaths)),g:avg(a.map(h=>h.gold||0))}}).sort((a,b)=>b.w-a.w);
@@ -136,7 +139,7 @@ function draw(){
   <div class="card"><h2>Устройства</h2>${bars(cnt(runs,x=>(x.device||'?').split(' ')[0]))}</div>
  </div>`;
 }
-function demo(){const out=[],H=['smith','weaver','bellringer','harpooner'],V=['0.5.8','0.5.9'];const now=Date.now();
+function demo(){const out=[],H=['smith','weaver','bellringer','harpooner'],V=['v0.5.8','v0.5.9'];const now=Date.now();
  for(let u=0;u<60;u++){const f=Math.floor(Math.random()*20);for(let d=f;d>=0;d--){if(d<f&&Math.random()>.35)continue;const t=new Date(now-d*864e5).toISOString();const k=1+Math.floor(Math.random()*3);for(let i=0;i<k;i++){const h=H[Math.floor(Math.random()*4)];out.push({ts:t,uid:'u'+u,outcome:'start',ver:V[Math.floor(Math.random()*2)],light_pct:Math.random()*100,items:['a']});out.push({ts:t,uid:'u'+u,ver:V[Math.floor(Math.random()*2)],light_pct:Math.random()*100,items:['a'],mode:Math.random()<.2?'coop':'solo',players:1,heroes:[h],hs:[{key:h,lvl:5+Math.floor(Math.random()*5),deaths:Math.floor(Math.random()*4),items:['lens','anvil','boots'].filter(()=>Math.random()>.4),gold:100}],outcome:['win','lose','quit'][Math.floor(Math.random()*3)],wave:1+Math.floor(Math.random()*12),sec:300+Math.random()*900,device:'touch 390x844',fps:{avg:30}})}}}return out}
 load();
 </script></main></body></html>
