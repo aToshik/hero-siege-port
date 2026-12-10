@@ -823,11 +823,11 @@ func debug_abyss(f: int) -> void:
 	ensure_dun_shop()
 	enter_abyss(f)
 	for ar in OS.get_cmdline_user_args():   # --abyss-at=key|stairs|room: поставить героев в комнату ключа, у лестницы или в первую комнату
-		if ar == "--abyss-at=key" or ar == "--abyss-at=room":
+		if ar == "--abyss-at=key" or ar == "--abyss-at=room" or ar == "--abyss-at=boss":
 			for r in abyss_run.data.rooms:
-				if String(r.kind) == ("key" if ar.ends_with("key") else "empty"):
+				if String(r.kind) == ("empty" if ar.ends_with("room") else "key"):
 					for h in heroes:
-						h.pos = r.center + Vector2(-260, 0)
+						h.pos = r.center + Vector2(-170 if ar.ends_with("boss") else -260, 0)
 					break
 	if "--abyss-unlock" in OS.get_cmdline_user_args():   # проверка спуска: лестница открыта, герои стоят у неё
 		abyss_run.unlock_stairs()

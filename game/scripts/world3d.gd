@@ -71,6 +71,7 @@ var maze_torch: OmniLight3D
 var maze_torches: Array = []   # позиции факелов этажа (Vector3)
 var maze_lights: Array = []
 var maze_light_t := 0.0
+var maze_brick: ImageTexture
 var dun_fire_nodes: Array = []
 var dun_exit_node: Node3D
 var portal_info: Array = []   # [{node, rune, fx, lamp, beam, halo}] порталы площади по слотам
@@ -2152,7 +2153,12 @@ func build_maze() -> void:
 	fl.albedo_color = Color(cfg.floor[0], cfg.floor[1], cfg.floor[2])
 	fl.roughness = 1.0
 	var wl := StandardMaterial3D.new()
-	wl.albedo_color = Color(cfg.wall[0], cfg.wall[1], cfg.wall[2])
+	wl.albedo_color = Color(cfg.wall[0], cfg.wall[1], cfg.wall[2]) * 2.2
+	wl.albedo_texture = _brick_tex()
+	wl.uv1_triplanar = true
+	wl.uv1_world_triplanar = true
+	wl.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	wl.roughness = 1.0
 	var w: int = data.w
 	var B: float = AbyssScript.BLOCK
 	var org: Vector2 = data.origin
@@ -2232,6 +2238,11 @@ func _maze_decor(data: Dictionary, cfg: Dictionary) -> void:
 	var flame_m := StandardMaterial3D.new()
 	flame_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flame_m.albedo_color = flame_col
+	var halo_m := StandardMaterial3D.new()   # мягкий ореол вокруг пламени
+	halo_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	halo_m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	halo_m.albedo_color = Color(flame_col.r, flame_col.g, flame_col.b, 0.22)
 	var cloth := StandardMaterial3D.new()
 	cloth.albedo_color = Color(cfg.wall[0] * 3.0 + 0.25, cfg.wall[1] * 1.5, cfg.wall[2] * 1.5).clamp()
 	maze_torches.clear()
@@ -2256,9 +2267,20 @@ func _maze_decor(data: Dictionary, cfg: Dictionary) -> void:
 					var br := box(Vector3(0.14, 0.5, 0.14), bracket)
 					br.position = tp - Vector3(0, 0.25, 0)
 					maze_root.add_child(br)
-					var fl := cyl(0.1, 0.2, 0.34, 6, flame_m)
-					fl.position = tp + Vector3(0, 0.12, 0)
+					var fl := cyl(0.14, 0.28, 0.55, 6, flame_m)
+					fl.position = tp + Vector3(0, 0.2, 0)
 					maze_root.add_child(fl)
+					var halo := MeshInstance3D.new()
+					var sm := SphereMesh.new()
+					sm.radius = 0.85
+					sm.height = 1.7
+					sm.radial_segments = 8
+					sm.rings = 4
+					halo.mesh = sm
+					halo.material_override = halo_m
+					halo.position = tp + Vector3(0, 0.25, 0)
+					halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					maze_root.add_child(halo)
 					maze_torches.append(tp + Vector3(-d.x, 0.4, -d.y) * Vector3(0.8, 1.0, 0.8))
 				elif r < 0.5 and props < 150:
 					props += 1
@@ -2313,6 +2335,24 @@ func _maze_decor(data: Dictionary, cfg: Dictionary) -> void:
 		maze_root.add_child(l)
 		maze_lights.append(l)
 
+
+
+## Текстура кладки (рисуется один раз): кирпичи со швами.
+func _brick_tex() -> ImageTexture:
+	if maze_brick != null:
+		return maze_brick
+	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.22, 0.22, 0.24))   # шов
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for row in 4:
+		var off := 0 if row % 2 == 0 else 16
+		for k in 3:
+			var x0 := (k * 32 + off) % 64
+			var v := 0.55 + rng.randf() * 0.35
+			img.fill_rect(Rect2i(x0 + 1, row * 16 + 1, 30, 14), Color(v, v * 0.97, v * 0.95))
+	maze_brick = ImageTexture.create_from_image(img)
+	return maze_brick
 
 
 func _maze_edge(data: Dictionary, bx: int, by: int) -> bool:
