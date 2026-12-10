@@ -1219,10 +1219,8 @@ func step_dungeon(delta: float) -> void:
 							add_text(hero_pos + Vector2(0, -34), "−%d дым" % int(d.max_hp * float(C_dun.revive.smoke_dps_frac)), Color(0.55, 0.95, 0.25))
 							fx.append({"type": "ring", "p": hero_pos, "r": 60, "t": 0.6, "max": 0.6, "col": Color(0.5, 1.0, 0.3)})
 				use_hero(local_hero())
-	if ok and n > 0 and dun_cleared >= DUN_ROOMS and is_dev_build():
-		enter_abyss()
-	elif ok and n > 0 and dun_cleared >= DUN_ROOMS:
-		finish("win", "Все боссы подземелья побеждены (финальный босс с тремя фазами впереди)")
+	if ok and n > 0 and dun_cleared >= DUN_ROOMS:
+		enter_abyss()   # победа теперь в конце Бездны (этаж 5)
 
 
 func fires_lit() -> int:

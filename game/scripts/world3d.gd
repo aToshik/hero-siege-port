@@ -1277,7 +1277,7 @@ func build_hero() -> void:
 
 func dev_models() -> bool:
 	var par = game.get_parent() if game else null
-	return par != null and bool(par.get("is_dev")) and not ("--classic-models" in OS.get_cmdline_user_args())
+	return par != null and not ("--classic-models" in OS.get_cmdline_user_args())
 
 
 ## Облик из подборки dev: [файл, масштаб] → конфиг твари; {} — оставить скелета.
