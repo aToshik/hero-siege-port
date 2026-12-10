@@ -57,6 +57,17 @@ const SPEC := {
 	"mage_amulet": {"src": "proc:mage_amulet"},
 	"sage_staff": {"src": "ADV:staff.gltf", "rot": Vector3(0, 0, -40), "tint": Color(1.1, 0.8, 1.2)},
 	"mist_cloak": {"src": "HER:Rogue_Hooded.glb", "only": ["RogueHooded_Cape"], "rot": Vector3(0, 200, 0), "tint": Color(0.7, 0.6, 1.3)},
+	# ярусы 5–6 (Бездна): те же модели, но в бирюзе/багрянце и с эмиссией
+	"abyss_hammer": {"src": "ADV:axe_2handed.gltf", "rot": Vector3(0, 0, -35), "tint": Color(0.55, 1.3, 1.1), "glow": 0.6},
+	"abyss_plate": {"src": "HER:Knight.glb", "only": ["Knight_Helmet", "Knight_HelmetVisor"], "rot": Vector3(-10, 30, 0), "tint": Color(0.5, 1.2, 1.1), "glow": 0.5},
+	"abyss_censer": {"src": "HAL:lantern_standing.gltf", "rot": Vector3(0, 30, 0), "glow": 1.8, "tint": Color(0.5, 1.3, 1.2)},
+	"abyss_fang": {"src": "ADV:axe_1handed.gltf", "rot": Vector3(0, 0, -35), "tint": Color(0.6, 1.2, 1.2), "glow": 0.6},
+	"abyss_cloak": {"src": "HER:Rogue_Hooded.glb", "only": ["RogueHooded_Cape"], "rot": Vector3(0, 200, 0), "tint": Color(0.5, 1.2, 1.0), "glow": 0.4},
+	"abyss_eye": {"src": "proc:orb_curse", "tint": Color(0.5, 1.3, 1.2), "glow": 0.8},
+	"deep_heart": {"src": "proc:heart", "tint": Color(1.3, 0.5, 0.7), "glow": 0.8},
+	"deep_mist": {"src": "proc:eye", "tint": Color(1.3, 0.5, 0.8), "glow": 0.8},
+	"deep_fang": {"src": "ADV:dagger.gltf", "rot": Vector3(0, 0, -40), "tint": Color(1.4, 0.5, 0.7), "glow": 0.8},
+	"deep_bell": {"src": "proc:bell", "tint": Color(1.3, 0.55, 0.8), "glow": 0.7},
 }
 
 var roots := {}
