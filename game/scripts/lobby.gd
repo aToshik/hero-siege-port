@@ -14,7 +14,7 @@ const HudScriptRef = preload("res://scripts/hud.gd")
 var main
 var session
 var screen := "menu"      # menu / pick / join / lobby
-var save_coop := true   # dev: в коопе входить с сохранённым героем
+var save_coop := false  # в коопе входить с сохранённым героем только по явному «да»
 var saved := {}         # dev: запись RunSave для кнопки «Продолжить»
 var pick_mode := "solo"   # solo — подтверждение начинает забег; coop — выбор в слот комнаты и «готов»
 var pick_key := ""        # кто сейчас открыт в карточке (ещё не подтверждён)
@@ -382,8 +382,8 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 			var tr := Rect2(x, sr.position.y - 34 - 6, w, 34)
 			buttons.append({"id": "save_coop", "rect": tr})
 			text_c(tr.get_center() + Vector2(0, 6), "В комнату с сохранением: " + ("да" if save_coop else "нет"), 16, DIM)
-			if main.session:
-				main.session.my_save = saved if save_coop else {}
+		if main.session:
+			main.session.my_save = saved if (save_coop and not saved.is_empty()) else {}
 	draw_colored_polygon(PackedVector2Array([pr.position + Vector2(26, h1 / 2 - 14), pr.position + Vector2(26, h1 / 2 + 14), pr.position + Vector2(50, h1 / 2)]), GOLD_HI)
 	# вторая строка: комната и вход рядом
 	var hw := (w - gap) / 2
