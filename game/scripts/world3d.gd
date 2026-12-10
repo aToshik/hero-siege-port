@@ -16,6 +16,7 @@ const ORIGIN := Vector2(640, 300)
 const ISLAND_RINGS := 6   # остров Маяка: колец шестигранников вокруг центра (было 2, потом 4)
 const BW := 1.5           # во сколько раз мосты шире первых (проходы, флаги, обрубки закрытых мостов)
 const GoreScript = preload("res://scripts/gore.gd")
+const AbyssScript = preload("res://scripts/abyss.gd")
 const SpellFxScript = preload("res://scripts/spellfx.gd")
 
 const CREATURES := {
@@ -62,6 +63,15 @@ var dun_torches: Array = []      # позиции факелов подземе�
 var dun_torch_lights: Array = []
 var dun_torch_t := 0.0
 var dun_built := false
+var maze_root: Node3D        # сцена текущего этажа Бездны
+var maze_built_id := -1
+var maze_fire: Node3D
+var maze_stairs_fx: Node3D
+var maze_torch: OmniLight3D
+var maze_torches: Array = []   # позиции факелов этажа (Vector3)
+var maze_lights: Array = []
+var maze_light_t := 0.0
+var maze_brick: ImageTexture
 var dun_fire_nodes: Array = []
 var dun_exit_node: Node3D
 var portal_info: Array = []   # [{node, rune, fx, lamp, beam, halo}] порталы площади по слотам
@@ -2056,25 +2066,28 @@ func update_world(delta: float) -> void:
 	# Лавки: круг ярче, когда свой герой может торговать
 	var me = game.local_hero()
 	if game.dungeon:
-		if not dun_built:
-			build_dungeon()
-		while dun_shops_built < game.dun_shops.size():
-			build_shop(game.dun_shops[dun_shops_built])
-			dun_shops_built += 1
-		for k in dun_fire_nodes.size():
-			dun_fire_nodes[k].visible = k < game.dun_cleared
-		dun_exit_node.visible = game.dun_cleared >= game.DUN_ROOMS
-		var smoke: bool = (game.dun_bs & 4) != 0
-		if dun_smoke and smoke != dun_smoke_on:
-			dun_smoke_on = smoke
-			dun_smoke.emitting = smoke
-		var tl = game.local_hero()
-		if tl and dun_torch:
-			dun_torch.position = to3(tl.pos, 2.2)
-			dun_torch_t -= delta
-			if dun_torch_t <= 0.0:
-				dun_torch_t = 0.4
-				update_torch_lights(to3(tl.pos))
+		if game.abyss_floor > 0:
+			update_maze(delta)
+		else:
+			if not dun_built:
+				build_dungeon()
+			while dun_shops_built < game.dun_shops.size():
+				build_shop(game.dun_shops[dun_shops_built])
+				dun_shops_built += 1
+			for k in dun_fire_nodes.size():
+				dun_fire_nodes[k].visible = k < game.dun_cleared
+			dun_exit_node.visible = game.dun_cleared >= game.DUN_ROOMS
+			var smoke: bool = (game.dun_bs & 4) != 0
+			if dun_smoke and smoke != dun_smoke_on:
+				dun_smoke_on = smoke
+				dun_smoke.emitting = smoke
+			var tl = game.local_hero()
+			if tl and dun_torch:
+				dun_torch.position = to3(tl.pos, 2.2)
+				dun_torch_t -= delta
+				if dun_torch_t <= 0.0:
+					dun_torch_t = 0.4
+					update_torch_lights(to3(tl.pos))
 	var np: int = game.n_players()
 	var tnow := Time.get_ticks_msec() * 0.001
 	for i in portal_glows.size():
@@ -2124,6 +2137,254 @@ func update_world(delta: float) -> void:
 
 ## Подземелье (по требованию, когда game.dungeon): 4 комнаты, перед каждой коридор; тёмный пол, стены,
 ## костёр в каждой комнате (горит после босса) и круг выхода (когда убиты все боссы).
+## Спуск в Бездну (dev): сцена текущего этажа; пересобирается при каждой загрузке этажа (abyss_run.built_id).
+func build_maze() -> void:
+	var run = game.abyss_run
+	var data: Dictionary = run.data
+	maze_built_id = run.built_id
+	if maze_root and is_instance_valid(maze_root):
+		maze_root.queue_free()
+	maze_root = Node3D.new()
+	add_child(maze_root)
+	var old_bp = build_parent
+	build_parent = maze_root
+	var cfg: Dictionary = run.cfg
+	var fl := StandardMaterial3D.new()
+	fl.albedo_color = Color(cfg.floor[0], cfg.floor[1], cfg.floor[2])
+	fl.roughness = 1.0
+	var wl := StandardMaterial3D.new()
+	wl.albedo_color = Color(cfg.wall[0], cfg.wall[1], cfg.wall[2]) * 2.2
+	wl.albedo_texture = _brick_tex()
+	wl.uv1_triplanar = true
+	wl.uv1_world_triplanar = true
+	wl.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	wl.roughness = 1.0
+	var w: int = data.w
+	var B: float = AbyssScript.BLOCK
+	var org: Vector2 = data.origin
+	var fn := box(Vector3(w * B / S, 0.3, w * B / S), fl)
+	fn.position = to3(org + Vector2(w, w) * B * 0.5, -0.15)
+	maze_root.add_child(fn)
+	# стены: подряд идущие блоки стены в ряду, у которых есть пол по соседству, склеиваем в одну коробку
+	for by in w:
+		var bx := 0
+		while bx < w:
+			if not _maze_edge(data, bx, by):
+				bx += 1
+				continue
+			var ex := bx
+			while ex + 1 < w and _maze_edge(data, ex + 1, by):
+				ex += 1
+			var wn := box(Vector3((ex - bx + 1) * B / S, 3.0, B / S), wl)
+			wn.position = to3(org + Vector2((bx + ex + 1) * 0.5, by + 0.5) * B, 1.3)
+			maze_root.add_child(wn)
+			bx = ex + 1
+	# комнаты: ключ — багровый пол, старт и лестница — светлее
+	for r in data.rooms:
+		var tint := Color.TRANSPARENT
+		match String(r.kind):
+			"key":
+				tint = Color(0.55, 0.12, 0.12)
+			"start":
+				tint = Color(0.5, 0.4, 0.2)
+			"stairs":
+				tint = Color(0.2, 0.4, 0.6)
+		if tint.a == 0.0 and String(r.kind) != "empty":
+			continue
+		var rm := StandardMaterial3D.new()
+		rm.albedo_color = tint if tint.a > 0.0 else Color(cfg.floor[0], cfg.floor[1], cfg.floor[2]).lightened(0.12)
+		rm.roughness = 1.0
+		var wr: Rect2 = AbyssScript.world_rect(data, r.rect)
+		var rn := box(Vector3(wr.size.x / S, 0.05, wr.size.y / S), rm)
+		rn.position = to3(wr.get_center(), 0.02)
+		maze_root.add_child(rn)
+	maze_fire = _dun_campfire(data.fire, maze_root)
+	maze_fire.visible = true
+	if not data.arena:
+		var ex2 := make_portal(Color(0.5, 0.8, 1.0), 0.0)
+		ex2.node.position = to3(data.stairs, 0.05)
+		maze_root.add_child(ex2.node)
+		maze_stairs_fx = ex2.fx
+		maze_stairs_fx.visible = false
+	else:
+		maze_stairs_fx = null
+	_maze_decor(data, cfg)
+	build_shop(run.shop)
+	if maze_torch == null:
+		maze_torch = OmniLight3D.new()
+		maze_torch.light_color = Color(1.0, 0.78, 0.5)
+		maze_torch.omni_range = 11.0
+		maze_torch.light_energy = 1.8
+		add_child(maze_torch)
+	build_parent = old_bp
+
+
+## Факелы на стенах и предметы вдоль стен, колонны в комнатах (бюджет ограничен ради телефонов).
+func _maze_decor(data: Dictionary, cfg: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(data.seed) * 13 + int(data.floor)
+	var B: float = AbyssScript.BLOCK
+	var w: int = data.w
+	var floor_i: int = int(data.floor)
+	var bracket := StandardMaterial3D.new()
+	bracket.albedo_color = Color(0.12, 0.1, 0.09)
+	var flame_col := Color(1.0, 0.62, 0.2)
+	if floor_i == 2:
+		flame_col = Color(0.5, 1.0, 0.35)
+	elif floor_i == 3:
+		flame_col = Color(0.55, 0.8, 1.0)
+	elif floor_i == 4:
+		flame_col = Color(1.0, 0.3, 0.25)
+	var flame_m := StandardMaterial3D.new()
+	flame_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_m.albedo_color = flame_col
+	var halo_m := StandardMaterial3D.new()   # мягкий ореол вокруг пламени
+	halo_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	halo_m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	halo_m.albedo_color = Color(flame_col.r, flame_col.g, flame_col.b, 0.22)
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = Color(cfg.wall[0] * 3.0 + 0.25, cfg.wall[1] * 1.5, cfg.wall[2] * 1.5).clamp()
+	maze_torches.clear()
+	var props := 0
+	var torches := 0
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for by in w:
+		for bx in w:
+			if AbyssScript.is_wall(data, bx, by):
+				continue
+			var c: Vector2 = AbyssScript.block_center(data, bx, by)
+			if c.distance_to(data.start) < B * 1.2:
+				continue
+			for d in dirs:
+				if not AbyssScript.is_wall(data, bx + d.x, by + d.y):
+					continue
+				var wp: Vector2 = c + Vector2(d) * (B * 0.5 - 14.0)   # у самой стены, внутри
+				var r := rng.randf()
+				if r < 0.22 and torches < 70:
+					torches += 1
+					var tp := to3(wp, 1.9)
+					var br := box(Vector3(0.14, 0.5, 0.14), bracket)
+					br.position = tp - Vector3(0, 0.25, 0)
+					maze_root.add_child(br)
+					var fl := cyl(0.14, 0.28, 0.55, 6, flame_m)
+					fl.position = tp + Vector3(0, 0.2, 0)
+					maze_root.add_child(fl)
+					var halo := MeshInstance3D.new()
+					var sm := SphereMesh.new()
+					sm.radius = 0.85
+					sm.height = 1.7
+					sm.radial_segments = 8
+					sm.rings = 4
+					halo.mesh = sm
+					halo.material_override = halo_m
+					halo.position = tp + Vector3(0, 0.25, 0)
+					halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					maze_root.add_child(halo)
+					maze_torches.append(tp + Vector3(-d.x, 0.4, -d.y) * Vector3(0.8, 1.0, 0.8))
+				elif r < 0.5 and props < 150:
+					props += 1
+					var pos := to3(c + Vector2(d) * (B * 0.5 - 40.0 - rng.randf() * 20.0), 0.0)
+					var rot := rng.randf() * TAU
+					match rng.randi() % 9:
+						0:
+							put("res://assets/halloween/skull.gltf", pos, 1.6, rot)
+						1:
+							put("res://assets/halloween/bone_A.gltf", pos, 1.8, rot)
+						2:
+							put("res://assets/halloween/ribcage.gltf", pos, 1.4, rot)
+						3:
+							put("res://assets/env/crate_B_small.gltf", pos, 1.5, rot)
+						4:
+							put("res://assets/env/barrel.gltf", pos, 1.4, rot)
+						5:
+							put("res://assets/env/sack.gltf", pos, 1.4, rot)
+						6:
+							var rk := put("res://assets/env/rock_single_" + ["A", "B", "C"][rng.randi() % 3] + ".gltf", pos, 0.5, rot)
+							tint(rk, Color(cfg.floor[0] * 2.5 + 0.2, cfg.floor[1] * 2.5 + 0.2, cfg.floor[2] * 2.5 + 0.2))
+						7:
+							put("res://assets/halloween/gravestone.gltf", pos, 1.3, rot)
+						_:
+							# знамя на стене
+							var bn := box(Vector3(0.9, 1.6, 0.06), cloth)
+							bn.position = to3(wp, 1.7)
+							bn.rotation.y = 0.0 if d.x == 0 else PI / 2.0
+							maze_root.add_child(bn)
+	# комнаты: колонны по углам, фонарь в центре
+	for r in data.rooms:
+		if String(r.kind) in ["start", "arena"]:
+			continue
+		var wr: Rect2 = AbyssScript.world_rect(data, r.rect)
+		for sx in [0.12, 0.88]:
+			for sy in [0.12, 0.88]:
+				var pl := put("res://assets/halloween/pillar.gltf", to3(wr.position + wr.size * Vector2(sx, sy), 0.0), 0.8, 0.0)
+				tint(pl, Color(0.4, 0.36, 0.45))
+		if String(r.kind) == "stairs":
+			put("res://assets/halloween/arch_gate.gltf", to3(r.center, 0.0), 1.0, 0.0)
+		maze_torches.append(to3(r.center, 2.2))
+	# пул огней: ходят за ближайшими к герою факелами
+	for l in maze_lights:
+		if is_instance_valid(l):
+			l.queue_free()
+	maze_lights.clear()
+	for k in 7:
+		var l := OmniLight3D.new()
+		l.light_color = flame_col.lerp(Color(1, 0.7, 0.4), 0.4)
+		l.omni_range = 8.0
+		l.light_energy = 1.6
+		maze_root.add_child(l)
+		maze_lights.append(l)
+
+
+
+## Текстура кладки (рисуется один раз): кирпичи со швами.
+func _brick_tex() -> ImageTexture:
+	if maze_brick != null:
+		return maze_brick
+	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.22, 0.22, 0.24))   # шов
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for row in 4:
+		var off := 0 if row % 2 == 0 else 16
+		for k in 3:
+			var x0 := (k * 32 + off) % 64
+			var v := 0.55 + rng.randf() * 0.35
+			img.fill_rect(Rect2i(x0 + 1, row * 16 + 1, 30, 14), Color(v, v * 0.97, v * 0.95))
+	maze_brick = ImageTexture.create_from_image(img)
+	return maze_brick
+
+
+func _maze_edge(data: Dictionary, bx: int, by: int) -> bool:
+	if not AbyssScript.is_wall(data, bx, by):
+		return false
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+		if not AbyssScript.is_wall(data, bx + d.x, by + d.y):
+			return true
+	return false
+
+
+func update_maze(delta: float) -> void:
+	var run = game.abyss_run
+	if maze_built_id != run.built_id:
+		build_maze()
+	if maze_stairs_fx:
+		maze_stairs_fx.visible = run.stairs_open
+	var a: Array = run.cfg.ambient
+	env.ambient_light_color = env.ambient_light_color.lerp(Color(a[0], a[1], a[2]), clamp(delta * 2.0, 0.0, 1.0))
+	var tl = game.local_hero()
+	if tl and maze_torch:
+		maze_torch.position = to3(tl.pos, 2.2)
+		maze_light_t -= delta
+		if maze_light_t <= 0.0 and not maze_torches.is_empty():
+			maze_light_t = 0.4
+			var hp3 := to3(tl.pos)
+			var idx: Array = range(maze_torches.size())
+			idx.sort_custom(func(x, y): return maze_torches[x].distance_squared_to(hp3) < maze_torches[y].distance_squared_to(hp3))
+			for k in mini(maze_lights.size(), idx.size()):
+				maze_lights[k].position = maze_torches[idx[k]]
+
+
 func build_dungeon() -> void:
 	dun_built = true
 	var fl := StandardMaterial3D.new()
@@ -2146,60 +2407,7 @@ func build_dungeon() -> void:
 			_dun_wall(Vector2(rs, cy + sgn * chw), Vector2(rs, cy + sgn * hw), wl)
 			if i < game.DUN_ROOMS - 1:
 				_dun_wall(Vector2(re, cy + sgn * chw), Vector2(re, cy + sgn * hw), wl)
-		# костёр комнаты: те же брёвна и камни, что у костров крыльев; пламя и свет — после босса
-		var fire_root := Node3D.new()
-		fire_root.position = to3(game.dun_fire_pos(i), 0.0)
-		add_child(fire_root)
-		var wood := StandardMaterial3D.new()
-		wood.albedo_color = Color(0.3, 0.2, 0.13)
-		for k in 4:
-			var lg := box(Vector3(2.0, 0.28, 0.28), wood)
-			lg.rotation = Vector3(0, k * PI / 4.0, 0.35 if k % 2 == 0 else -0.35)
-			lg.position.y = 0.35
-			fire_root.add_child(lg)
-		for k in 8:
-			var ang := TAU * k / 8.0
-			var rk := put("res://assets/env/rock_single_" + ["A", "B", "C"][k % 3] + ".gltf", Vector3(cos(ang) * 1.4, 0, sin(ang) * 1.4), 0.35, ang, fire_root)
-			tint(rk, Color(0.45, 0.42, 0.5))
-		var lit := Node3D.new()
-		fire_root.add_child(lit)
-		if flame_mat == null:
-			flame_mat = StandardMaterial3D.new()
-		flame_mat.albedo_color = Color(1.0, 0.55, 0.15)
-		flame_mat.emission_enabled = true
-		flame_mat.emission = Color(1.0, 0.55, 0.15)
-		flame_mat.emission_energy_multiplier = 2.5
-		flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		var flame_mi := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.0
-		cm.bottom_radius = 0.75
-		cm.height = 2.0
-		cm.radial_segments = 6
-		cm.rings = 1
-		flame_mi.mesh = cm
-		flame_mi.material_override = flame_mat
-		flame_mi.position.y = 1.2
-		flame_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		lit.add_child(flame_mi)
-		var glow_mi := MeshInstance3D.new()
-		var gpm := PlaneMesh.new()
-		gpm.size = Vector2(9.0, 9.0)
-		glow_mi.mesh = gpm
-		var glow_mat := ShaderMaterial.new()
-		glow_mat.shader = load("res://shaders/warm_glow.gdshader")
-		glow_mi.material_override = glow_mat
-		glow_mi.position.y = 0.06
-		glow_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		lit.add_child(glow_mi)
-		var fl_l := OmniLight3D.new()
-		fl_l.light_color = Color(1.0, 0.7, 0.35)
-		fl_l.omni_range = 10.0
-		fl_l.light_energy = 2.0
-		fl_l.position = Vector3(0, 1.8, 0)
-		lit.add_child(fl_l)
-		lit.visible = false
-		dun_fire_nodes.append(lit)
+		dun_fire_nodes.append(_dun_campfire(game.dun_fire_pos(i)))
 	_dun_wall(Vector2(x0, cy - chw), Vector2(x0, cy + chw), wl)
 	_dun_wall(Vector2(x0 + game.DUN_LEN, cy - hw), Vector2(x0 + game.DUN_LEN, cy + hw), wl)
 	# портал выхода: арка и водоворот (появляется, когда убиты все боссы)
@@ -2421,6 +2629,65 @@ func update_torch_lights(p: Vector3) -> void:
 	idx.sort_custom(func(a, b): return dun_torches[a].distance_squared_to(p) < dun_torches[b].distance_squared_to(p))
 	for k in dun_torch_lights.size():
 		dun_torch_lights[k].position = dun_torches[idx[k]]
+
+
+## Костёр (брёвна, камни; пламя и свет в узле lit, который возвращается скрытым).
+func _dun_campfire(fp: Vector2, parent: Node = null) -> Node3D:
+	# костёр комнаты: те же брёвна и камни, что у костров крыльев; пламя и свет — после босса
+	var fire_root := Node3D.new()
+	fire_root.position = to3(fp, 0.0)
+	(parent if parent else self).add_child(fire_root)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.3, 0.2, 0.13)
+	for k in 4:
+		var lg := box(Vector3(2.0, 0.28, 0.28), wood)
+		lg.rotation = Vector3(0, k * PI / 4.0, 0.35 if k % 2 == 0 else -0.35)
+		lg.position.y = 0.35
+		fire_root.add_child(lg)
+	for k in 8:
+		var ang := TAU * k / 8.0
+		var rk := put("res://assets/env/rock_single_" + ["A", "B", "C"][k % 3] + ".gltf", Vector3(cos(ang) * 1.4, 0, sin(ang) * 1.4), 0.35, ang, fire_root)
+		tint(rk, Color(0.45, 0.42, 0.5))
+	var lit := Node3D.new()
+	fire_root.add_child(lit)
+	if flame_mat == null:
+		flame_mat = StandardMaterial3D.new()
+	flame_mat.albedo_color = Color(1.0, 0.55, 0.15)
+	flame_mat.emission_enabled = true
+	flame_mat.emission = Color(1.0, 0.55, 0.15)
+	flame_mat.emission_energy_multiplier = 2.5
+	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var flame_mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.0
+	cm.bottom_radius = 0.75
+	cm.height = 2.0
+	cm.radial_segments = 6
+	cm.rings = 1
+	flame_mi.mesh = cm
+	flame_mi.material_override = flame_mat
+	flame_mi.position.y = 1.2
+	flame_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lit.add_child(flame_mi)
+	var glow_mi := MeshInstance3D.new()
+	var gpm := PlaneMesh.new()
+	gpm.size = Vector2(9.0, 9.0)
+	glow_mi.mesh = gpm
+	var glow_mat := ShaderMaterial.new()
+	glow_mat.shader = load("res://shaders/warm_glow.gdshader")
+	glow_mi.material_override = glow_mat
+	glow_mi.position.y = 0.06
+	glow_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lit.add_child(glow_mi)
+	var fl_l := OmniLight3D.new()
+	fl_l.light_color = Color(1.0, 0.7, 0.35)
+	fl_l.omni_range = 10.0
+	fl_l.light_energy = 2.0
+	fl_l.position = Vector3(0, 1.8, 0)
+	lit.add_child(fl_l)
+	lit.visible = false
+	return lit
+
 
 
 func _dun_box(a: Vector2, b: Vector2, y: float, h: float, m: Material) -> void:

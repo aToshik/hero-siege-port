@@ -6,7 +6,7 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 8
+const VERSION := 9
 const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone", "shadow"]
 const STATES := ["play", "win", "lose"]
 
@@ -59,6 +59,8 @@ func encode(g) -> PackedByteArray:
 	b.put_u8(STATES.find(g.state) | (0x80 if g.paused else 0) | (0x40 if g.dungeon else 0))
 	b.put_u8(g.dun_cleared)
 	b.put_u8(g.dun_bs)
+	b.put_u8(g.abyss_floor | (0x80 if g.abyss_run.stairs_open else 0))   # Спуск в Бездну: этаж и открыта ли лестница
+	b.put_u32(g.abyss_run.seed)
 	b.put_u8(g.tier)
 	b.put_u8(g.wave_n)
 	b.put_float(g.next_wave_at)
@@ -199,6 +201,9 @@ func apply(g, data: PackedByteArray) -> void:
 	g.state = STATES[clamp(sb & 0x3f, 0, 2)]
 	g.dun_cleared = b.get_u8()
 	g.dun_bs = b.get_u8()
+	var ab := b.get_u8()
+	var abs_seed := b.get_u32()
+	g.abyss_sync(ab & 0x7f, abs_seed, (ab & 0x80) != 0)
 	g.ensure_dun_shop()
 	g.tier = b.get_u8()
 	g.wave_n = b.get_u8()
