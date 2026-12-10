@@ -46,6 +46,10 @@ const LOOKS := {
 		["hips", "sphere", Vector3(0.4, 0.4, 0.4), Vector3(0.0, 0.0, -0.42), Vector3.ZERO, Color(0.12, 0.1, 0.1), 0.0],   # мешок с бомбами
 		["hips", "sphere", Vector3(0.08, 0.08, 0.08), Vector3(0.0, 0.25, -0.42), Vector3.ZERO, Color(1.0, 0.6, 0.1), 4.0]]},
 	"gunner": {"ring": Color(0.5, 0.6, 0.8), "glow": Color(1.0, 0.6, 0.2), "parts": [
+		["handslot.r", "cyl", Vector3(0.2, 0.7, 0.2), Vector3(0, 0.25, 0), Vector3.ZERO, Color(0.16, 0.16, 0.19), 0.0],   # ствол ручной пушки
+		["handslot.r", "cyl", Vector3(0.27, 0.12, 0.27), Vector3(0, 0.62, 0), Vector3.ZERO, Color(0.3, 0.3, 0.34), 0.0],   # дульный срез
+		["handslot.r", "sphere", Vector3(0.28, 0.28, 0.28), Vector3(0, -0.1, 0), Vector3.ZERO, Color(0.14, 0.14, 0.16), 0.0],   # казённик
+		["handslot.r", "box", Vector3(0.1, 0.2, 0.1), Vector3(0, -0.15, -0.2), Vector3.ZERO, Color(0.4, 0.28, 0.16), 0.0],   # рукоять
 		["chest", "sphere", Vector3(0.28, 0.2, 0.28), Vector3(0.24, 0.12, 0), Vector3.ZERO, Color(0.35, 0.37, 0.45), 0.0],
 		["chest", "sphere", Vector3(0.28, 0.2, 0.28), Vector3(-0.24, 0.12, 0), Vector3.ZERO, Color(0.35, 0.37, 0.45), 0.0]]},
 }
