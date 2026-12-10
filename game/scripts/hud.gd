@@ -911,10 +911,10 @@ func _draw_p() -> void:
 	var B: float = S.y - ins.b / uk - EDGE_B
 
 	# --- Слева сверху: Смотритель (тап — подсказка по прокачке) ---
-	var hp_r := Rect2(L, T, 300 if v2() else 350, 78 if v2() else 100)
+	var hp_r := Rect2(L, T, 300 if v2() else 350, 88 if v2() else 100)
 	panel(hp_r, 14)
 	buttons.append({"id": "help", "rect": hp_r})
-	var pc := hp_r.position + Vector2(46, 38 if v2() else 48)
+	var pc := hp_r.position + Vector2(46, 44 if v2() else 48)
 	draw_circle(pc, 38, Color(0.05, 0.04, 0.07))
 	draw_circle(pc, 34, Color(0.22, 0.32, 0.3) if main.hero_key == "signal" else Color(0.35, 0.22, 0.16))
 	portrait(pc, main.hero_key)
@@ -925,6 +925,7 @@ func _draw_p() -> void:
 	text_c(pc + Vector2(26, 33), str(game.level), 18, GOLD_HI)
 	var x0 := hp_r.position.x + 94
 	var rt_only := v2()
+	var bw_: float = 190.0 if rt_only else 214.0
 	# строка имени: справа счётчик возрождений/крестов, имя ужимается, чтобы не наезжать на него
 	var nm := String(game.C_hero.get("name", "Смотритель"))
 	var rt := ""
@@ -940,22 +941,26 @@ func _draw_p() -> void:
 	var nm_fs := 20
 	while nm_fs > 12 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nm_fs).x > nm_max:
 		nm_fs -= 1
-	if not rt_only:
+	if rt_only:
+		fit_text(Vector2(x0, T + 21), nm, 16, GOLD_HI, 150.0)
+		if rt != "":
+			text(Vector2(x0, T + 80), rt, 13, rt_col)
+	else:
 		text(Vector2(x0, T + 26), nm, nm_fs, GOLD_HI)
-	if rt != "":
-		text(Vector2(x0 + 214.0 - rt_w, T + (62 if rt_only else 26)), rt, 13, rt_col)
+		if rt != "":
+			text(Vector2(x0 + 214.0 - rt_w, T + 26), rt, 13, rt_col)
 	var hp_v: float = 0.0 if game.hero_dead > 0 else game.hero_hp / game.d.max_hp
-	gem_bar(Rect2(x0, T + (12 if rt_only else 34), 214, 26 if rt_only else 20), hp_v, Color(0.3, 0.85, 0.35))
+	gem_bar(Rect2(x0, T + (30 if rt_only else 34), bw_, 26 if rt_only else 20), hp_v, Color(0.3, 0.85, 0.35))
 	var hp_txt := ("пал · нужен крест" if game.hero_dead > 9000 else "пал · %d с" % int(ceil(game.hero_dead))) if game.hero_dead > 0 else "%d / %d" % [int(game.hero_hp), int(game.d.max_hp)]
-	text_c(Vector2(x0 + 107, T + (32 if rt_only else 50)), hp_txt, 16 if rt_only else 14, INK)
+	text_c(Vector2(x0 + bw_ / 2, T + (50 if rt_only else 50)), hp_txt, 16 if rt_only else 14, INK)
 	var xp_v: float = float(game.xp) / max(game.xp_needed(), 1)
-	gem_bar(Rect2(x0, T + (44 if rt_only else 58), 214, 8 if rt_only else 10), xp_v, Color(0.55, 0.75, 1.0))
+	gem_bar(Rect2(x0, T + (62 if rt_only else 58), bw_, 8 if rt_only else 10), xp_v, Color(0.55, 0.75, 1.0))
 	var main_stat := String(game.C_hero.get("main_stat", "power"))
 	var sx := x0
 	for st in ([] if rt_only else ["power", "agility", "radiance"]):
 		sx += stat_pill(Vector2(sx, T + 74), st, int(game.eff_stats()[st]), st == main_stat) + 6
 	# значок «?» — подсказка, что сюда можно нажать
-	var qc := Vector2(hp_r.end.x - 4, T + 4)
+	var qc := Vector2(hp_r.end.x - 20, T + 16) if rt_only else Vector2(hp_r.end.x - 4, T + 4)
 	draw_circle(qc, 13, Color(0.12, 0.09, 0.15))
 	draw_arc(qc, 13, 0, TAU, 32, GOLD_HI, 2, true)
 	text_c(qc + Vector2(0, 6), "?", 17, GOLD_HI)
@@ -963,16 +968,16 @@ func _draw_p() -> void:
 	# --- Вещи героя под панелью (тап — лавка) ---
 	var nsl := int(game.C_items.slots)
 	for i in nsl:
-		var sr := Rect2(L + i * 44, T + (86 if v2() else 108), 40, 40)
+		var sr := Rect2(L + i * 44, T + (96 if v2() else 108), 40, 40)
 		buttons.append({"id": "inv", "rect": sr})
 		item_tile(sr, game.items[i] if i < game.items.size() else "", false)
 	if game.amber > 0:
-		icon_tex("amber", Vector2(L + nsl * 44 + 14, T + (106 if v2() else 128)), 24, Color(1.0, 0.65, 0.2))
-		text(Vector2(L + nsl * 44 + 28, T + (113 if v2() else 135)), str(game.amber), 18, Color(1.0, 0.75, 0.35))
+		icon_tex("amber", Vector2(L + nsl * 44 + 14, T + (116 if v2() else 128)), 24, Color(1.0, 0.65, 0.2))
+		text(Vector2(L + nsl * 44 + 28, T + (123 if v2() else 135)), str(game.amber), 18, Color(1.0, 0.75, 0.35))
 	# Баффы и дебафы своего героя: иконки в ряд справа от вещей, тап — подсказка
 	var me = game.local_hero()
 	var fx_x: float = L + nsl * 44 + (74 if game.amber > 0 else 10)
-	fx_x = draw_effects(me, fx_x, T + (86 if v2() else 108), R - (420.0 if me and me.dark >= 1.0 else 60.0))
+	fx_x = draw_effects(me, fx_x, T + (96 if v2() else 108), R - (420.0 if me and me.dark >= 1.0 else 60.0))
 	# Тьма своего героя: видна, только когда копится (вне света Маяка)
 	if me and me.dark >= 1.0:
 		var dx: float = fx_x
@@ -993,7 +998,7 @@ func _draw_p() -> void:
 		text(Vector2(dr.position.x + 34, T + 143), tip, 13, Color(0.85, 0.78, 1.0) if lvl < 3 else Color(1.0, 0.6, 0.85))
 
 	# --- Союзники: имя-портрет и полоска здоровья, видны всем (Светоносице особенно нужны) ---
-	var ay: float = T + (134.0 if v2() else 156.0)
+	var ay: float = T + (144.0 if v2() else 156.0)
 	for oh in game.heroes:
 		if oh == me:
 			continue
