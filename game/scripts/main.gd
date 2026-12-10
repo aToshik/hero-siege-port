@@ -50,6 +50,7 @@ var force_pick := false
 var preview_pos := Vector2.ZERO
 var traps_arg := false   # -- --traps: подземелье с рядом ловушек (превью)
 var dungeon_arg := -1   # -- --dungeon=N: сразу в подземелье у коридора комнаты N (0..3), предыдущие боссы убиты
+var arena_arg := false   # -- --arena / ?arena (только dev): сразу на арену демона Бездны
 var abyss_arg := 0      # -- --abyss=N / ?abyss=N (только dev): сразу на этаж N Бездны (1..5)
 var wing_arg := false   # ?wing в адресе / -- --wing: гнёзда сразу погашены, проверка финала в крыле
 var preview_buffs := false  # превью: --buffs — набор баффов и дебафов у рамки героя (--dark=N держит Тьму)
@@ -117,6 +118,8 @@ func _ready() -> void:
 			fx_preview = a.substr(5)
 		elif a.begins_with("--cd-cap="):
 			cd_cap = float(a.substr(9))
+		elif a == "--arena":
+			arena_arg = true
 		elif a == "--wing":
 			wing_arg = true
 		elif a == "--traps":
@@ -164,6 +167,7 @@ func _ready() -> void:
 		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
 		if bool(JavaScriptBridge.eval("/[?&]new\\b/.test(location.search)", true)):
 			SessionScript.secret_on = true   # ?new=1 (только dev): открыть секретных героев (Светоносица, Минёр)
+		arena_arg = bool(JavaScriptBridge.eval("/[?&]arena\\b/.test(location.search)", true))
 		# ?dungeon=N (0..3, только dev): сразу в подземелье у коридора комнаты N, для теста
 		dungeon_arg = int(JavaScriptBridge.eval("(location.search.match(/[?&]dungeon=(\\d)/) || [0, -1])[1]", true))
 	if OS.has_feature("web") and is_dev:
@@ -173,7 +177,7 @@ func _ready() -> void:
 		preview_gold = int(JavaScriptBridge.eval("(location.search.match(/[?&]gold=(\\d+)/) || [0, -1])[1]", true))
 	if abyss_arg > 0:
 		dungeon_arg = 0
-	if dungeon_arg >= 0:   # тест подземелья: герой 20 уровня и золото на лавку
+	if dungeon_arg >= 0 or arena_arg:   # тест подземелья: герой 20 уровня и золото на лавку
 		if preview_level == 0:
 			preview_level = 20
 		if preview_gold < 0:
@@ -447,6 +451,8 @@ func start(hk := "") -> void:
 		game.debug_abyss(abyss_arg)
 	elif dungeon_arg >= 0 and game.net_role != "guest":
 		game.debug_dungeon(dungeon_arg)
+	if arena_arg and game.net_role != "guest":
+		game.enter_arena()
 	if traps_arg and game.net_role != "guest":
 		game.debug_traps()
 	if ("--abykey" in OS.get_cmdline_user_args() or (is_dev and OS.has_feature("web") and bool(JavaScriptBridge.eval("/[?&]abykey\\b/.test(location.search)", true)))) and game.net_role != "guest":

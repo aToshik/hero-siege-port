@@ -6,7 +6,7 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 10
+const VERSION := 11
 const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone", "shadow"]
 const STATES := ["play", "win", "lose"]
 
@@ -59,6 +59,16 @@ func encode(g) -> PackedByteArray:
 	b.put_u8(STATES.find(g.state) | (0x80 if g.paused else 0) | (0x40 if g.dungeon else 0))
 	b.put_u8(g.dun_cleared)
 	b.put_u8(g.dun_bs)
+	# арена Бездны: состояние демона, жаровни (прогресс; 255 — горит) и ловушки
+	b.put_u8(g.arena_bs if g.arena_on else 0)
+	if g.arena_on:
+		for br in g.arena_braz:
+			b.put_u8(255 if br.lit else int(clamp(br.p, 0.0, 0.99) * 254.0))
+		b.put_u8(g.arena_traps.size())
+		for tp in g.arena_traps:
+			b.put_16(int(round(tp.pos.x)))
+			b.put_16(int(round(tp.pos.y)))
+			b.put_u8(int(tp.kind) | (2 if tp.arm > 0.0 else 0))
 	# ключ Бездны: 0 нет, иначе 1 + слот носителя (0 — на полу)
 	b.put_u8(0 if not g.key_on else 1 + (g.key_holder + 1))
 	if g.key_on:
@@ -206,6 +216,27 @@ func apply(g, data: PackedByteArray) -> void:
 	g.state = STATES[clamp(sb & 0x3f, 0, 2)]
 	g.dun_cleared = b.get_u8()
 	g.dun_bs = b.get_u8()
+	g.arena_bs = b.get_u8()
+	g.arena_on = g.arena_bs != 0
+	if g.arena_on:
+		if g.arena_braz.size() != 4:
+			g.arena_braz = []
+			for ai in 4:
+				g.arena_braz.append({"pos": Vector2.ZERO, "p": 0.0, "lit": false})
+		var ageom: Array = g.arena_geom()
+		for bi in 4:
+			var br: Dictionary = g.arena_braz[bi]
+			br.pos = ageom[0] + Vector2.from_angle(TAU * bi / 4.0) * float(ageom[1]) * 0.88
+			var bv := b.get_u8()
+			br.lit = bv == 255
+			br.p = 1.0 if br.lit else bv / 254.0
+		var ntr := b.get_u8()
+		g.arena_traps = []
+		for ti in ntr:
+			var tx := b.get_16()
+			var ty := b.get_16()
+			var tk := b.get_u8()
+			g.arena_traps.append({"pos": Vector2(tx, ty), "kind": tk & 1, "arm": 0.5 if (tk & 2) != 0 else 0.0, "dis": 0.0})
 	var kb := b.get_u8()
 	g.key_on = kb > 0
 	g.key_holder = kb - 2 if kb > 0 else -1

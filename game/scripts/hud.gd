@@ -674,6 +674,34 @@ func panel(r: Rect2, radius := 10, border := GOLD, bg := PANEL, bw := 2) -> void
 
 
 ## Подземелье: вместо полоски Маяка — босс рядом (имя, HP, режим) или подсказка про костры.
+## Этаж 5: полоска демона, режим (невидим / виден / ярость), счёт жаровней и своё оглушение.
+func draw_arena_bar(hp_r: Rect2, R: float, T: float) -> void:
+	var gold_x := R - 58 - 300.0
+	var lw: float = min(440.0, gold_x - 12 - (hp_r.end.x + 16))
+	var lr := Rect2(clamp(get_viewport_rect().size.x / uk / 2 - lw / 2, hp_r.end.x + 16, gold_x - 12 - lw), T, lw, 70)
+	var bs: int = game.arena_bs
+	var inv: bool = (bs & 2) != 0
+	var rage: bool = (bs & 4) != 0
+	panel(lr, 14, Color(0.95, 0.4, 0.3) if rage else (GOLD_HI if inv else GOLD))
+	var boss = game.dun_boss_near(game.local_hero().pos) if game.local_hero() else null
+	text_c(Vector2(lr.get_center().x, T + 24), "Владыка Бездны", 19, GOLD_HI)
+	var frac := 1.0
+	if boss != null:
+		frac = boss.hp / max(boss.max_hp, 1.0)
+	gem_bar(Rect2(lr.position.x + 14, T + 34, lw - 28, 16), frac, Color(0.85, 0.25, 0.2) if rage else Color(0.8, 0.3, 0.25))
+	var lit := 0
+	for b in game.arena_braz:
+		if b.lit:
+			lit += 1
+	var mode := "НЕВИДИМ И НЕУЯЗВИМ · жаровни %d/4: зажгите две напротив" % lit if inv else ("ВИДЕН · бейте!" if not rage else "ЯРОСТЬ · ВИДЕН")
+	var me = game.local_hero()
+	if me != null and me.stun_t > 0.0:
+		mode = "ОГЛУШЁН"
+	elif me != null and me.slow_t > 0.0:
+		mode = "ЗАМЕДЛЕН"
+	text_c(Vector2(lr.get_center().x, T + 66), mode, 13, Color(1.0, 0.9, 0.5) if inv else Color(1.0, 0.55, 0.4))
+
+
 func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
 	var gold_x := R - 58 - 300.0
 	var lw: float = min(440.0, gold_x - 12 - (hp_r.end.x + 16))
@@ -939,7 +967,9 @@ func _draw_p() -> void:
 		ay += 42
 
 	# --- Центр: в подземелье босс (имя, HP, режим), иначе Свет Маяка ---
-	if game.dungeon:
+	if game.arena_on:
+		draw_arena_bar(hp_r, R, T)
+	elif game.dungeon:
 		draw_boss_bar(hp_r, R, T)
 	else:
 		var ratio: float = clamp(game.light / game.light_max, 0, 1)
