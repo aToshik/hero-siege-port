@@ -61,6 +61,7 @@ var lobby_layer: CanvasLayer
 var audio            # звук и настройки громкости (audio.gd)
 var relay_arg := ""
 var room_arg := ""
+var resume_save := {}     # dev: запись RunSave, с которой продолжаем забег (соло или вход в комнату)
 var coop := false         # идёт кооп-забег (хост или гость)
 var coop_players := []    # [{slot, key}]
 var coop_local := 0
@@ -174,6 +175,7 @@ func _ready() -> void:
 	session.remote_input.connect(func(slot, mv, seq): if coop and game: game.set_input(slot, mv, seq))
 	session.remote_action.connect(func(slot, a, arg): if coop and game: game.act(slot, a, arg))
 	session.snapshot.connect(func(data): if coop and game and snap: snap.apply(game, data))
+	session.save_point.connect(func(e): RunSave.store(e))   # гость: хост просит записать героя
 	session.banner.connect(func(t): if hud: hud.show_banner(t))
 	session.changed.connect(_on_session_changed)
 	lobby_layer = CanvasLayer.new()
@@ -319,7 +321,10 @@ func _on_coop_start(_seed: int) -> void:
 	for i in session.slots.size():
 		var sl: Dictionary = session.slots[i]
 		if not sl.is_empty():
-			coop_players.append({"slot": i, "key": String(sl.hero)})
+			var cp := {"slot": i, "key": String(sl.hero)}
+			if sl.has("save"):
+				cp["save"] = sl.save
+			coop_players.append(cp)
 	coop_local = session.my_slot
 	coop = true
 	picked_once = true
@@ -381,6 +386,11 @@ func start(hk := "") -> void:
 			game.announced.connect(session.send_banner)
 		else:
 			game.remote_act = session.send_action
+	elif is_dev and RunSave.valid(resume_save):
+		game.players = [{"slot": 0, "key": String(resume_save.hero.key), "save": resume_save.hero}]
+		game.resume_floor = int(resume_save.get("floor", 0))
+	game.checkpoint_saved.connect(func(slot, e): if coop and session.is_host: session.send_save(slot, e))
+	resume_save = {}
 	add_child(game)
 	stats.begin(game, relay_url())
 	game.set_meta("stats_ref", stats)
@@ -566,6 +576,17 @@ func _process(_delta: float) -> void:
 		get_viewport().get_texture().get_image().save_png(p)
 		print("shot saved ", p)
 		get_tree().quit()
+
+
+## dev: «Продолжить забег» из сохранения (соло). В коопе запись уходит в session.my_save до входа в комнату.
+func continue_run() -> void:
+	var e := RunSave.load_entry()
+	if e.is_empty() or not is_dev:
+		return
+	resume_save = e
+	picked_once = true
+	start(String(e.hero.key))
+	show_lobby(false)
 
 
 func pick(hk: String) -> void:
