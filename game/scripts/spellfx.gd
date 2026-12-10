@@ -396,10 +396,162 @@ func _process_p(delta: float) -> void:
 	update_bursts(delta)
 	update_columns(delta)
 	update_zigs(delta)
+	update_projs(delta)
 	if flash_a > 0.0:
 		flash_a = max(flash_a - delta * 2.2 * max(flash_max, 0.2), 0.0)
 		flash_rect.visible = flash_a > 0.0
 		flash_rect.modulate.a = flash_a
+
+
+# ======================= Авто-атака по типу героя (dev) =======================
+# Ближник: белый полукруг-взмах. Стрелок: стрела. Пушкарь: ядро. Маги: снаряд по стихии.
+const ATK := {
+	"signal": "arrow", "smith": "slash", "weaver": "ice", "bellringer": "brass", "harpooner": "slash",
+	"ashbearer": "fire", "mistblade": "slash", "houndmaster": "slash", "gunner": "cannon",
+	"stormcaller": "lightning", "lightbearer": "light", "sapper": "bomb",
+}
+var projs: Array = []
+var proj_pool := {}
+var proj_meshes := {}
+var proj_mats := {}
+var trail_t := 0.0
+
+
+func max_projs() -> int:
+	return 6 if mobile else 14
+
+
+func basic_attack(key: String, a: Vector2, b: Vector2) -> bool:
+	var kind: String = ATK.get(key, "")
+	if kind == "":
+		return false
+	var A: Vector3 = world.to3(a, 1.2)
+	var B: Vector3 = world.to3(b, 1.0)
+	var d := Vector3(B.x - A.x, 0, B.z - A.z)
+	var L := d.length()
+	if L < 0.01:
+		return false
+	var dir2 := Vector2(d.x, d.z) / L
+	var e: Dictionary = ELEM.get(key, ELEM.signal)
+	if kind == "slash":
+		# полукруг перед героем, повёрнутый по направлению удара
+		var c := A + Vector3(d.x, 0, d.z) / L * 0.9
+		c.y = 1.0
+		sprite("slash", c, 1.3, 2.3, Color(1, 1, 1), 0.2, {"dir": -dir2.orthogonal(), "len": 2.0, "hold": 0.2, "boost": 1.5})
+		sprite("star", B, 0.3, 0.9, Color(1, 1, 1), 0.14, {"boost": 1.4})
+		return true
+	if kind == "lightning":
+		bolt3d(A, B, e.c1, 0.16, 0.18)
+		sprite("star", B, 0.3, 1.1, e.c2, 0.18, {"spin": 5.0})
+		return true
+	if projs.size() >= max_projs():
+		return false
+	var life: float = clampf(L / 22.0, 0.1, 0.4)
+	if kind == "cannon":
+		life = clampf(L / 14.0, 0.15, 0.5)
+	var mi: MeshInstance3D = proj_get(kind)
+	var col: Color = e.c1
+	var v := {"mi": mi, "kind": kind, "a": A, "b": B, "t": life, "max": life, "col": col, "col2": e.c2}
+	projs.append(v)
+	mi.visible = true
+	mi.position = A
+	if kind == "arrow" or kind == "cannon":
+		pass
+	if kind == "cannon":
+		sprite("smoke", A + Vector3(d.x, 0, d.z) / L * 0.6, 0.4, 1.3, Color(0.7, 0.68, 0.65), 0.4, {"boost": 0.8})
+		sprite("flare", A + Vector3(d.x, 0, d.z) / L * 0.6, 0.5, 1.2, Color(1, 0.7, 0.3), 0.12)
+	return true
+
+
+func proj_get(kind: String) -> MeshInstance3D:
+	var pool: Array = proj_pool.get(kind, [])
+	if pool.size() > 0:
+		return pool.pop_back()
+	var mi := MeshInstance3D.new()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	match kind:
+		"arrow":
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.05, 0.05, 0.7)   # вдоль -Z, смотрит на цель через look_at
+			mi.mesh = bm
+			m.albedo_color = Color(1.0, 0.92, 0.65) * 1.6
+		"cannon":
+			var sm := SphereMesh.new()
+			sm.radius = 0.2
+			sm.height = 0.4
+			sm.radial_segments = 10
+			sm.rings = 5
+			mi.mesh = sm
+			m.albedo_color = Color(0.12, 0.12, 0.14)
+		_:
+			var sm2 := SphereMesh.new()
+			sm2.radius = 0.2 if kind != "bomb" else 0.16
+			sm2.height = sm2.radius * 2.0
+			sm2.radial_segments = 8
+			sm2.rings = 4
+			mi.mesh = sm2
+			m.albedo_color = Color(1, 1, 1) * 2.0
+	mi.material_override = m
+	add_child(mi)
+	return mi
+
+
+func update_projs(delta: float) -> void:
+	trail_t -= delta
+	var do_trail := trail_t <= 0.0
+	if do_trail:
+		trail_t = 0.05
+	for i in range(projs.size() - 1, -1, -1):
+		var v: Dictionary = projs[i]
+		v.t -= delta
+		var k: float = clampf(1.0 - v.t / v.max, 0.0, 1.0)
+		var P: Vector3 = (v.a as Vector3).lerp(v.b, k)
+		var arc: float = 0.0
+		if v.kind == "cannon" or v.kind == "bomb":
+			arc = 4.0 * k * (1.0 - k) * (0.9 if v.kind == "cannon" else 1.3)
+		P.y += arc
+		var mi: MeshInstance3D = v.mi
+		mi.position = P
+		if v.kind == "arrow":
+			var dd: Vector3 = (v.b as Vector3) - (v.a as Vector3)
+			if dd.length() > 0.01:
+				mi.look_at(P + dd, Vector3.UP)
+		if do_trail:
+			match String(v.kind):
+				"fire": sprite("fire", P, 0.5, 0.15, v.col, 0.3, {"boost": 1.5})
+				"ice": sprite("shard", P, 0.35, 0.1, v.col, 0.3, {"boost": 1.6})
+				"light": sprite("glow", P, 0.55, 0.15, v.col, 0.25)
+				"brass": sprite("glow", P, 0.4, 0.1, v.col, 0.2)
+				"cannon": sprite("smoke", P, 0.35, 0.9, Color(0.6, 0.58, 0.55), 0.35, {"boost": 0.7})
+				"bomb": sprite("star", P, 0.3, 0.05, v.col, 0.2)
+				"arrow": sprite("trace", P, 0.07, 0.07, Color(1, 0.95, 0.7), 0.12, {"dir": Vector2(v.b.x - v.a.x, v.b.z - v.a.z).normalized(), "len": 0.8, "boost": 1.5})
+		if v.t <= 0.0:
+			mi.visible = false
+			_pool_back(v.kind, mi)
+			projs.remove_at(i)
+			proj_hit(v)
+
+
+func _pool_back(kind: String, mi: MeshInstance3D) -> void:
+	if not proj_pool.has(kind):
+		proj_pool[kind] = []
+	proj_pool[kind].append(mi)
+
+
+func proj_hit(v: Dictionary) -> void:
+	var B: Vector3 = v.b
+	match String(v.kind):
+		"cannon":
+			sprite("flare", B, 0.5, 1.8, Color(1, 0.65, 0.25), 0.2)
+			burst("debris", B, Color(0.6, 0.55, 0.5), 0.5)
+			shake(0.06, B)
+		"fire": sprite("flame", B, 0.5, 1.5, v.col, 0.22); burst("embers", B, v.col, 0.5)
+		"ice": burst("shards", B, v.col, 0.6); sprite("star", B, 0.4, 1.2, v.col2, 0.2)
+		"light", "brass": sprite("star", B, 0.4, 1.4, v.col, 0.2, {"spin": 4.0})
+		"bomb": sprite("flare", B, 0.4, 1.4, Color(1, 0.6, 0.2), 0.18); burst("sparks", B, v.col, 0.5)
+		"arrow": sprite("star", B, 0.25, 0.7, Color(1, 0.95, 0.75), 0.12)
 
 
 # ======================= Умения =======================
