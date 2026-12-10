@@ -1504,7 +1504,7 @@ func draw_menu(r: Rect2) -> void:
 	r.size.y = h
 	menu_rect = r
 	buttons.append({"id": "menu_panel", "rect": r})
-	panel(r, 16, GOLD_HI, Color(0.11, 0.085, 0.15, 0.97), 3)
+	panel(r, 16, GOLD_HI, Color(0.08, 0.1, 0.17, 0.95) if v2() else Color(0.11, 0.085, 0.15, 0.97), 3)
 	var tx := r.end.x - 25
 	draw_colored_polygon(PackedVector2Array([Vector2(tx - 11, r.position.y + 1), Vector2(tx, r.position.y - 10), Vector2(tx + 11, r.position.y + 1)]), GOLD_HI)
 	text(r.position + Vector2(20, 38), "Пауза" if not main.coop else "Меню", 22, GOLD_HI)
@@ -1660,7 +1660,7 @@ func draw_shop(r: Rect2, main_stat: String) -> void:
 
 ## Рамка окна: тёмная плита, золотой кант, уголки-ромбы, лёгкий тёплый свет сверху.
 func shop_frame(r: Rect2) -> void:
-	draw_style_box(sbox(SHOP_BG, GOLD, 2, 16, 10), r)
+	draw_style_box(sbox(Color(0.06, 0.08, 0.14, 0.95) if v2() else SHOP_BG, Color(GOLD, 0.7) if v2() else GOLD, 2, 16, 10), r)
 	draw_style_box(sbox(Color(1.0, 0.75, 0.4, 0.05), Color.TRANSPARENT, 0, 14), Rect2(r.position + Vector2(3, 3), Vector2(r.size.x - 6, 62)))
 	draw_style_box(sbox(Color.TRANSPARENT, Color(GOLD, 0.18), 1, 12, 0, false), r.grow(-5))
 	for c in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
@@ -2277,7 +2277,7 @@ func draw_help(S: Vector2, main_stat: String) -> void:
 	var w := 820.0
 	var hh := 470.0
 	var r := Rect2(S.x / 2 - w / 2, S.y / 2 - hh / 2, w, hh)
-	panel(r, 18, GOLD, PANEL_HI, 3)
+	panel(r, 18, GOLD, Color(0.08, 0.1, 0.17, 0.94) if v2() else PANEL_HI, 3)
 	text_c(Vector2(S.x / 2, r.position.y + 44), "Как растёт %s" % String(h.get("name", "Смотритель")), 28, GOLD_HI)
 	var dd: Dictionary = game.derived_for(game.eff_stats())
 	var rows := [
