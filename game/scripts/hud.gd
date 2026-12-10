@@ -1843,6 +1843,13 @@ func item_tile(tr: Rect2, id: String, sel: bool, affordable := true, role := "",
 	draw_circle(cc + Vector2(0, tr.size.y * 0.08), tr.size.x * 0.4, Color(col, 0.16 * a))
 	draw_circle(cc + Vector2(0, tr.size.y * 0.08), tr.size.x * 0.26, Color(col, 0.14 * a))
 	var mod := Color(1, 1, 1, a) if affordable else Color(0.5, 0.46, 0.52, 0.7 * a)
+	# вещи Бездны: свои старые иконки перекрашены в цвет яруса, с пульсирующим ореолом
+	var tn := String(game.C_items.items[id].tier)
+	if tn == "abyss" or tn == "deep":
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
+		draw_arc(cc, tr.size.x * (0.44 + 0.03 * pulse), 0, TAU, 40, Color(col, (0.25 + 0.25 * pulse) * a), 3.0, true)
+		draw_circle(cc, tr.size.x * 0.34, Color(col, 0.12 * a))
+		mod = Color(mod.r * lerp(1.0, col.r, 0.45), mod.g * lerp(1.0, col.g, 0.45), mod.b * lerp(1.0, col.b, 0.45), mod.a)
 	item_icon(String(game.C_items.items[id].icon), cc, tr.size.x * 0.86, mod)
 	# рамка: подсветка сборки сильнее цвета ступени
 	var bc := Color(col, 0.75 * a)
