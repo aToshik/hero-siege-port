@@ -402,7 +402,8 @@ func draw_aim_stick() -> void:
 	var k := CANCEL_R * 0.32
 	draw_line(cc + Vector2(-k, -k), cc + Vector2(k, k), INK, 4, true)
 	draw_line(cc + Vector2(-k, k), cc + Vector2(k, -k), INK, 4, true)
-	text_c(cc + Vector2(0, CANCEL_R + 20), "Отмена", 15, INK)
+	draw_style_box(sbox(Color(0.05, 0.03, 0.08, 0.8), Color(0.9, 0.45, 0.4, 0.6), 1, 10), Rect2(cc + Vector2(-38, CANCEL_R + 6), Vector2(76, 22)))
+	text_c(cc + Vector2(0, CANCEL_R + 22), "Отмена", 14, INK)
 
 
 ## Тап по умению: не изучено, но есть очко — изучить; иначе применить.
@@ -1018,7 +1019,11 @@ func _draw_p() -> void:
 		# между панелью героя и баром золота (на узких экранах бар сжимается)
 		var gold_x := R - 58 - 300.0
 		var lw: float = min(380.0, gold_x - 12 - (hp_r.end.x + 16))
-		var lr := Rect2(clamp(S.x / 2 - lw / 2, hp_r.end.x + 16, gold_x - 12 - lw), T, lw, 70)
+		var lim: float = gold_x - 12
+		if v2() and shop_open and shop_tab != "items":
+			lim = min(lim, R - 540 - 12)
+			lw = min(lw, lim - (hp_r.end.x + 16))
+		var lr := Rect2(clamp(S.x / 2 - lw / 2, hp_r.end.x + 16, lim - lw), T, lw, 70)
 		panel(lr, 35 if v2() else 14, MIST if game.storm else GOLD, PANEL, 3 if v2() else 2)
 		lighthouse_icon(Vector2(lr.position.x + 30, T + 34), ratio)
 		gem_bar(Rect2(lr.position.x + 56, T + 12, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
@@ -1642,7 +1647,10 @@ func draw_shop(r: Rect2, main_stat: String) -> void:
 		panel(rbn, 12, GOLD_HI if rok else Color(GOLD, 0.3), Color(0.55, 0.38, 0.12, 0.97) if rok else Color(0, 0, 0, 0.3), 2)
 		text_c(Vector2(rbn.get_center().x, rbn.position.y + 22), "+%d света" % int(rp[0]), 16, INK if rok else Color(INK, 0.5))
 		text_c(Vector2(rbn.get_center().x, rbn.position.y + 42), "%d зол." % int(rp[1]), 14, GOLD_HI if game.gold >= int(rp[1]) else Color(1.0, 0.6, 0.5, 0.8))
-	text_c(Vector2(r.get_center().x, r.end.y - 14), "Линза: +%d к стату (основному +%d) · каждая следующая дороже · куплено %d" % [int(game.C_lens.amount), int(game.C_lens.amount_main), int(game.H.lenses)], 13, Color(INK, 0.55))
+	if v2() and not game.at_shop():
+		text_c(Vector2(r.get_center().x, r.end.y - 14), "Серые кнопки: подойдите к лавке на площади", 14, Color(1.0, 0.6, 0.5, 0.95))
+	else:
+		text_c(Vector2(r.get_center().x, r.end.y - 14), "Линза: +%d к стату (основному +%d) · каждая следующая дороже · куплено %d" % [int(game.C_lens.amount), int(game.C_lens.amount_main), int(game.H.lenses)], 13, Color(INK, 0.55))
 
 
 ## Рамка окна: тёмная плита, золотой кант, уголки-ромбы, лёгкий тёплый свет сверху.
@@ -2188,8 +2196,9 @@ func shop_row(r: Rect2, st: String, is_main: bool) -> void:
 	if ok:
 		text_c(Vector2(br.get_center().x, br.position.y + 31), "+%d" % pv[0], 24, INK)
 	elif pv[0] > 0:
-		text_c(Vector2(br.get_center().x, br.position.y + 24), "+%d" % pv[0], 20, Color(INK, 0.5))
-		text_c(Vector2(br.get_center().x, br.position.y + 44), "к лавке", 13, Color(1.0, 0.6, 0.5, 0.9))
+		text_c(Vector2(br.get_center().x, br.position.y + 28), "+%d" % pv[0], 20, Color(INK, 0.5))
+		if not v2():
+			text_c(Vector2(br.get_center().x, br.position.y + 44), "к лавке", 13, Color(1.0, 0.6, 0.5, 0.9))
 	else:
 		text_c(Vector2(br.get_center().x, br.position.y + 28), "мало золота", 14, Color(INK, 0.5))
 	var ct := str(cost)
@@ -2314,10 +2323,10 @@ func draw_skills(S: Vector2) -> void:
 		if a.slot == "passive":
 			lst.append(a)
 	var w: float = min(880.0, S.x - 40)
-	var row_h := 92.0
+	var row_h := 116.0 if v2() else 92.0
 	var hh: float = 76 + lst.size() * row_h + 30
 	var r := Rect2(S.x / 2 - w / 2, max(8.0, S.y / 2 - hh / 2), w, hh)
-	panel(r, 18, GOLD, PANEL_HI, 3)
+	panel(r, 18, GOLD, Color(0.08, 0.1, 0.17, 0.94) if v2() else PANEL_HI, 3)
 	text_c(Vector2(S.x / 2, r.position.y + 44), "Умения: %s" % String(game.C_hero.get("name", "Смотритель")), 28, GOLD_HI)
 	var slot_names := {"q": "1-е", "w": "2-е", "e": "3-е", "ult": "Ульта", "passive": "Пассивка"}
 	var y := r.position.y + 70
@@ -2327,6 +2336,10 @@ func draw_skills(S: Vector2) -> void:
 		var rr := Rect2(r.position.x + 20, y, w - 40, row_h - 8)
 		var is_ult: bool = a.slot == "ult"
 		panel(rr, 12, Color(0.78, 0.55, 1.0, 0.8) if is_ult else Color(GOLD, 0.35), PANEL, 2)
+		if v2():
+			skill_row_v2(rr, a, rk, mr, is_ult, ab, slot_names)
+			y += row_h
+			continue
 		var ic := rr.position + Vector2(42, rr.size.y / 2)
 		draw_circle(ic, 32, Color(0.25, 0.19, 0.3))
 		icon_tex(String(a.get("icon", a.type)), ic, 40, Color(1.0, 0.9, 0.62) if rk > 0 else Color(0.7, 0.68, 0.7, 0.6))
@@ -2350,6 +2363,68 @@ func draw_skills(S: Vector2) -> void:
 			fit_text(Vector2(x, rr.position.y + 52 + li * 21), lines[li], 16, INK, rr.end.x - 14 - x)
 		y += row_h
 	text_c(Vector2(S.x / 2, r.end.y - 12), "Нажмите, чтобы закрыть · долгое нажатие на умение тоже открывает это окно", 14, Color(INK, 0.5))
+
+
+func sk_val(a: Dictionary, key: String, rk: int):
+	var v = a.get(key)
+	if v is Array:
+		return v[clampi(max(rk, 1) - 1, 0, v.size() - 1)] if v.size() > 0 else 0
+	return v
+
+
+func skill_row_v2(rr: Rect2, a: Dictionary, rk: int, mr: int, is_ult: bool, ab, slot_names: Dictionary) -> void:
+	var col := Color(0.78, 0.55, 1.0) if is_ult else GOLD
+	var ic := rr.position + Vector2(46, 38)
+	draw_circle(ic, 32, Color(0.2, 0.17, 0.28))
+	icon_tex(String(a.get("icon", a.type)), ic, 40, Color(1.0, 0.9, 0.62) if rk > 0 else Color(0.7, 0.68, 0.7, 0.6))
+	draw_arc(ic, 32, 0, TAU, 40, col, 2, true)
+	for k in mr:
+		draw_circle(Vector2(ic.x + (k - (mr - 1) / 2.0) * 12, ic.y + 42), 3.5, GOLD_HI if k < rk else Color(0, 0, 0, 0.55))
+	var x := rr.position.x + 94
+	var xr := rr.end.x - 16
+	text(Vector2(x, rr.position.y + 28), String(a.name), 21, GOLD_HI)
+	var nw := font.get_string_size(String(a.name), HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
+	var tg := String(slot_names.get(a.slot, ""))
+	var tgw := font.get_string_size(tg, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16
+	var tr := Rect2(x + nw + 12, rr.position.y + 11, tgw, 22)
+	draw_style_box(sbox(Color(col, 0.18), Color(col, 0.6), 1, 11), tr)
+	text_c(tr.get_center() + Vector2(0, 5), tg, 13, col.lightened(0.3))
+	# справа: когда следующий ранг
+	var nxt := ""
+	if rk <= 0:
+		nxt = "изучить с %d ур." % ab.req_level(a, 1)
+	elif rk < mr:
+		nxt = "ранг %d с %d ур." % [rk + 1, ab.req_level(a, rk + 1)]
+	else:
+		nxt = "макс. ранг"
+	var nxw := font.get_string_size(nxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	text(Vector2(xr - nxw, rr.position.y + 28), nxt, 14, Color(INK, 0.6) if rk > 0 else GOLD_HI)
+	# чипы с цифрами
+	var chips := []
+	if float(a.get("cd", 0.0)) > 0.0:
+		chips.append(["КД %s с" % num(ab.cooldown(a)), Color(0.75, 0.85, 1.0)])
+	if a.has("dmg") and a.slot != "passive" or a.has("dmg"):
+		var pw: float = ab.power_of(a) if rk > 0 else 0.0
+		chips.append(["урон %d" % int(pw) if rk > 0 else "урон с изучением", Color(1.0, 0.65, 0.5)])
+	if a.has("chance"):
+		chips.append(["шанс %d%%" % int(float(sk_val(a, "chance", rk)) * 100), Color(0.7, 1.0, 0.7)])
+	for kv in [["radius", "радиус %d", 1.0, Color(0.8, 0.8, 0.9)], ["range", "дальн. %d", 1.0, Color(0.8, 0.8, 0.9)], ["stun", "оглуш. %s с", 0.0, Color(1.0, 0.9, 0.5)], ["slow", "замедл. %s%%", 100.0, Color(0.6, 0.85, 1.0)], ["taunt", "провокация %s с", 0.0, Color(1.0, 0.8, 0.6)], ["armor", "броня +%d", 1.0, Color(0.8, 0.8, 0.9)], ["haste", "темп +%s%%", 100.0, Color(0.7, 1.0, 0.7)], ["dur", "длит. %s с", 0.0, Color(0.8, 0.8, 0.9)]]:
+		if a.has(kv[0]):
+			var v = sk_val(a, kv[0], rk)
+			var vs: String = (kv[1] % int(v)) if kv[2] == 1.0 else (kv[1] % num(float(v) * (kv[2] if kv[2] > 0.0 else 1.0), 1))
+			chips.append([vs, kv[3]])
+	var cx := x
+	for ch in chips:
+		var cw: float = font.get_string_size(ch[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 18
+		if cx + cw > xr:
+			break
+		var cr := Rect2(cx, rr.position.y + 38, cw, 24)
+		draw_style_box(sbox(Color(0, 0, 0, 0.3), Color(ch[1], 0.5), 1, 12), cr)
+		text_c(cr.get_center() + Vector2(0, 5), ch[0], 14, ch[1])
+		cx += cw + 6
+	var lines := wrap_lines(String(a.get("desc", "")), 16, xr - x, 2)
+	for li in lines.size():
+		fit_text(Vector2(x, rr.position.y + 80 + li * 18), lines[li], 15, INK, xr - x)
 
 
 ## Перенос по словам в max_lines строк (последняя ужимается шрифтом через многоточие не нужна: описания короткие).
