@@ -667,7 +667,16 @@ func sbox(bg: Color, border: Color, bw: int, radius: int, shadow := 0, draw_cent
 	return sb_cache[key]
 
 
+## Новый вид HUD (dev): стекло и тонкая латунь, золото только у важного.
+func v2() -> bool:
+	return main.is_dev
+
+
 func panel(r: Rect2, radius := 10, border := GOLD, bg := PANEL, bw := 2) -> void:
+	if v2():
+		var a: float = bg.a
+		draw_style_box(sbox(Color(bg.r * 0.8, bg.g * 0.9, bg.b * 1.2, min(a, 0.72)), Color(border, 0.55 if bw <= 2 else 0.95), 1 if bw <= 2 else 2, radius, 4), r)
+		return
 	draw_style_box(sbox(bg, border, bw, radius, 6), r)
 	# внутренний тонкий кант
 	draw_style_box(sbox(Color.TRANSPARENT, Color(border, 0.25), 1, max(radius - 3, 0), 0, false), r.grow(-4))
@@ -783,7 +792,7 @@ func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
 
 
 func gem_bar(r: Rect2, v: float, col: Color, back := Color(0.05, 0.04, 0.07)) -> void:
-	draw_style_box(sbox(back, Color(GOLD, 0.8), 2, int(r.size.y / 2)), r)
+	draw_style_box(sbox(back, Color(GOLD, 0.35 if v2() else 0.8), 1 if v2() else 2, int(r.size.y / 2)), r)
 	var w: float = (r.size.x - 6) * clamp(v, 0.0, 1.0)
 	if w > 2:
 		draw_style_box(sbox(col, col, 0, int((r.size.y - 6) / 2)), Rect2(r.position + Vector2(3, 3), Vector2(w, r.size.y - 6)))
@@ -901,10 +910,10 @@ func _draw_p() -> void:
 	var B: float = S.y - ins.b / uk - EDGE_B
 
 	# --- Слева сверху: Смотритель (тап — подсказка по прокачке) ---
-	var hp_r := Rect2(L, T, 350, 100)
+	var hp_r := Rect2(L, T, 300 if v2() else 350, 78 if v2() else 100)
 	panel(hp_r, 14)
 	buttons.append({"id": "help", "rect": hp_r})
-	var pc := hp_r.position + Vector2(46, 48)
+	var pc := hp_r.position + Vector2(46, 38 if v2() else 48)
 	draw_circle(pc, 38, Color(0.05, 0.04, 0.07))
 	draw_circle(pc, 34, Color(0.22, 0.32, 0.3) if main.hero_key == "signal" else Color(0.35, 0.22, 0.16))
 	portrait(pc, main.hero_key)
@@ -914,6 +923,7 @@ func _draw_p() -> void:
 	draw_arc(pc + Vector2(26, 26), 15, 0, TAU, 32, GOLD_HI, 2, true)
 	text_c(pc + Vector2(26, 33), str(game.level), 18, GOLD_HI)
 	var x0 := hp_r.position.x + 94
+	var rt_only := v2()
 	# строка имени: справа счётчик возрождений/крестов, имя ужимается, чтобы не наезжать на него
 	var nm := String(game.C_hero.get("name", "Смотритель"))
 	var rt := ""
@@ -929,18 +939,19 @@ func _draw_p() -> void:
 	var nm_fs := 20
 	while nm_fs > 12 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nm_fs).x > nm_max:
 		nm_fs -= 1
-	text(Vector2(x0, T + 26), nm, nm_fs, GOLD_HI)
+	if not rt_only:
+		text(Vector2(x0, T + 26), nm, nm_fs, GOLD_HI)
 	if rt != "":
-		text(Vector2(x0 + 214.0 - rt_w, T + 26), rt, 13, rt_col)
+		text(Vector2(x0 + 214.0 - rt_w, T + (62 if rt_only else 26)), rt, 13, rt_col)
 	var hp_v: float = 0.0 if game.hero_dead > 0 else game.hero_hp / game.d.max_hp
-	gem_bar(Rect2(x0, T + 34, 214, 20), hp_v, Color(0.3, 0.85, 0.35))
+	gem_bar(Rect2(x0, T + (12 if rt_only else 34), 214, 26 if rt_only else 20), hp_v, Color(0.3, 0.85, 0.35))
 	var hp_txt := ("пал · нужен крест" if game.hero_dead > 9000 else "пал · %d с" % int(ceil(game.hero_dead))) if game.hero_dead > 0 else "%d / %d" % [int(game.hero_hp), int(game.d.max_hp)]
-	text_c(Vector2(x0 + 107, T + 50), hp_txt, 14, INK)
+	text_c(Vector2(x0 + 107, T + (32 if rt_only else 50)), hp_txt, 16 if rt_only else 14, INK)
 	var xp_v: float = float(game.xp) / max(game.xp_needed(), 1)
-	gem_bar(Rect2(x0, T + 58, 214, 10), xp_v, Color(0.55, 0.75, 1.0))
+	gem_bar(Rect2(x0, T + (44 if rt_only else 58), 214, 8 if rt_only else 10), xp_v, Color(0.55, 0.75, 1.0))
 	var main_stat := String(game.C_hero.get("main_stat", "power"))
 	var sx := x0
-	for st in ["power", "agility", "radiance"]:
+	for st in ([] if rt_only else ["power", "agility", "radiance"]):
 		sx += stat_pill(Vector2(sx, T + 74), st, int(game.eff_stats()[st]), st == main_stat) + 6
 	# значок «?» — подсказка, что сюда можно нажать
 	var qc := Vector2(hp_r.end.x - 4, T + 4)
@@ -951,16 +962,16 @@ func _draw_p() -> void:
 	# --- Вещи героя под панелью (тап — лавка) ---
 	var nsl := int(game.C_items.slots)
 	for i in nsl:
-		var sr := Rect2(L + i * 44, T + 108, 40, 40)
+		var sr := Rect2(L + i * 44, T + (86 if v2() else 108), 40, 40)
 		buttons.append({"id": "inv", "rect": sr})
 		item_tile(sr, game.items[i] if i < game.items.size() else "", false)
 	if game.amber > 0:
-		icon_tex("amber", Vector2(L + nsl * 44 + 14, T + 128), 24, Color(1.0, 0.65, 0.2))
-		text(Vector2(L + nsl * 44 + 28, T + 135), str(game.amber), 18, Color(1.0, 0.75, 0.35))
+		icon_tex("amber", Vector2(L + nsl * 44 + 14, T + (106 if v2() else 128)), 24, Color(1.0, 0.65, 0.2))
+		text(Vector2(L + nsl * 44 + 28, T + (113 if v2() else 135)), str(game.amber), 18, Color(1.0, 0.75, 0.35))
 	# Баффы и дебафы своего героя: иконки в ряд справа от вещей, тап — подсказка
 	var me = game.local_hero()
 	var fx_x: float = L + nsl * 44 + (74 if game.amber > 0 else 10)
-	fx_x = draw_effects(me, fx_x, T + 108, R - (420.0 if me and me.dark >= 1.0 else 60.0))
+	fx_x = draw_effects(me, fx_x, T + (86 if v2() else 108), R - (420.0 if me and me.dark >= 1.0 else 60.0))
 	# Тьма своего героя: видна, только когда копится (вне света Маяка)
 	if me and me.dark >= 1.0:
 		var dx: float = fx_x
@@ -981,7 +992,7 @@ func _draw_p() -> void:
 		text(Vector2(dr.position.x + 34, T + 143), tip, 13, Color(0.85, 0.78, 1.0) if lvl < 3 else Color(1.0, 0.6, 0.85))
 
 	# --- Союзники: имя-портрет и полоска здоровья, видны всем (Светоносице особенно нужны) ---
-	var ay: float = T + 156.0
+	var ay: float = T + (134.0 if v2() else 156.0)
 	for oh in game.heroes:
 		if oh == me:
 			continue
@@ -1008,10 +1019,10 @@ func _draw_p() -> void:
 		var gold_x := R - 58 - 300.0
 		var lw: float = min(380.0, gold_x - 12 - (hp_r.end.x + 16))
 		var lr := Rect2(clamp(S.x / 2 - lw / 2, hp_r.end.x + 16, gold_x - 12 - lw), T, lw, 70)
-		panel(lr, 14, MIST if game.storm else GOLD)
+		panel(lr, 35 if v2() else 14, MIST if game.storm else GOLD, PANEL, 3 if v2() else 2)
 		lighthouse_icon(Vector2(lr.position.x + 30, T + 34), ratio)
 		gem_bar(Rect2(lr.position.x + 56, T + 12, lw - 72, 22), ratio, Color(1.0, 0.8, 0.35) if not game.storm else Color(0.85, 0.45, 1.0))
-		text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 29), "%d" % int(game.light), 15, Color(0.15, 0.08, 0.02) if ratio > 0.5 else INK)
+		text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 29), "%d" % int(game.light), 18 if v2() else 15, Color(0.15, 0.08, 0.02) if ratio > 0.5 else INK)
 		var to_wave: float = game.next_wave_at - game.time
 		var sub := "%s · угроза %d · волна %d через %s" % [game.fmt_time(game.time), game.tier, game.wave_n + 1, game.fmt_time(ceil(to_wave))]
 		if game.storm:
@@ -1026,7 +1037,7 @@ func _draw_p() -> void:
 				sub = "Тень · победи её, и костёр загорится"
 			else:
 				sub = "Тёмный путь · зажги костёр в конце" if not game.torch_lit[wb] else "Факел горит · дальше костёр"
-		text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 58), sub, 16, MIST.lightened(0.4) if game.storm else INK)
+		text_c(Vector2(lr.position.x + 56 + (lw - 72) / 2, T + 58), sub, 18 if v2() else 16, MIST.lightened(0.4) if game.storm else INK)
 		# Тень своего крыла: полоса здоровья под Маяком; щит во тьме — серая рамка, на свету — яркая
 		for su in game.enemies:
 			if su.kind == "shadow" and su.bridge == wb:
@@ -1101,7 +1112,12 @@ func _draw_p() -> void:
 		learn_badge(lb[0], lb[1], lb[2])
 	learn_badges.clear()
 	if ab_l.points > 0 and ab_l.any_learnable():
-		text_c(C + Vector2(-150, -300), "Очки навыков: %d" % ab_l.points, 18, GOLD_HI)
+		if v2():
+			var pr3 := Rect2(C + Vector2(-292, -318), Vector2(128, 36))
+			panel(pr3, 18, GOLD_HI, PANEL, 3)
+			text_c(pr3.get_center() + Vector2(0, 6), "+%d очков" % ab_l.points, 18, GOLD_HI)
+		else:
+			text_c(C + Vector2(-150, -300), "Очки навыков: %d" % ab_l.points, 18, GOLD_HI)
 	cancel_c = C + Vector2(10, -270)
 	draw_aim_stick()
 
@@ -1564,7 +1580,7 @@ func draw_gold_bar(gr: Rect2) -> void:
 		icon_tex("upgrade", pr.position + Vector2(18, 16), 22, Color(0.75, 1.0, 0.65))
 		text(pr.position + Vector2(34, 22), "Улучшить", 16, INK)
 		draw_circle(Vector2(pr.end.x - 2, pr.position.y + 2), 5 + 1.5 * pulse, Color(0.6, 1.0, 0.5))
-	else:
+	elif not v2():
 		draw_style_box(sbox(Color(0, 0, 0, 0.25), Color(GOLD, 0.35), 1, 16), pr)
 		icon_tex("upgrade", pr.position + Vector2(18, 16), 22, Color(INK, 0.45))
 		text(pr.position + Vector2(34, 22), "Улучшить", 16, Color(INK, 0.45))
@@ -2483,14 +2499,16 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 		draw_circle(c, r, Color(0, 0, 0, 0.5))
 		text_c(c + Vector2(0, 7), "ур. %d" % locked_lvl, 19 if r < 60 else 22, Color(INK, 0.85))
 		draw_arc(c, r, 0, TAU, 64, Color(GOLD, 0.35), 3, true)
-		text_c(c + Vector2(0, r + 19), label, 15, Color(INK, 0.6))
+		if not v2():
+			text_c(c + Vector2(0, r + 19), label, 15, Color(INK, 0.6))
 		return
 	if rank == 0:
 		# ещё не изучено, но можно: тусклая иконка, «+» горит сверху
 		icon_tex(icon, c, r * 1.15, Color(0.75, 0.72, 0.7, 0.55))
 		draw_circle(c, r, Color(0, 0, 0, 0.35))
 		draw_arc(c, r, 0, TAU, 64, Color(GOLD, 0.5), 3, true)
-		text_c(c + Vector2(0, r + 19), label, 15, Color(INK, 0.75))
+		if not v2():
+			text_c(c + Vector2(0, r + 19), label, 15, Color(INK, 0.75))
 		return
 	if max_rank > 0:
 		for k in max_rank:
@@ -2502,7 +2520,8 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 	var ready := cd_left <= 0
 	if passive:
 		draw_arc(c, r, 0, TAU, 48, Color(GOLD, 0.7), 3, true)
-		text_c(c + Vector2(0, r + 17), label, 13, Color(INK, 0.85))
+		if not v2():
+			text_c(c + Vector2(0, r + 17), label, 13, Color(INK, 0.85))
 		return
 	# кулдаун как в мобильных MOBA: тёмный сектор убывает по часовой, по краю бежит светлая стрелка,
 	# секунды в центре (последнюю — с десятыми), в момент готовности вспышка и расходящееся кольцо
@@ -2534,7 +2553,8 @@ func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd
 		var k := 1.0 - ft / 0.5
 		draw_circle(c, r, Color(1.0, 0.95, 0.75, 0.55 * k * k))
 		draw_arc(c, r + 4 + ft * 50, 0, TAU, 64, Color(GOLD_HI, k), 5 * k + 1, true)
-	text_c(c + Vector2(0, r + 19), label, 15, INK)
+	if not v2():
+		text_c(c + Vector2(0, r + 19), label, 15, INK)
 
 
 ## Точка на дуге вокруг кнопки атаки: угол в градусах от «влево» (0) по часовой вверх (90 — прямо вверх).
