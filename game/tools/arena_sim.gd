@@ -25,7 +25,10 @@ func _process(delta):
 		return false
 	if not entered:
 		entered = true
-		g.enter_arena()
+		if "--abyss" in OS.get_cmdline_user_args():
+			g.debug_abyss(5)   # этаж 5 каркаса Бездны (модуль abyss_arena)
+		else:
+			g.enter_arena()
 		for h in g.heroes:
 			g.use_hero(h)
 			g.level = 20
