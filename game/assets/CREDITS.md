@@ -53,3 +53,6 @@
 
 ## Монстры (dev): Quaternius — Ultimate Monsters
 CC0 (общественное достояние), https://quaternius.com. Лежат в `assets/monsters/`, собраны `tools/monsters_build.py` (текстура 256, только нужные клипы). Показываются только в dev (Main.is_dev), отключить: `--classic-models`.
+
+## Пушка Канонира: Kenney Pirate Kit
+CC0, https://kenney.nl, `assets/heroes/gear/cannon.gltf` (подвешивается в `hero_look.gd`).

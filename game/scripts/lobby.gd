@@ -30,6 +30,7 @@ var stage: SubViewport    # живая модель героя для карто
 var icons := {}
 var fake_code := ""
 
+const VERSION_TAG := "__VERSION__"   # workflow подставляет номер из game/VERSION
 const LETTERS := "ABCDEFGHJKLMNPQRSTUVWXYZ"
 const GOLD := Color(0.86, 0.69, 0.36)
 const GOLD_HI := Color(1.0, 0.88, 0.55)
@@ -308,7 +309,16 @@ func _draw() -> void:
 ## Арт «по cover»: заполняет экран без полос, лишнее обрезается по краям.
 ## В меню арт яркий, на остальных экранах притушен, чтобы читался текст.
 func draw_background(full: Vector2) -> void:
-	if keyart == null:
+	if keyart == null or (main and main.menu_live and main.world):
+		if screen != "menu" or keyart == null:
+			draw_rect(Rect2(Vector2.ZERO, full), Color(0.04, 0.02, 0.07, 0.72 if screen == "menu" else 0.8))
+		if screen == "menu":
+			vignette(full)
+		if screen == "menu" and keyart != null:
+			grad_h(Rect2(full.x * 0.55, 0, full.x * 0.45, full.y), Color(0.03, 0.02, 0.06, 0.0), Color(0.03, 0.02, 0.06, 0.8))
+			grad_h(Rect2(0, 0, full.x * 0.55, full.y * 0.4), Color(0.03, 0.02, 0.06, 0.55), Color(0.03, 0.02, 0.06, 0.0))
+		return
+	if false:
 		draw_rect(Rect2(Vector2.ZERO, full), Color(0.04, 0.02, 0.07, 0.72))
 		return
 	var ts := keyart.get_size()
@@ -322,6 +332,15 @@ func draw_background(full: Vector2) -> void:
 		grad_h(Rect2(0, 0, full.x * 0.55, full.y * 0.4), Color(0.03, 0.02, 0.06, 0.55), Color(0.03, 0.02, 0.06, 0.0))
 	else:
 		draw_rect(Rect2(Vector2.ZERO, full), Color(0.04, 0.02, 0.07, 0.8))
+
+
+## Виньетка: тёмные края и низ, чтобы взгляд шёл к Маяку и кнопкам
+func vignette(full: Vector2) -> void:
+	var d := Color(0.02, 0.0, 0.05)
+	grad_v(Rect2(0, 0, full.x, full.y * 0.22), Color(d, 0.85), Color(d, 0.0))
+	grad_v(Rect2(0, full.y * 0.62, full.x, full.y * 0.38), Color(d, 0.0), Color(d, 0.9))
+	grad_h(Rect2(0, 0, full.x * 0.12, full.y), Color(d, 0.6), Color(d, 0.0))
+	grad_h(Rect2(full.x * 0.82, 0, full.x * 0.18, full.y), Color(d, 0.0), Color(d, 0.45))
 
 
 func grad_v(r: Rect2, top: Color, bottom: Color) -> void:
@@ -339,18 +358,16 @@ var confirm_exit := false
 func draw_menu(S: Vector2, box: Rect2) -> void:
 	# Название слева сверху, над небом арта; кнопки справа внизу, герои и Маяк остаются открыты
 	var tp := box.position + Vector2(6, 62)
-	text(tp, "Beacon Hero Siege", 58, GOLD_HI)
-	var lw: float = font.get_string_size("Beacon Hero Siege", HORIZONTAL_ALIGNMENT_LEFT, -1, 58).x
-	draw_line(tp + Vector2(2, 16), tp + Vector2(lw, 16), Color(GOLD, 0.7), 2, true)
-	for dx in [-1, 1]:
-		var c := tp + Vector2(lw / 2 + dx * (lw / 2 + 0), 16)
-		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6), c + Vector2(6, 0), c + Vector2(0, 6), c + Vector2(-6, 0)]), GOLD_HI)
-	text(tp + Vector2(2, 50), "Удержите свет вместе: до 4 Смотрителей, по мосту на каждого", 18, INK)
-	var gap := 12.0
+	draw_logo(tp)
+	if not VERSION_TAG.begins_with("__"):
+		var vs: String = VERSION_TAG + (" dev" if main and main.is_dev else "")
+		var vw: float = font.get_string_size(vs, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		draw_string(font, Vector2(box.position.x + 6, S.y - 10), vs, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(INK, 0.45))
+	var gap := 22.0 if (main and main.menu_live) else 12.0
 	var w: float = clamp(box.size.x * 0.3, 300.0, 380.0)
 	var x: float = box.end.x - w
-	var h1 := 78.0
-	var h2 := 54.0
+	var h1 := 88.0 if (main and main.menu_live) else 78.0
+	var h2 := 62.0 if (main and main.menu_live) else 54.0
 	var y: float = box.end.y - 8 - h1 - gap - h2 - gap - 40.0
 	# главная кнопка с «играть»
 	var pr := Rect2(x, y, w, h1)
@@ -374,7 +391,7 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 	big_btn2("create", r2, "Создать комнату")
 	big_btn2("join", Rect2(x + hw + gap, r2.position.y, hw, h2), "Войти по коду")
 	# выход — тихая кнопка под ними
-	var er := Rect2(x, r2.end.y + gap, w, 40)
+	var er := Rect2(x, r2.end.y + gap, w, 52 if (main and main.menu_live) else 40)
 	buttons.append({"id": "quit", "rect": er})
 	panel(er, 10, Color(GOLD, 0.35), Color(0, 0, 0, 0.35), 2)
 	text_c(er.get_center() + Vector2(0, 6), "Выход", 18, DIM)
@@ -389,6 +406,34 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 		text_c(Vector2(dr.get_center().x, dr.position.y + 86), "Забег не сохраняется", 16, DIM)
 		big_btn2("exit_cancel", Rect2(dr.position.x + 20, dr.end.y - 78, 180, 56), "Остаться")
 		big_btn("exit_yes", Rect2(dr.end.x - 200, dr.end.y - 78, 180, 56), "Выйти")
+
+
+func draw_logo(tp: Vector2) -> void:
+	# Герб: золотое кольцо, тёмный диск, полосатый Маяк с горящим фонарём и лучами
+	var c := Vector2(tp.x + 44, tp.y - 8)
+	var R := 40.0
+	draw_circle(c, R + 6, Color(1.0, 0.8, 0.4, 0.16))
+	draw_circle(c, R, Color(0.1, 0.06, 0.18))
+	draw_circle(c, R - 5, Color(0.2, 0.1, 0.3))
+	draw_arc(c, R, 0, TAU, 40, GOLD_HI, 3.0, true)
+	draw_arc(c, R - 6, 0, TAU, 40, Color(GOLD, 0.5), 1.5, true)
+	for sgn in [-1.0, 1.0]:
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -14), c + Vector2(sgn * 34, -26), c + Vector2(sgn * 34, -4)]), Color(1.0, 0.9, 0.55, 0.35))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-13, 30), c + Vector2(13, 30), c + Vector2(7, -10), c + Vector2(-7, -10)]), Color(0.96, 0.92, 0.85))
+	for i in 3:
+		var y0 := 24.0 - i * 12.0
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-11.5 + i * 1.6, y0), c + Vector2(11.5 - i * 1.6, y0), c + Vector2(10.3 - i * 1.6, y0 - 6), c + Vector2(-10.3 + i * 1.6, y0 - 6)]), Color(0.82, 0.2, 0.18))
+	draw_rect(Rect2(c + Vector2(-9, -16), Vector2(18, 7)), Color(1.0, 0.92, 0.5))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-11, -16), c + Vector2(0, -28), c + Vector2(11, -16)]), Color(0.82, 0.2, 0.18))
+	draw_rect(Rect2(c + Vector2(-17, 30), Vector2(34, 5)), Color(0.3, 0.2, 0.3))
+	var x0 := tp.x + 104
+	draw_string(font, Vector2(x0 + 2, tp.y + 4), "BEACON", HORIZONTAL_ALIGNMENT_LEFT, -1, 64, Color(0, 0, 0, 0.7))
+	draw_string_outline(font, Vector2(x0, tp.y), "BEACON", HORIZONTAL_ALIGNMENT_LEFT, -1, 64, 6, Color(0.25, 0.1, 0.02, 0.9))
+	draw_string(font, Vector2(x0, tp.y), "BEACON", HORIZONTAL_ALIGNMENT_LEFT, -1, 64, GOLD_HI)
+	var bw: float = font.get_string_size("BEACON", HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+	text(Vector2(x0 + 4, tp.y + 36), "HERO SIEGE", 30, Color(0.9, 0.35, 0.3))
+	draw_line(Vector2(x0, tp.y + 48), Vector2(x0 + bw, tp.y + 48), Color(GOLD, 0.8), 2, true)
+	text(Vector2(tp.x + 4, tp.y + 92), "Удержите свет вместе. Тьма идёт.", 20, INK)
 
 
 func do_quit() -> void:
@@ -777,14 +822,34 @@ func small_btn(id: String, r: Rect2, label: String, active: bool, fs := 17) -> v
 ## Главная кнопка экрана — золотая; active = false — тёмная (второстепенная или «ещё нельзя»).
 func big_btn(id: String, r: Rect2, label: String, active := true) -> void:
 	buttons.append({"id": id, "rect": r})
+	if main and main.menu_live and screen == "menu":
+		fancy_btn(r, label, 24, active)
+		return
 	panel(r, 14, GOLD_HI if active else Color(GOLD, 0.7), Color(0.55, 0.38, 0.12, 0.96) if active else Color(0.1, 0.08, 0.13, 0.9), 3)
 	text_c(r.get_center() + Vector2(0, 8), label, 22, INK if active else Color(INK, 0.85))
 
 
 func big_btn2(id: String, r: Rect2, label: String) -> void:
 	buttons.append({"id": id, "rect": r})
+	if main and main.menu_live and screen == "menu":
+		fancy_btn(r, label, 18, false)
+		return
 	panel(r, 12, Color(GOLD, 0.8), Color(0.1, 0.08, 0.13, 0.9), 2)
 	text_c(r.get_center() + Vector2(0, 7), label, 18, INK)
+
+
+## Кнопка меню: градиент, светлая кромка сверху, золотая рамка и ромбы по бокам
+func fancy_btn(r: Rect2, label: String, fs: int, hot: bool) -> void:
+	var top := Color(0.72, 0.5, 0.16, 0.97) if hot else Color(0.16, 0.11, 0.2, 0.9)
+	var bot := Color(0.38, 0.22, 0.06, 0.97) if hot else Color(0.07, 0.05, 0.1, 0.92)
+	grad_v(r, top, bot)
+	draw_line(r.position + Vector2(8, 2), Vector2(r.end.x - 8, r.position.y + 2), Color(1, 0.95, 0.75, 0.55 if hot else 0.2), 2)
+	draw_rect(r, GOLD_HI if hot else Color(GOLD, 0.65), false, 2.5 if hot else 2.0)
+	var cy := r.get_center().y
+	for sx in [r.position.x - 1, r.end.x + 1]:
+		var c := Vector2(sx, cy)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -7), c + Vector2(7, 0), c + Vector2(0, 7), c + Vector2(-7, 0)]), GOLD_HI if hot else GOLD)
+	text_c(r.get_center() + Vector2(0, fs * 0.36), label, fs, INK)
 
 
 func text(p: Vector2, s: String, fs: int, c: Color) -> void:

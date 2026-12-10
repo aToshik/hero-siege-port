@@ -74,6 +74,7 @@ var snap                  # net/snapshot.gd
 var snap_t := 0.0
 var keyart_path := ""     # отрисовать ключевой арт (scripts/keyart.gd) и выйти: -- --keyart=out.png
 var keyart_heroes: Array = []
+var menu_live := false   # dev: за меню живая 3D-сцена (keyart.gd, live)
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -163,6 +164,7 @@ func _ready() -> void:
 		is_dev = bool(JavaScriptBridge.eval("/\\/dev(\\/|$)/.test(location.pathname) || /[?&]dev\\b/.test(location.search) || location.hostname === 'localhost'", true))
 	if not OS.has_feature("web") and "--dev" in OS.get_cmdline_user_args():
 		is_dev = true   # превью на ПК: новые экраны (меню, выбор героя, лавка)
+	HeroLook.on = not ("--classic-heroes" in OS.get_cmdline_user_args())
 	if OS.has_feature("web") and is_dev:
 		wing_arg = bool(JavaScriptBridge.eval("/[?&]wing\\b/.test(location.search)", true))
 		if bool(JavaScriptBridge.eval("/[?&]new\\b/.test(location.search)", true)):
@@ -222,6 +224,14 @@ func _ready() -> void:
 		lobby.visible = false
 		return
 	show_lobby((picking and shot_path == "") or "--menu" in OS.get_cmdline_user_args() or force_pick)
+	if picking and shot_path == "" and not bench and not coop:
+		# живое меню — настоящая сцена вместо статичной картинки
+		menu_live = true
+		var ml := Node.new()
+		ml.set_script(load("res://scripts/keyart.gd"))
+		ml.main = self
+		ml.live = true
+		add_child(ml)
 	if force_pick:
 		lobby.open_pick("solo")
 	if room_arg != "":
