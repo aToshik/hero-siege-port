@@ -9,6 +9,7 @@
 | `creatures/` | KayKit Character Pack: Skeletons 1.0 | 4 скелета как твари Мглы, их оружие |
 | `env/` | KayKit Medieval Hexagon Pack 1.0 | плиты островов, скалы, деревья, горы, ящики, флаги, здание лавки (building_market_yellow) |
 | `halloween/` | KayKit Halloween Bits 1.0 | мёртвые деревья, колонны, арка, фонари на мосту |
+| `traps/` | свои, рисует `tools/gen_traps.py` (CC0) | плитки ловушек Бездны: оглушение, замедление |
 | `items/` | KayKit Adventurers 2.0 (FREE), KayKit Halloween Bits 1.0, части тел героев | иконки 21 вещи лавки: отрендерены из моделей скриптом `tools/item_icons.gd` (оружие, фонари, части одежды героев: пояс, сапоги, жилет, кираса, наручи, плащ, шлем). Кольцо, обереги, лампадка, кристалл, Око и колокол собраны в том же скрипте из примитивов |
 
 Источники: github.com/KayKit-Game-Assets. Тексты лицензий лежат рядом (`LICENSE.txt` в каждой папке).

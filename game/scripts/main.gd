@@ -48,6 +48,7 @@ var bench_t := 0.0
 var bench_frames := 0
 var force_pick := false
 var preview_pos := Vector2.ZERO
+var traps_arg := false   # -- --traps: подземелье с рядом ловушек (превью)
 var dungeon_arg := -1   # -- --dungeon=N: сразу в подземелье у коридора комнаты N (0..3), предыдущие боссы убиты
 var wing_arg := false   # ?wing в адресе / -- --wing: гнёзда сразу погашены, проверка финала в крыле
 var preview_buffs := false  # превью: --buffs — набор баффов и дебафов у рамки героя (--dark=N держит Тьму)
@@ -116,6 +117,8 @@ func _ready() -> void:
 			cd_cap = float(a.substr(9))
 		elif a == "--wing":
 			wing_arg = true
+		elif a == "--traps":
+			traps_arg = true
 		elif a.begins_with("--dungeon="):
 			dungeon_arg = int(a.substr(10))
 		elif a.begins_with("--level="):
@@ -422,6 +425,8 @@ func start(hk := "") -> void:
 	game.hud = hud
 	if dungeon_arg >= 0 and game.net_role != "guest":
 		game.debug_dungeon(dungeon_arg)
+	if traps_arg and game.net_role != "guest":
+		game.debug_traps()
 	if wing_arg and game.net_role != "guest":
 		game.debug_open_wings()
 	if preview_pos != Vector2.ZERO:

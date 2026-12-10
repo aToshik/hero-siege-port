@@ -258,6 +258,8 @@ class Hero:
 	var repaired := 0       # итоги: сколько света вернул Маяку
 	var revives_used := 0
 	var burn_t := 0.0
+	var stun_t := 0.0         # ловушка Бездны: оглушён (не ходит, не бьёт, без умений)
+	var slow_t := 0.0         # ловушка Бездны: замедлен
 	var d := {}
 	var abil
 	var mv := Vector2.ZERO    # стик: свой с HUD, чужой из сети
@@ -1023,6 +1025,7 @@ func step_dungeon(delta: float) -> void:
 				dun_spawned += 1
 				break
 	read_local_input()
+	step_traps(delta)
 	for h in heroes:
 		use_hero(h)
 		update_hero(delta)
@@ -1813,7 +1816,62 @@ func new_unit() -> Unit:
 	return Unit.new()
 
 
+## Ловушки Бездны: плиты в полу, почти незаметны. kind: "stun" (3 с) или "slow" (5 с, −40% скорости).
+## Раскладку задаёт каркас этажей: add_trap(pos, kind) / scatter_traps(rects, n, seed). Сработавшая плита вспыхивает и взводится заново.
+const TRAP_R := 30.0
+const TRAP_REARM := 8.0
+const TRAP_STUN := 3.0
+const TRAP_SLOW := 5.0
+const TRAP_SLOW_K := 0.4
+var traps: Array = []   # {pos, kind, cd, flash}
+
+
+func add_trap(pos: Vector2, kind: String) -> void:
+	traps.append({"pos": pos, "kind": kind, "cd": 0.0, "flash": 0.0})
+
+
+## n ловушек в прямоугольниках rects (Rect2 в мировых координатах), поровну двух видов; seed — одинаков у всех игроков.
+func scatter_traps(rects: Array, n: int, seed_v: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	for i in n:
+		var r: Rect2 = rects[rng.randi() % rects.size()]
+		add_trap(Vector2(rng.randf_range(r.position.x, r.end.x), rng.randf_range(r.position.y, r.end.y)), "stun" if i % 2 == 0 else "slow")
+
+
+func step_traps(delta: float) -> void:
+	for t in traps:
+		t.cd = max(t.cd - delta, 0.0)
+		t.flash = max(t.flash - delta, 0.0)
+		if t.cd > 0.0:
+			continue
+		for h in heroes:
+			if h.dead > 0.0 or not h.online or h.pos.distance_to(t.pos) > TRAP_R:
+				continue
+			t.cd = TRAP_REARM
+			t.flash = 1.2
+			if t.kind == "stun":
+				h.stun_t = TRAP_STUN
+			else:
+				h.slow_t = TRAP_SLOW
+			fx.append({"type": "ring", "p": t.pos, "r": 90.0, "t": 0.5, "max": 0.5, "col": Color(1, 0.85, 0.3) if t.kind == "stun" else Color(0.5, 0.8, 1.0)})
+			if h == local_hero():
+				announce("Ловушка! " + ("Оглушение" if t.kind == "stun" else "Замедление"))
+			break
+
+
+## Отладка: подземелье с рядом ловушек в коридоре (-- --traps).
+func debug_traps() -> void:
+	enter_dungeon()
+	for k in 8:
+		add_trap(Vector2(DUN_IN.x + 260.0 + k * 120.0, DUN_CY + (k % 3 - 1) * 60.0), "stun" if k % 2 == 0 else "slow")
+
+
 func update_hero(delta: float) -> void:
+	H.stun_t -= delta
+	H.slow_t -= delta
+	if H.stun_t > 0.0:
+		attack_cd_left = max(attack_cd_left, 0.1)
 	attack_cd_left -= delta
 	recall_cd_left -= delta
 	H.stealth_t -= delta
@@ -1833,7 +1891,7 @@ func update_hero(delta: float) -> void:
 	# Движение: стик своего игрока (read_local_input) или пришедший по сети
 	var mv: Vector2 = H.mv
 	var beam_k := 0.35 if not abil.beam_s.is_empty() else 1.0   # Луч рассвета: стик ведёт луч, шаг медленнее
-	if mv.length() > 0.05:
+	if mv.length() > 0.05 and H.stun_t <= 0.0:
 		hero_dir = mv.normalized() if beam_k == 1.0 else abil.beam_s.dir
 		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * hero_speed_k() * beam_k * delta, 16.0)
 
@@ -1906,7 +1964,8 @@ func update_hero(delta: float) -> void:
 
 ## Множитель скорости текущего героя H (туман, рёв, зоны). Гость считает им шаг своего героя.
 func hero_speed_k() -> float:
-	return 1.0 + H.d.get("move", 0.0) + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
+	var k: float = 1.0 + H.d.get("move", 0.0) + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
+	return k * (0.0 if H.stun_t > 0.0 else (1.0 - TRAP_SLOW_K if H.slow_t > 0.0 else 1.0))
 
 
 ## Стик своего игрока: экранный стик HUD или клавиатура.

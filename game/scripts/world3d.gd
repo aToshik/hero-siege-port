@@ -2063,6 +2063,7 @@ func update_world(delta: float) -> void:
 			dun_shops_built += 1
 		for k in dun_fire_nodes.size():
 			dun_fire_nodes[k].visible = k < game.dun_cleared
+		update_traps()
 		dun_exit_node.visible = game.dun_cleared >= game.DUN_ROOMS
 		var smoke: bool = (game.dun_bs & 4) != 0
 		if dun_smoke and smoke != dun_smoke_on:
@@ -2421,6 +2422,33 @@ func update_torch_lights(p: Vector3) -> void:
 	idx.sort_custom(func(a, b): return dun_torches[a].distance_squared_to(p) < dun_torches[b].distance_squared_to(p))
 	for k in dun_torch_lights.size():
 		dun_torch_lights[k].position = dun_torches[idx[k]]
+
+
+## Плиты ловушек: еле заметны (альфа 0.16), сработавшая вспыхивает.
+var trap_nodes: Array = []
+var trap_mats := {}
+
+
+func update_traps() -> void:
+	while trap_nodes.size() < game.traps.size():
+		var t: Dictionary = game.traps[trap_nodes.size()]
+		if not trap_mats.has(t.kind):
+			var m := StandardMaterial3D.new()
+			m.albedo_texture = load("res://assets/traps/trap_%s.png" % t.kind)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			trap_mats[t.kind] = m
+		var q := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(1.0, 1.0) * game.TRAP_R * 2.0 / S
+		q.mesh = pm
+		q.material_override = (trap_mats[t.kind] as StandardMaterial3D).duplicate()
+		q.position = to3(t.pos, 0.06)
+		add_child(q)
+		trap_nodes.append(q)
+	for i in trap_nodes.size():
+		var f: float = clamp(game.traps[i].flash / 1.2, 0.0, 1.0)
+		(trap_nodes[i].material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, 0.16 + 0.84 * f)
 
 
 func _dun_box(a: Vector2, b: Vector2, y: float, h: float, m: Material) -> void:

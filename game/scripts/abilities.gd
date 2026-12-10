@@ -371,7 +371,7 @@ func cast(i: int, quiet := false, off = null) -> bool:
 	if i < 0 or i >= acts.size():
 		return false
 	var a: Dictionary = acts[i]
-	if g.state != "play" or g.hero_dead > 0.0:
+	if g.state != "play" or g.hero_dead > 0.0 or g.H.stun_t > 0.0:
 		return false
 	if rank(a) == 0:
 		if not quiet:
