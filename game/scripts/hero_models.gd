@@ -43,8 +43,16 @@ const ALL := {
 		"attack": "Shoot2H", "attacks": ["Shoot2H"], "cast": "Shoot2H", "casts": {"grapeshot": "Volley2H", "barrage": "Raise"}, "scale": 1.25, "bolt": Color(0.35, 0.32, 0.3), "tint": Color(0.72, 0.76, 0.86)},
 }
 
+static var _cache := {}
+
+
 static func get_cfg(key: String) -> Dictionary:
-	return ALL.get(key, ALL.signal)
+	var k: String = key if ALL.has(key) else "signal"
+	if not _cache.has(k):
+		var c: Dictionary = ALL[k].duplicate()
+		c["key"] = k
+		_cache[k] = c
+	return _cache[k]
 
 
 static func is_gear(nm: String) -> bool:
@@ -53,6 +61,12 @@ static func is_gear(nm: String) -> bool:
 
 ## Прячет лишнее оружие и шляпы, красит модель, если задан оттенок.
 static func dress(n: Node, cfg: Dictionary) -> void:
+	_dress(n, cfg)
+	if HeroLook.on and cfg.has("key"):
+		HeroLook.apply(n, cfg.key)   # dev: узнаваемые скины (hero_look.gd)
+
+
+static func _dress(n: Node, cfg: Dictionary) -> void:
 	var keep: Array = cfg.get("keep", [])
 	var hide: Array = cfg.get("hide", [])
 	for mi in n.find_children("*", "MeshInstance3D", true, false):

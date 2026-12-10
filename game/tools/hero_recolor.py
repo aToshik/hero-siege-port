@@ -15,7 +15,7 @@ LOOKS = {
     "ashbearer":   ("Mage_mage_texture",     150, 1.3, 0.8, (8, 0.18, 0.75)),
     "houndmaster": ("Barbarian_barbarian_texture", 0, 1.0, 0.9, (28, 0.28, 0.9)),
     "stormcaller": ("Mage_mage_texture",     -60, 1.2, 1.1, (200, 0.14, 1.0)),
-    "lightbearer": ("Rogue_rogue_texture",   0,   0.6, 1.35, (48, 0.25, 1.35)),
+    "lightbearer": ("Rogue_rogue_texture",   -115, 1.0, 1.3, (48, 0.25, 1.35)),
     "sapper":      ("Ranger_ranger_texture", 40,  1.2, 1.0, (22, 0.2, 0.9)),
     "gunner":      ("Knight_knight_texture", 0,   1.0, 1.0, (215, 0.34, 0.8)),
 }

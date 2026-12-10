@@ -8,6 +8,7 @@ func _init() -> void:
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else ""
+	HeroLook.on = args.has("v2")
 	var keys: Array = HeroModels.ALL.keys()
 	if args.has("only"):
 		keys = String(args.only).split(",")
@@ -27,8 +28,6 @@ func _init() -> void:
 		vp.add_child(world)
 		var n: Node3D = load(cfg.scene).instantiate()
 		HeroModels.dress(n, cfg)
-		if args.has("v2"):
-			HeroLook.apply(n, keys[i])
 		n.scale = Vector3.ONE * cfg.get("scale", 1.0) * 0.8
 		world.add_child(n)
 		var cam := Camera3D.new()
