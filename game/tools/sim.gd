@@ -259,7 +259,17 @@ func bot(h) -> void:
 	for i in 3:
 		if i == 2 and not big_near and g.hero_hp > g.d.max_hp * 0.4:
 			continue
-		if g.abil.cast(i, true):
+		# прицел: на ближайшую тварь (мины, луч, дым, рывки идут туда, а не туда, куда смотрит герой)
+		var aim_to = null
+		var nd := 420.0
+		for u in g.enemies:
+			if u.ally:
+				continue
+			var dd: float = u.pos.distance_to(g.hero_pos)
+			if dd < nd:
+				nd = dd
+				aim_to = u.pos - g.hero_pos
+		if g.abil.cast(i, true, aim_to):
 			casts[i] += 1
 	if g.hero_hp < g.d.max_hp * 0.25 and g.abil.hero_zone_mods()[2] == false:
 		g.recall()
