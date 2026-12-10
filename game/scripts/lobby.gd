@@ -30,6 +30,7 @@ var stage: SubViewport    # живая модель героя для карто
 var icons := {}
 var fake_code := ""
 
+const VERSION_TAG := "__VERSION__"   # workflow подставляет номер из game/VERSION
 const LETTERS := "ABCDEFGHJKLMNPQRSTUVWXYZ"
 const GOLD := Color(0.86, 0.69, 0.36)
 const GOLD_HI := Color(1.0, 0.88, 0.55)
@@ -358,6 +359,10 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 	# Название слева сверху, над небом арта; кнопки справа внизу, герои и Маяк остаются открыты
 	var tp := box.position + Vector2(6, 62)
 	draw_logo(tp)
+	if not VERSION_TAG.begins_with("__"):
+		var vs: String = VERSION_TAG + (" dev" if main and main.is_dev else "")
+		var vw: float = font.get_string_size(vs, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		draw_string(font, Vector2(box.position.x + 6, S.y - 10), vs, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(INK, 0.45))
 	var gap := 22.0 if (main and main.menu_live) else 12.0
 	var w: float = clamp(box.size.x * 0.3, 300.0, 380.0)
 	var x: float = box.end.x - w
