@@ -358,11 +358,11 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 	# Название слева сверху, над небом арта; кнопки справа внизу, герои и Маяк остаются открыты
 	var tp := box.position + Vector2(6, 62)
 	draw_logo(tp)
-	var gap := 12.0
+	var gap := 22.0 if (main and main.menu_live) else 12.0
 	var w: float = clamp(box.size.x * 0.3, 300.0, 380.0)
 	var x: float = box.end.x - w
-	var h1 := 78.0
-	var h2 := 54.0
+	var h1 := 88.0 if (main and main.menu_live) else 78.0
+	var h2 := 62.0 if (main and main.menu_live) else 54.0
 	var y: float = box.end.y - 8 - h1 - gap - h2 - gap - 40.0
 	# главная кнопка с «играть»
 	var pr := Rect2(x, y, w, h1)
@@ -386,7 +386,7 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 	big_btn2("create", r2, "Создать комнату")
 	big_btn2("join", Rect2(x + hw + gap, r2.position.y, hw, h2), "Войти по коду")
 	# выход — тихая кнопка под ними
-	var er := Rect2(x, r2.end.y + gap, w, 40)
+	var er := Rect2(x, r2.end.y + gap, w, 52 if (main and main.menu_live) else 40)
 	buttons.append({"id": "quit", "rect": er})
 	panel(er, 10, Color(GOLD, 0.35), Color(0, 0, 0, 0.35), 2)
 	text_c(er.get_center() + Vector2(0, 6), "Выход", 18, DIM)
@@ -404,14 +404,24 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 
 
 func draw_logo(tp: Vector2) -> void:
-	# Маяк-герб: луч света над названием, под ним золотая линия с ромбами
-	var cx := tp.x + 34
-	var cy := tp.y - 18
-	draw_colored_polygon(PackedVector2Array([Vector2(cx, cy - 10), Vector2(cx + 150, cy - 44), Vector2(cx + 150, cy + 10)]), Color(1.0, 0.85, 0.5, 0.14))
-	draw_colored_polygon(PackedVector2Array([Vector2(cx - 9, cy + 30), Vector2(cx + 9, cy + 30), Vector2(cx + 5, cy - 14), Vector2(cx - 5, cy - 14)]), Color(0.95, 0.9, 0.82))
-	draw_colored_polygon(PackedVector2Array([Vector2(cx - 8, cy - 14), Vector2(cx, cy - 26), Vector2(cx + 8, cy - 14)]), Color(0.8, 0.2, 0.18))
-	draw_circle(Vector2(cx, cy - 14), 4, GOLD_HI)
-	var x0 := tp.x + 76
+	# Герб: золотое кольцо, тёмный диск, полосатый Маяк с горящим фонарём и лучами
+	var c := Vector2(tp.x + 44, tp.y - 8)
+	var R := 40.0
+	draw_circle(c, R + 6, Color(1.0, 0.8, 0.4, 0.16))
+	draw_circle(c, R, Color(0.1, 0.06, 0.18))
+	draw_circle(c, R - 5, Color(0.2, 0.1, 0.3))
+	draw_arc(c, R, 0, TAU, 40, GOLD_HI, 3.0, true)
+	draw_arc(c, R - 6, 0, TAU, 40, Color(GOLD, 0.5), 1.5, true)
+	for sgn in [-1.0, 1.0]:
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -14), c + Vector2(sgn * 34, -26), c + Vector2(sgn * 34, -4)]), Color(1.0, 0.9, 0.55, 0.35))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-13, 30), c + Vector2(13, 30), c + Vector2(7, -10), c + Vector2(-7, -10)]), Color(0.96, 0.92, 0.85))
+	for i in 3:
+		var y0 := 24.0 - i * 12.0
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-11.5 + i * 1.6, y0), c + Vector2(11.5 - i * 1.6, y0), c + Vector2(10.3 - i * 1.6, y0 - 6), c + Vector2(-10.3 + i * 1.6, y0 - 6)]), Color(0.82, 0.2, 0.18))
+	draw_rect(Rect2(c + Vector2(-9, -16), Vector2(18, 7)), Color(1.0, 0.92, 0.5))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-11, -16), c + Vector2(0, -28), c + Vector2(11, -16)]), Color(0.82, 0.2, 0.18))
+	draw_rect(Rect2(c + Vector2(-17, 30), Vector2(34, 5)), Color(0.3, 0.2, 0.3))
+	var x0 := tp.x + 104
 	draw_string(font, Vector2(x0 + 2, tp.y + 4), "BEACON", HORIZONTAL_ALIGNMENT_LEFT, -1, 64, Color(0, 0, 0, 0.7))
 	draw_string_outline(font, Vector2(x0, tp.y), "BEACON", HORIZONTAL_ALIGNMENT_LEFT, -1, 64, 6, Color(0.25, 0.1, 0.02, 0.9))
 	draw_string(font, Vector2(x0, tp.y), "BEACON", HORIZONTAL_ALIGNMENT_LEFT, -1, 64, GOLD_HI)
