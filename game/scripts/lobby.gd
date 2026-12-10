@@ -14,6 +14,8 @@ const HudScriptRef = preload("res://scripts/hud.gd")
 var main
 var session
 var screen := "menu"      # menu / pick / join / lobby
+var save_coop := true   # dev: в коопе входить с сохранённым героем
+var saved := {}         # dev: запись RunSave для кнопки «Продолжить»
 var pick_mode := "solo"   # solo — подтверждение начинает забег; coop — выбор в слот комнаты и «готов»
 var pick_key := ""        # кто сейчас открыт в карточке (ещё не подтверждён)
 var auto_pick_done := false   # в комнате выбор героя открывается сам один раз
@@ -182,6 +184,10 @@ func press(id: String) -> void:
 	match id:
 		"solo":
 			open_pick("solo")
+		"continue":
+			main.continue_run()
+		"save_coop":
+			save_coop = not save_coop
 		"quit":
 			confirm_exit = true
 		"exit_cancel":
@@ -349,6 +355,18 @@ func draw_menu(S: Vector2, box: Rect2) -> void:
 	# главная кнопка с «играть»
 	var pr := Rect2(x, y, w, h1)
 	big_btn("solo", pr, "Играть одному")
+	if main and main.is_dev:
+		if screen == "menu" and saved.is_empty():
+			saved = RunSave.load_entry()
+		if not saved.is_empty():
+			var sr := Rect2(x, y - 50 - gap, w, 50)
+			var fl := int(saved.get("floor", 0))
+			big_btn2("continue", sr, "Продолжить: %s, ур. %d" % [("этаж %d" % fl) if fl > 0 else "забег", int(saved.hero.level)])
+			var tr := Rect2(x, sr.position.y - 34 - 6, w, 34)
+			buttons.append({"id": "save_coop", "rect": tr})
+			text_c(tr.get_center() + Vector2(0, 6), "В комнату с сохранением: " + ("да" if save_coop else "нет"), 16, DIM)
+			if main.session:
+				main.session.my_save = saved if save_coop else {}
 	draw_colored_polygon(PackedVector2Array([pr.position + Vector2(26, h1 / 2 - 14), pr.position + Vector2(26, h1 / 2 + 14), pr.position + Vector2(50, h1 / 2)]), GOLD_HI)
 	# вторая строка: комната и вход рядом
 	var hw := (w - gap) / 2

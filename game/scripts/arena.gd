@@ -3,7 +3,7 @@ extends RefCounted
 ## Демон невидим и неуязвим, пока две жаровни на противоположных краях не горят. Он тушит жаровни,
 ## ставит ловушки (их разряжают герои) и бьёт огромным сплэшем по ближайшему герою: приманка уводит его от группы.
 
-const AC := Vector2(15000.0, 15000.0)
+const AC := Vector2(15000.0, 15000.0)   # автономная арена (?arena); на этаже 5 Бездны центр берётся из генератора
 const BITS_ON := 1
 const BITS_INV := 2
 const BITS_RAGE := 4
@@ -24,6 +24,9 @@ var trap_t := 0.0
 var summon_t := 0.0
 var atk_t := 0.0
 var done := false
+var center := AC
+var rad := 680.0
+var in_abyss := false   # этаж 5 Бездны: сцену, героев и шаг ведёт abyss_run, мы только бой
 
 
 func _init(game) -> void:
@@ -32,10 +35,13 @@ func _init(game) -> void:
 
 
 func brazier_pos(i: int) -> Vector2:
-	return AC + Vector2.from_angle(TAU * i / 4.0) * float(C.radius) * 0.88
+	return center + Vector2.from_angle(TAU * i / 4.0) * rad * 0.88
 
 
 func start() -> void:
+	in_abyss = g.abyss_floor == 5
+	center = g.arena_geom()[0]
+	rad = g.arena_geom()[1]
 	g.arena_on = true
 	g.arena_bs = BITS_ON | BITS_INV
 	g.arena_traps = []
@@ -43,9 +49,9 @@ func start() -> void:
 	for i in 4:
 		g.arena_braz.append({"pos": brazier_pos(i), "p": 0.0, "lit": false})
 	var n: int = g.heroes.size()
-	for i in n:
+	for i in (0 if in_abyss else n):
 		var h = g.heroes[i]
-		h.pos = AC + Vector2((i - (n - 1) * 0.5) * 70.0, float(C.radius) * 0.5)
+		h.pos = center + Vector2((i - (n - 1) * 0.5) * 70.0, rad * 0.5)
 		h.dead = 0.0
 		h.dark = 0.0
 		h.stun_t = 0.0
@@ -54,8 +60,9 @@ func start() -> void:
 		g.use_hero(h)
 		g.hero_hp = g.d.max_hp
 	g.use_hero(g.local_hero())
-	g.enemies.clear()
-	g.zones.clear()
+	if not in_abyss:
+		g.enemies.clear()
+		g.zones.clear()
 	demon = _make_demon()
 	g.add_unit(demon, 0)
 	t = 0.0
@@ -66,30 +73,30 @@ func start() -> void:
 	var demo := OS.get_environment("ARENA_DEMO")   # кадры для превью: lit — жаровни горят, traps — ловушки, splash — замах
 	if demo.contains("show"):   # витрина моделей: демон и свита в ряд, герой далеко за кадром (камера: ARENA_CAM)
 		for h in g.heroes:
-			h.pos = AC + Vector2(0, 600)
-		demon.pos = AC
+			h.pos = center + Vector2(0, 600)
+		demon.pos = center
 		var rc := {"tier_add": 0, "power_mult": 1.0}
 		for k in 4:
-			var mu = g.make_dun_unit("melee" if k < 2 else "ranged", AC + Vector2(-150.0 + 100.0 * k, 130.0), rc)
+			var mu = g.make_dun_unit("melee" if k < 2 else "ranged", center + Vector2(-150.0 + 100.0 * k, 130.0), rc)
 			mu.aggro = false
 	if demo != "":
 		for i in 4:
 			g.arena_braz[i].lit = demo.contains("lit") and (i % 2 == 0 or demo.contains("all"))
 		if demo.contains("traps"):
 			for k in 7:
-				g.arena_traps.append({"pos": AC + Vector2.from_angle(k * 0.9) * (120.0 + 50.0 * k), "kind": k % 2, "arm": 0.0, "dis": 0.0})
+				g.arena_traps.append({"pos": center + Vector2.from_angle(k * 0.9) * (120.0 + 50.0 * k), "kind": k % 2, "arm": 0.0, "dis": 0.0})
 		if demo.contains("splash"):
-			splash_p = AC + Vector2(60, 200)
+			splash_p = center + Vector2(60, 200)
 			splash_w = 60.0
 			g.fx.append({"type": "ring", "p": splash_p, "r": float(C.splash.r), "t": 60.0, "max": 60.0, "col": Color(1, 0.3, 0.2)})
 		if demo.contains("near"):
 			for h in g.heroes:
-				h.pos = AC + Vector2(0, 170)
-			demon.pos = AC + Vector2(0, -20)
+				h.pos = center + Vector2(0, 170)
+			demon.pos = center + Vector2(0, -20)
 		if demo.contains("pos"):
 			for h in g.heroes:
-				h.pos = AC + Vector2(0, 260)
-			demon.pos = AC + Vector2(0, -20)
+				h.pos = center + Vector2(0, 260)
+			demon.pos = center + Vector2(0, -20)
 	g.announce("Арена. Демон невидим: зажгите две жаровни на противоположных краях!")
 
 
@@ -113,7 +120,7 @@ func _make_demon():
 	u.size = float(bc.size)
 	u.gold = int(td.gold * float(bc.gold_mult))
 	u.xp = int(td.xp * float(bc.xp_mult))
-	u.pos = AC
+	u.pos = center
 	u.aggro = true
 	return u
 
@@ -128,15 +135,25 @@ func revealed() -> bool:
 	return (b[0].lit and b[2].lit) or (b[1].lit and b[3].lit)
 
 
+## Автономный шаг (?arena): герои и враги, потом бой.
 func step(delta: float) -> void:
 	if done:
 		return
-	t += delta
 	g.read_local_input()
 	for h in g.heroes:
 		g.use_hero(h)
 		g.update_hero(delta)
 	g.use_hero(g.local_hero())
+	g.update_enemies(delta)
+	g.use_hero(g.local_hero())
+	fight(delta)
+
+
+## Бой арены; на этаже 5 Бездны героев и врагов уже провёл abyss_run.step, зовём из хука tick.
+func fight(delta: float) -> void:
+	if done:
+		return
+	t += delta
 	for h in g.heroes:
 		h.stun_t -= delta
 		h.slow_t -= delta
@@ -153,9 +170,6 @@ func step(delta: float) -> void:
 	if demon == null or demon.hp <= 0.0 or not g.enemies.has(demon):
 		_won()
 		return
-	# враги-прислужники ведут себя как обычные (update_enemies), демон — своя логика
-	g.update_enemies(delta)
-	g.use_hero(g.local_hero())
 	if OS.get_environment("ARENA_DEMO").contains("show"):
 		g.arena_bs = BITS_ON | (BITS_INV if OS.get_environment("ARENA_DEMO").contains("inv") else 0)
 		return
@@ -301,9 +315,9 @@ func _demon(delta: float) -> void:
 		trap_t = float(C.traps.every) * rage
 		if g.arena_traps.size() < int(C.traps.cap):
 			var th2 = g.nearest_hero(u.pos, INF)
-			var base: Vector2 = th2.pos if th2 != null else AC
+			var base: Vector2 = th2.pos if th2 != null else center
 			var p: Vector2 = base + Vector2.from_angle(randf() * TAU) * randf_range(60.0, 200.0)
-			p = AC + (p - AC).limit_length(float(C.radius) - 40.0)
+			p = center + (p - center).limit_length(rad - 40.0)
 			g.arena_traps.append({"pos": p, "kind": randi() % 2, "arm": float(C.traps.arm), "dis": 0.0})
 	# призыв
 	summon_t -= delta

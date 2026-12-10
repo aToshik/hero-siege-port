@@ -13,29 +13,32 @@ func setup(world, game) -> void:
 	w = world
 	g = game
 	var S: float = w.S
-	var R: float = 680.0
-	var c: Vector3 = w.to3(g.Arena.AC)
-	floor_mat = StandardMaterial3D.new()
-	floor_mat.albedo_color = Color(0.3, 0.22, 0.28)
-	floor_mat.roughness = 1.0
-	var fl := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = R / S
-	cm.bottom_radius = R / S
-	cm.height = 0.4
-	cm.radial_segments = 40
-	fl.mesh = cm
-	fl.material_override = floor_mat
-	fl.position = c + Vector3(0, -0.2, 0)
-	add_child(fl)
-	var wm := StandardMaterial3D.new()
-	wm.albedo_color = Color(0.1, 0.07, 0.11)
-	for k in 36:
-		var a := TAU * k / 36.0
-		var seg: MeshInstance3D = w.box(Vector3(2.4, 3.0, 1.2), wm)
-		seg.position = c + Vector3(cos(a), 1.3, sin(a)) * (R / S + 0.6)
-		seg.rotation.y = -a + PI * 0.5
-		add_child(seg)
+	var geom: Array = g.arena_geom()
+	var R: float = geom[1]
+	var c: Vector3 = w.to3(geom[0])
+	var own_floor: bool = g.abyss_floor == 0   # на этаже Бездны пол и стены строит world3d
+	if own_floor:
+		floor_mat = StandardMaterial3D.new()
+		floor_mat.albedo_color = Color(0.3, 0.22, 0.28)
+		floor_mat.roughness = 1.0
+		var fl := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = R / S
+		cm.bottom_radius = R / S
+		cm.height = 0.4
+		cm.radial_segments = 40
+		fl.mesh = cm
+		fl.material_override = floor_mat
+		fl.position = c + Vector3(0, -0.2, 0)
+		add_child(fl)
+		var wm := StandardMaterial3D.new()
+		wm.albedo_color = Color(0.1, 0.07, 0.11)
+		for k in 36:
+			var a := TAU * k / 36.0
+			var seg: MeshInstance3D = w.box(Vector3(2.4, 3.0, 1.2), wm)
+			seg.position = c + Vector3(cos(a), 1.3, sin(a)) * (R / S + 0.6)
+			seg.rotation.y = -a + PI * 0.5
+			add_child(seg)
 	# рунный круг на полу
 	var rm := ShaderMaterial.new()
 	rm.shader = w.ring_shader
@@ -51,6 +54,7 @@ func setup(world, game) -> void:
 	torch.light_color = Color(1.0, 0.78, 0.5)
 	torch.omni_range = 11.0
 	torch.light_energy = 2.6
+	torch.visible = own_floor
 	add_child(torch)
 	var wood := StandardMaterial3D.new()
 	wood.albedo_color = Color(0.25, 0.18, 0.14)
@@ -58,7 +62,7 @@ func setup(world, game) -> void:
 	stone.albedo_color = Color(0.32, 0.3, 0.36)
 	for i in 4:
 		var root := Node3D.new()
-		root.position = w.to3(g.Arena.AC + Vector2.from_angle(TAU * i / 4.0) * R * 0.88)
+		root.position = w.to3(geom[0] + Vector2.from_angle(TAU * i / 4.0) * R * 0.88)
 		add_child(root)
 		var bowl: MeshInstance3D = w.box(Vector3(1.6, 0.9, 1.6), stone)
 		bowl.position.y = 0.45
@@ -123,7 +127,7 @@ func update(_delta: float) -> void:
 	if me != null:
 		torch.position = w.to3(me.pos, 2.4)
 		if OS.get_environment("ARENA_CAM") != "":
-			torch.position = w.to3(g.Arena.AC, 6.0) + Vector3(2.0, 0, 6.0)
+			torch.position = w.to3(g.arena_geom()[0], 6.0) + Vector3(2.0, 0, 6.0)
 			torch.omni_range = 30.0
 	for i in braz.size():
 		if i >= g.arena_braz.size():

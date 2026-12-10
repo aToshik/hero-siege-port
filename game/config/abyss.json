@@ -1,0 +1,170 @@
+{
+ "_comment": "Спуск в Бездну: 5 этажей. cells — клеток лабиринта по стороне (0 — арена). tier_add/power_mult/speed_mult — как в dungeon.json для обычных тварей. room_pack/corr_every — свита комнат и шаг пачек в коридорах (блоков пола на пачку). key_boss — босс комнаты ключа (hp_mult к тиру). Баланс — заглушки, тюнить по плейтесту. mod — id модификатора этажа для модулей этажей.",
+ "grace": 4.0,
+ "stairs_r": 110.0,
+ "floors": [
+  {
+   "name": "Лабиринт",
+   "mod": "",
+   "tier_add": 1,
+   "power_mult": 2.4,
+   "speed_mult": 1.2,
+   "room_melee": 3,
+   "room_ranged": 1,
+   "corr_every": 14,
+   "corr_pack": 2,
+   "key_boss": {
+    "name": "Страж ключа",
+    "hp_mult": 30,
+    "dmg_mult": 2.5,
+    "size": 32,
+    "gold_mult": 12,
+    "xp_mult": 10
+   },
+   "floor": [
+    0.241,
+    0.228,
+    0.28
+   ],
+   "wall": [
+    0.2,
+    0.2,
+    0.28
+   ],
+   "ambient": [
+    0.22,
+    0.2,
+    0.34
+   ]
+  },
+  {
+   "name": "Ядовитые склепы",
+   "mod": "poison",
+   "tier_add": 1,
+   "power_mult": 2.9,
+   "speed_mult": 1.2,
+   "room_melee": 3,
+   "room_ranged": 2,
+   "corr_every": 12,
+   "corr_pack": 3,
+   "key_boss": {
+    "name": "Ядовитый страж",
+    "hp_mult": 36,
+    "dmg_mult": 2.8,
+    "size": 32,
+    "gold_mult": 12,
+    "xp_mult": 10
+   },
+   "floor": [
+    0.176,
+    0.28,
+    0.189
+   ],
+   "wall": [
+    0.14,
+    0.24,
+    0.16
+   ],
+   "ambient": [
+    0.2,
+    0.36,
+    0.2
+   ]
+  },
+  {
+   "name": "Ледяные залы",
+   "mod": "frost",
+   "tier_add": 2,
+   "power_mult": 3.4,
+   "speed_mult": 1.2,
+   "room_melee": 4,
+   "room_ranged": 2,
+   "corr_every": 11,
+   "corr_pack": 3,
+   "key_boss": {
+    "name": "Ледяной страж",
+    "hp_mult": 42,
+    "dmg_mult": 3.0,
+    "size": 32,
+    "gold_mult": 12,
+    "xp_mult": 10
+   },
+   "floor": [
+    0.28,
+    0.332,
+    0.41
+   ],
+   "wall": [
+    0.24,
+    0.32,
+    0.44
+   ],
+   "ambient": [
+    0.3,
+    0.4,
+    0.55
+   ]
+  },
+  {
+   "name": "Кровавые покои",
+   "mod": "vampire",
+   "tier_add": 2,
+   "power_mult": 4.0,
+   "speed_mult": 1.2,
+   "room_melee": 4,
+   "room_ranged": 3,
+   "corr_every": 10,
+   "corr_pack": 3,
+   "key_boss": {
+    "name": "Вампир-владыка",
+    "hp_mult": 50,
+    "dmg_mult": 3.2,
+    "size": 34,
+    "gold_mult": 14,
+    "xp_mult": 12
+   },
+   "floor": [
+    0.306,
+    0.15,
+    0.176
+   ],
+   "wall": [
+    0.28,
+    0.14,
+    0.18
+   ],
+   "ambient": [
+    0.4,
+    0.18,
+    0.25
+   ]
+  },
+  {
+   "name": "Арена Бездны",
+   "mod": "arena",
+   "tier_add": 3,
+   "power_mult": 4.6,
+   "speed_mult": 1.2,
+   "room_melee": 0,
+   "room_ranged": 0,
+   "corr_every": 0,
+   "corr_pack": 0,
+   "key_boss": {},
+   "floor": [
+    0.202,
+    0.15,
+    0.176
+   ],
+   "wall": [
+    0.16,
+    0.12,
+    0.16
+   ],
+   "ambient": [
+    0.35,
+    0.2,
+    0.2
+   ]
+  }
+ ]
+}

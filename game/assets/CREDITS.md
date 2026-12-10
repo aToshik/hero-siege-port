@@ -49,3 +49,6 @@
 - `m_dungeon.ogg` — «In Darkness» из того же пака, CC BY 4.0. Играет в подземелье.
 Источник: https://opengameart.org/content/essentials-pack-for-fantasy-games-loop-box-3-orchestral-soundtracks-for-rpgs-and-adventures
 Блок про синтез музыки (`gen_audio.py music`, `gen_music_v2.py`) выше устарел: он больше не нужен и перезапишет эти файлы не должен.
+
+## Монстры (dev): Quaternius — Ultimate Monsters
+CC0 (общественное достояние), https://quaternius.com. Лежат в `assets/monsters/`, собраны `tools/monsters_build.py` (текстура 256, только нужные клипы). Показываются только в dev (Main.is_dev), отключить: `--classic-models`.

@@ -6,7 +6,7 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 9
+const VERSION := 10
 const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone", "shadow"]
 const STATES := ["play", "win", "lose"]
 
@@ -69,6 +69,8 @@ func encode(g) -> PackedByteArray:
 			b.put_16(int(round(tp.pos.x)))
 			b.put_16(int(round(tp.pos.y)))
 			b.put_u8(int(tp.kind) | (2 if tp.arm > 0.0 else 0))
+	b.put_u8(g.abyss_floor | (0x80 if g.abyss_run.stairs_open else 0))   # Спуск в Бездну: этаж и открыта ли лестница
+	b.put_u32(g.abyss_run.seed)
 	b.put_u8(g.tier)
 	b.put_u8(g.wave_n)
 	b.put_float(g.next_wave_at)
@@ -215,8 +217,11 @@ func apply(g, data: PackedByteArray) -> void:
 		if g.arena_braz.size() != 4:
 			g.arena_braz = []
 			for ai in 4:
-				g.arena_braz.append({"pos": g.Arena.AC + Vector2.from_angle(TAU * ai / 4.0) * 598.0, "p": 0.0, "lit": false})
-		for br in g.arena_braz:
+				g.arena_braz.append({"pos": Vector2.ZERO, "p": 0.0, "lit": false})
+		var ageom: Array = g.arena_geom()
+		for bi in 4:
+			var br: Dictionary = g.arena_braz[bi]
+			br.pos = ageom[0] + Vector2.from_angle(TAU * bi / 4.0) * float(ageom[1]) * 0.88
 			var bv := b.get_u8()
 			br.lit = bv == 255
 			br.p = 1.0 if br.lit else bv / 254.0
@@ -227,6 +232,9 @@ func apply(g, data: PackedByteArray) -> void:
 			var ty := b.get_16()
 			var tk := b.get_u8()
 			g.arena_traps.append({"pos": Vector2(tx, ty), "kind": tk & 1, "arm": 0.5 if (tk & 2) != 0 else 0.0, "dis": 0.0})
+	var ab := b.get_u8()
+	var abs_seed := b.get_u32()
+	g.abyss_sync(ab & 0x7f, abs_seed, (ab & 0x80) != 0)
 	g.ensure_dun_shop()
 	g.tier = b.get_u8()
 	g.wave_n = b.get_u8()
