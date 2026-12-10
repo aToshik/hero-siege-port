@@ -37,4 +37,29 @@ func _init() -> void:
 				for x in d.w:
 					line += "S" if Vector2i(x, y) == sb else ("L" if Vector2i(x, y) == tb else ("K" if Vector2i(x, y) == kb else ("#" if d.grid[y * d.w + x] == 0 else ".")))
 				print(line)
+	for ar in OS.get_cmdline_user_args():
+		if ar.begins_with("--maps="):
+			_maps(ar.substr(7))
 	quit(1 if bad > 0 else 0)
+
+
+func _maps(path: String) -> void:   # карты этажей в PNG
+	for f in range(1, 6):
+		var d := A.generate(f, 7)
+		var k := 14
+		var img := Image.create(d.w * k, d.w * k, false, Image.FORMAT_RGB8)
+		img.fill(Color(0.06, 0.06, 0.09))
+		for y in d.w:
+			for x in d.w:
+				if d.grid[y * d.w + x] != 0:
+					img.fill_rect(Rect2i(x * k, y * k, k, k), Color(0.55, 0.52, 0.45))
+		for r in d.rooms:
+			var col: Color = {"start": Color(0.9, 0.7, 0.3), "key": Color(0.8, 0.25, 0.25), "stairs": Color(0.3, 0.6, 0.95), "empty": Color(0.65, 0.65, 0.7), "arena": Color(0.45, 0.35, 0.4)}[String(r.kind)]
+			img.fill_rect(Rect2i(r.rect.position * k, r.rect.size * k), col)
+		for p in d.main_path:
+			var b := A.block_of(d, p)
+			img.fill_rect(Rect2i(b.x * k + 5, b.y * k + 5, 4, 4), Color(0.2, 0.9, 0.3))
+		for p in d.trap_spots:
+			var b := A.block_of(d, p)
+			img.fill_rect(Rect2i(b.x * k + 4, b.y * k + 4, 6, 6), Color(0.95, 0.5, 0.1))
+		img.save_png(path + "/maze_floor%d.png" % f)
