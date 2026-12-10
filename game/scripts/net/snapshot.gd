@@ -6,7 +6,7 @@ extends RefCounted
 ## Вес: тварь 12 байт, герой ~60 байт, эффекты только новые. 100 тварей при 15 Гц ≈ 20 КБ/с.
 
 const GameScript = preload("res://scripts/game.gd")
-const VERSION := 11
+const VERSION := 12
 const KINDS := ["melee", "ranged", "wave", "herald", "hound", "eagle", "clone", "shadow"]
 const STATES := ["play", "win", "lose"]
 
@@ -76,6 +76,7 @@ func encode(g) -> PackedByteArray:
 		b.put_16(int(round(g.key_pos.y)))
 	b.put_u8(g.abyss_floor | (0x80 if g.abyss_run.stairs_open else 0))   # Спуск в Бездну: этаж и открыта ли лестница
 	b.put_u32(g.abyss_run.seed)
+	g.abyss_run.net_write(b)   # этажи 2–4: точки (источники, жаровни, плиты, рычаги) и полоски героев
 	b.put_u8(g.tier)
 	b.put_u8(g.wave_n)
 	b.put_float(g.next_wave_at)
@@ -245,6 +246,7 @@ func apply(g, data: PackedByteArray) -> void:
 	var ab := b.get_u8()
 	var abs_seed := b.get_u32()
 	g.abyss_sync(ab & 0x7f, abs_seed, (ab & 0x80) != 0)
+	g.abyss_run.net_read(b)
 	g.ensure_dun_shop()
 	g.tier = b.get_u8()
 	g.wave_n = b.get_u8()

@@ -702,6 +702,25 @@ func draw_arena_bar(hp_r: Rect2, R: float, T: float) -> void:
 	text_c(Vector2(lr.get_center().x, T + 66), mode, 13, Color(1.0, 0.9, 0.5) if inv else Color(1.0, 0.55, 0.4))
 
 
+## Полоска яда / обморожения / замка склепа этажей 2–4 под названием этажа (данные модуля abyss_floors.gd).
+func _abyss_meter(lr: Rect2, T: float) -> void:
+	var info: Dictionary = game.abyss_run.hud_info(game.local_slot)
+	if info.is_empty():
+		return
+	var r := Rect2(lr.position.x + 14, T + 76, lr.size.x - 28, 14)
+	match String(info.kind):
+		"poison":
+			var f: float = clampf(float(info.frac), 0.0, 1.0)
+			var low: bool = float(info.secs) < 30.0
+			gem_bar(r, f, Color(0.9, 0.3, 0.2) if low else Color(0.45, 0.85, 0.3))
+			text_c(Vector2(lr.get_center().x, T + 102), ("Яд: %d с, найдите источник" % int(info.secs)) if float(info.secs) > 0.0 else "Яд убивает! Источник!", 13, Color(0.7, 1.0, 0.5))
+		"frost":
+			gem_bar(r, clampf(float(info.frac), 0.0, 1.0), Color(0.45, 0.75, 1.0))
+			text_c(Vector2(lr.get_center().x, T + 102), "Заморожен! Нужен союзник рядом" if info.frozen else "Обморожение: держитесь вместе и у огня", 13, Color(0.75, 0.9, 1.0))
+		"vampire":
+			text_c(Vector2(lr.get_center().x, T + 90), "Склеп открыт" if info.open else "Склеп закрыт: рычаги", 13, Color(1.0, 0.8, 0.5))
+
+
 func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
 	var gold_x := R - 58 - 300.0
 	var lw: float = min(440.0, gold_x - 12 - (hp_r.end.x + 16))
@@ -713,6 +732,7 @@ func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
 	panel(lr, 14, Color(0.95, 0.4, 0.3) if rage else (GOLD_HI if inv else GOLD))
 	if game.abyss_floor > 0:   # Спуск в Бездну: название этажа вместо счёта боссов подземелья; имя босса — из настроек этажа
 		var ab: Dictionary = game.abyss_run.cfg
+		_abyss_meter(lr, T)
 		if boss == null:
 			text_c(Vector2(lr.get_center().x, T + 40), "Бездна · этаж %d: %s" % [game.abyss_floor, String(ab.get("name", ""))], 17, INK)
 			return

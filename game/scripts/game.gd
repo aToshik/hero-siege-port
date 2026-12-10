@@ -292,6 +292,10 @@ class Hero:
 	var checkpoint := Vector2.ZERO  # зажжённый огонь крыла: возрождение здесь (ZERO — у Маяка)
 	var in_ms := 0            # у хоста: когда пришёл этот ввод
 	var in_seq := 0           # у хоста: номер последнего ввода гостя (уходит в снимок, гость меряет пинг)
+	var ab_move := 0.0        # Бездна: поправка скорости (яд/холод), считает abyss_floors.gd
+	var ab_cd := 1.0          # Бездна: множитель отката умений (холод)
+	var ab_frozen := false    # Бездна: заморожен — не ходит, не бьёт, не колдует
+	var ab_noatk := false     # Бездна: у источника — стоит и не атакует
 	var fx_net: Array = []    # у гостя: эффекты героя из снимка хоста [[id, осталось с], …]
 
 
@@ -2042,7 +2046,7 @@ func update_hero(delta: float) -> void:
 	# Движение: стик своего игрока (read_local_input) или пришедший по сети
 	var mv: Vector2 = H.mv
 	var beam_k := 0.35 if not abil.beam_s.is_empty() else 1.0   # Луч рассвета: стик ведёт луч, шаг медленнее
-	if mv.length() > 0.05 and H.stun_t <= 0.0:
+	if mv.length() > 0.05 and H.stun_t <= 0.0 and not H.ab_frozen:
 		hero_dir = mv.normalized() if beam_k == 1.0 else abil.beam_s.dir
 		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * hero_speed_k() * beam_k * delta, 16.0)
 
@@ -2083,7 +2087,7 @@ func update_hero(delta: float) -> void:
 					damage_target(o, d.burn * 0.5 + d.get("burn_pct", 0.0) * o.max_hp * k * 0.5, true, "magic")
 
 	# Атака ближайшей цели: сама (авто) или пока зажата кнопка атаки
-	if attack_cd_left <= 0.0 and H.stun_t <= 0.0 and (H.auto_attack or H.attack_hold) and not is_key_carrier(H):
+	if attack_cd_left <= 0.0 and H.stun_t <= 0.0 and (H.auto_attack or H.attack_hold) and not is_key_carrier(H) and not H.ab_frozen and not H.ab_noatk:
 		var target = nearest_target(float(C_hero.attack_range))
 		if target != null:
 			attack_cd_left = d.attack_cd / (1.0 + max(zm[0], H.buff_haste if H.buff_t > 0.0 else 0.0))
@@ -2115,7 +2119,7 @@ func update_hero(delta: float) -> void:
 
 ## Множитель скорости текущего героя H (туман, рёв, зоны). Гость считает им шаг своего героя.
 func hero_speed_k() -> float:
-	var k: float = 1.0 + H.d.get("move", 0.0) + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5]
+	var k: float = 1.0 + H.d.get("move", 0.0) + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5] + H.ab_move
 	return k * (0.0 if H.stun_t > 0.0 else (1.0 - TRAP_SLOW_K if H.slow_t > 0.0 else 1.0))
 
 

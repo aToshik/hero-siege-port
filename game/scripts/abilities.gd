@@ -145,7 +145,7 @@ func cooldown(a: Dictionary) -> float:
 	var m: float = g.d.cd_mult
 	if a.get("slot", "") == "ult":
 		m = max(m, float(g.C_hero.get("ult_cd_floor", 0.75)))  # ульта сокращается не больше чем на 25%
-	return float(a.get("cd", 0.0)) * float(g.C_hero.get("ability_cd_mult", 1.0)) * m
+	return float(a.get("cd", 0.0)) * float(g.C_hero.get("ability_cd_mult", 1.0)) * m * g.H.ab_cd
 
 
 ## Печать 20-го уровня открыта (уровень героя ≥ seal_level из hero.json).
@@ -371,8 +371,8 @@ func cast(i: int, quiet := false, off = null) -> bool:
 	if i < 0 or i >= acts.size():
 		return false
 	var a: Dictionary = acts[i]
-	if g.state != "play" or g.hero_dead > 0.0 or g.is_key_carrier(g.H) or g.H.stun_t > 0.0:
-		return false   # носитель ключа не применяет умения
+	if g.state != "play" or g.hero_dead > 0.0 or g.is_key_carrier(g.H) or g.H.stun_t > 0.0 or g.H.ab_frozen:
+		return false   # носитель ключа, оглушённый и замороженный не применяют умения
 	if rank(a) == 0:
 		if not quiet:
 			if can_learn(a):
