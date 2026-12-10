@@ -308,7 +308,14 @@ func _draw() -> void:
 ## Арт «по cover»: заполняет экран без полос, лишнее обрезается по краям.
 ## В меню арт яркий, на остальных экранах притушен, чтобы читался текст.
 func draw_background(full: Vector2) -> void:
-	if keyart == null:
+	if keyart == null or (main and main.menu_live and main.world):
+		if screen != "menu" or keyart == null:
+			draw_rect(Rect2(Vector2.ZERO, full), Color(0.04, 0.02, 0.07, 0.72 if screen == "menu" else 0.8))
+		if screen == "menu" and keyart != null:
+			grad_h(Rect2(full.x * 0.55, 0, full.x * 0.45, full.y), Color(0.03, 0.02, 0.06, 0.0), Color(0.03, 0.02, 0.06, 0.8))
+			grad_h(Rect2(0, 0, full.x * 0.55, full.y * 0.4), Color(0.03, 0.02, 0.06, 0.55), Color(0.03, 0.02, 0.06, 0.0))
+		return
+	if false:
 		draw_rect(Rect2(Vector2.ZERO, full), Color(0.04, 0.02, 0.07, 0.72))
 		return
 	var ts := keyart.get_size()
