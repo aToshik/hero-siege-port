@@ -35,7 +35,8 @@ svg{width:100%;height:auto;display:block}
 const q=new URLSearchParams(location.search);
 const relay=q.get('relay')||'https://mayak-relay.aa-nooker.workers.dev';
 const key=q.get('key');let ALL=[],VM={};
-const vname=v=>VM[v]||v;
+const OLD='до нумерации';
+const vname=v=>VM[v]||(/^v\d/.test(v)?v:OLD);   // несколько коммитов одной версии и старые хеши схлопываются
 const $=id=>document.getElementById(id);
 const day=x=>(x.ts||'').slice(0,10);
 const pct=(a,b)=>b?Math.round(a/b*100)+'%':'—';
@@ -49,8 +50,8 @@ function load2(){
  .catch(e=>{$('err').textContent='Не удалось загрузить: '+e.message;$('app').textContent=''});
 }
 function init(){
- const vs=[...new Set(ALL.map(x=>x.ver).filter(Boolean))].sort();
- $('ver').innerHTML='<option value="">Все версии</option>'+vs.map(v=>`<option value="${v}">${vname(v)}</option>`).join('');
+ const vs=[...new Set(ALL.map(x=>x.ver).filter(Boolean).map(vname))].sort((a,b)=>a===OLD?1:b===OLD?-1:b.localeCompare(a,undefined,{numeric:true}));
+ $('ver').innerHTML='<option value="">Все версии</option>'+vs.map(v=>`<option>${v}</option>`).join('');
  ['ver','per','dev'].forEach(i=>$(i).onchange=draw);draw();
 }
 function bars(e,cls){const mx=Math.max(1,...e.map(x=>x[1]));return e.map(([k,v])=>`<div class="row"><i title="${k}">${k}</i><div class="tr"><div class="bar ${cls&&cls[k]||''}" style="width:${v/mx*100}%"></div></div><em>${v}</em></div>`).join('')||'<span class="empty">нет данных</span>'}
@@ -67,19 +68,19 @@ function draw(){
  const dev=$('dev').checked,ver=$('ver').value,per=+$('per').value;
  const today=new Date().toISOString().slice(0,10),from=addDays(today,-per+1);
  const base=ALL.filter(x=>dev||!x.dev);
- const runs=base.filter(x=>x.outcome!=='start'&&day(x)>=from&&(!ver||x.ver===ver));
+ const runs=base.filter(x=>x.outcome!=='start'&&day(x)>=from&&(!ver||vname(x.ver||'')===ver));
  const fin=runs.filter(x=>x.outcome!=='quit');
  const n=runs.length,o=k=>runs.filter(x=>x.outcome===k).length,wr=a=>{const f=a.filter(x=>(x.outcome||x.o)!=='quit');return f.length?f.filter(x=>(x.outcome||x.o)==='win').length/f.length:0};
  const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:0;
  const W=wr(runs);
  const col=r=>Math.abs(r-W)<.08?'':(r>W?'color:#3ec97b':'color:#e5675c');
- const starts=base.filter(x=>x.outcome==='start'&&day(x)>=from&&(!ver||x.ver===ver)).length;
+ const starts=base.filter(x=>x.outcome==='start'&&day(x)>=from&&(!ver||vname(x.ver||'')===ver)).length;
  const days=[];for(let i=Math.min(per,30)-1;i>=0;i--)days.push(addDays(today,-i));
  const wrPts=days.map(d=>[d,Math.round(wr(runs.filter(x=>day(x)===d))*100)]).filter((p,i)=>runs.some(x=>day(x)===p[0]));
  const runPts=days.map(d=>[d,runs.filter(x=>day(x)===d).length]);
  // версии
- const vers=[...new Set(base.filter(x=>x.outcome!=='start'&&day(x)>=from).map(x=>x.ver).filter(Boolean))].sort((a,b)=>vname(a).localeCompare(vname(b),undefined,{numeric:true}));
- const vrows=vers.map(v=>{const a=base.filter(x=>x.outcome!=='start'&&x.ver===v&&day(x)>=from);const f=a.filter(x=>x.outcome==='lose');return `<tr><td>${vname(v)}</td><td class="num">${a.length}</td><td class="num">${Math.round(wr(a)*100)}%</td><td class="num">${avg(f.map(x=>x.wave||0)).toFixed(1)}</td><td class="num">${(avg(a.map(x=>x.sec||0))/60).toFixed(1)}</td></tr>`}).join('');
+ const vers=[...new Set(base.filter(x=>x.outcome!=='start'&&day(x)>=from).map(x=>vname(x.ver||'')))].sort((a,b)=>a===OLD?1:b===OLD?-1:b.localeCompare(a,undefined,{numeric:true}));
+ const vrows=vers.map(v=>{const a=base.filter(x=>x.outcome!=='start'&&vname(x.ver||'')===v&&day(x)>=from);const f=a.filter(x=>x.outcome==='lose');return `<tr><td>${v}</td><td class="num">${a.length}</td><td class="num">${Math.round(wr(a)*100)}%</td><td class="num">${avg(f.map(x=>x.wave||0)).toFixed(1)}</td><td class="num">${(avg(a.map(x=>x.sec||0))/60).toFixed(1)}</td></tr>`}).join('');
  // герои
  const hs=runs.flatMap(x=>(x.hs||[]).map(h=>({...h,o:x.outcome,players:x.players})));
  const hrows=[...new Set(hs.map(h=>h.key))].map(k=>{const a=hs.filter(h=>h.key===k),s=a.filter(h=>h.players===1);return{k,n:a.length,w:wr(a),ws:s.length>=3?wr(s):null,l:avg(a.map(h=>h.lvl)),d:avg(a.map(h=>h.deaths)),g:avg(a.map(h=>h.gold||0))}}).sort((a,b)=>b.w-a.w);
