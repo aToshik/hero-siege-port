@@ -75,6 +75,28 @@ func hud_info(slot: int) -> Dictionary:
 	return {}
 
 
+func hero_effects(h) -> Array:
+	var out: Array = []
+	for m in mods:
+		if m.has_method("hero_effects"):
+			out += m.hero_effects(h)
+	return out
+
+
+func effect_info(h, id: String, info: Dictionary, L: Array) -> void:
+	for m in mods:
+		if m.has_method("effect_info"):
+			m.effect_info(h, id, info, L)
+
+
+## Модуль этажей (для world3d: точки, холод героя).
+func floors_mod():
+	for m in mods:
+		if m.has_method("frost_level"):
+			return m
+	return null
+
+
 func is_host() -> bool:
 	return g.net_role != "guest"
 

@@ -1520,6 +1520,8 @@ func hero_effects(h) -> Array:
 		out.append(["dark", -1.0])
 	if in_caustic(h):
 		out.append(["caustic", -1.0])
+	if abyss_floor > 0:
+		out += abyss_run.hero_effects(h)
 	for k in ab.buffs.keys():
 		out.append(["b:" + String(k), float(ab.buffs[k].t)])
 	if h.stealth_t > 0.0:
@@ -1672,6 +1674,8 @@ func effect_info(h, id: String) -> Dictionary:
 					info.until = "В свете Маяка пройдёт за ~%d с" % int(ceil(h.dark / float(C_dark.decay_per_sec)))
 				else:
 					info.until = "Растёт вне света Маяка. Вернись в свет"
+			"poison", "cold", "frozen":
+				abyss_run.effect_info(h, id, info, L)
 			"caustic":
 				var rv: Dictionary = C_dun.revive
 				info.name = "Едкий дым"

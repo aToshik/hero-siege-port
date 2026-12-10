@@ -715,6 +715,17 @@ func _abyss_meter(lr: Rect2, T: float) -> void:
 			gem_bar(r, f, Color(0.9, 0.3, 0.2) if low else Color(0.45, 0.85, 0.3))
 			text_c(Vector2(lr.get_center().x, T + 102), ("Яд: %d с, найдите источник" % int(info.secs)) if float(info.secs) > 0.0 else "Яд убивает! Источник!", 13, Color(0.7, 1.0, 0.5))
 		"frost":
+			var Sz := get_viewport_rect().size / uk
+			var fr: float = clampf(float(info.frac), 0.0, 1.0)
+			if info.frozen:
+				draw_rect(Rect2(Vector2.ZERO, Sz), Color(0.55, 0.8, 1.0, 0.28))
+			for k in 4:   # иней по краям экрана: слои от края внутрь, гуще по мере обморожения
+				var th: float = (10.0 + 26.0 * k) * (0.4 + fr)
+				var al: float = (0.5 if info.frozen else 0.55 * fr) / (1.0 + k)
+				draw_rect(Rect2(0, 0, Sz.x, th), Color(0.75, 0.9, 1.0, al * 0.5))
+				draw_rect(Rect2(0, Sz.y - th, Sz.x, th), Color(0.75, 0.9, 1.0, al * 0.5))
+				draw_rect(Rect2(0, 0, th, Sz.y), Color(0.75, 0.9, 1.0, al * 0.5))
+				draw_rect(Rect2(Sz.x - th, 0, th, Sz.y), Color(0.75, 0.9, 1.0, al * 0.5))
 			gem_bar(r, clampf(float(info.frac), 0.0, 1.0), Color(0.45, 0.75, 1.0))
 			text_c(Vector2(lr.get_center().x, T + 102), "Заморожен! Нужен союзник рядом" if info.frozen else "Обморожение: держитесь вместе и у огня", 13, Color(0.75, 0.9, 1.0))
 		"vampire":

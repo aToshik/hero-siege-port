@@ -56,6 +56,9 @@
 | `amber.svg` | amber-mosquito | Delapouite |
 | `fx_shield.svg` | magic-shield | Lorc |
 | `fx_dark.svg` | evil-moon | Lorc |
+| `fx_poison.svg` | poison-bottle | Lorc |
+| `fx_cold.svg` | snowflake-2 | Lorc |
+| `fx_frozen.svg` | frozen-block | Lorc |
 | `fx_light.svg` | lighthouse | Delapouite |
 | `fx_awaken.svg` | star-swirl | Lorc |
 | `fx_aura.svg` | beams-aura | Lorc |

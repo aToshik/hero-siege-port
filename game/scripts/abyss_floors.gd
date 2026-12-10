@@ -219,6 +219,73 @@ func hud_info(slot: int) -> Dictionary:
 	return {}
 
 
+## Иконки у рамки героя (дебафы этажей): [[id, осталось с | -1], …]. Только хост; гость берёт из снимка.
+func hero_effects(h) -> Array:
+	var out: Array = []
+	if not st.has(h):
+		return out
+	var s: Dictionary = st[h]
+	match mod:
+		"poison":
+			if s.poison < 60.0:
+				out.append(["poison", maxf(s.poison, 0.0) if s.poison > 0.0 else -1.0])
+		"frost":
+			if s.frozen_t > 0.0:
+				out.append(["frozen", -1.0])
+			elif h.ab_move < -0.01 or h.ab_cd > 1.01:
+				out.append(["cold", -1.0])
+	return out
+
+
+func effect_info(h, id: String, info: Dictionary, L: Array) -> void:
+	info.kind = "debuff"
+	match id:
+		"poison":
+			info.name = "Яд"
+			info.icon = "fx_poison"
+			info.col = Color(0.55, 0.95, 0.25)
+			var left: float = _hero(h).poison if st.has(h) else 0.0
+			if left > 0.0:
+				L.append("Когда время выйдет, яд начнёт убивать: %d%% здоровья в секунду" % int(float(K.poison_dps) * 100.0))
+				L.append("Чуть слабее скорость, пока яда мало")
+				info.until = "Найдите чистый источник: постойте рядом 2 с на месте"
+			else:
+				L.append("Яд убивает! Теряешь %d%% здоровья в секунду" % int(float(K.poison_dps) * 100.0))
+				info.until = "Скорее к чистому источнику"
+		"cold":
+			info.name = "Холод"
+			info.icon = "fx_cold"
+			info.col = Color(0.6, 0.85, 1.0)
+			L.append("Скорость %d%%" % int(round(h.ab_move * 100.0)))
+			L.append("Умения откатываются на %d%% дольше" % int(round((h.ab_cd - 1.0) * 100.0)))
+			if g.n_players() > 1:
+				L.append("Полоска обморожения растёт вдали от союзников и огня. Заполнится — заморозит")
+			info.until = "Встаньте у костра, жаровни или рядом с союзником"
+		_:
+			info.name = "Заморожен"
+			info.icon = "fx_frozen"
+			info.col = Color(0.7, 0.9, 1.0)
+			L.append("Не двигаешься, не бьёшь и не колдуешь")
+			info.until = "Союзник должен постоять рядом ~%d с" % int(K.thaw_time)
+
+
+## Для 3D: уровень холода героя 0..1 (1 — заморожен) и вид яда.
+func frost_level(h) -> float:
+	if mod != "frost":
+		return 0.0
+	if run.is_host():
+		if not st.has(h):
+			return 0.0
+		var s: Dictionary = st[h]
+		if s.frozen_t > 0.0:
+			return 1.0
+		return clampf(s.cold / 100.0, 0.0, 0.95) if g.n_players() > 1 else (0.5 if h.ab_move < -0.01 else 0.0)
+	var r: Dictionary = remote.get(h.slot, {})
+	if r.is_empty():
+		return 0.0
+	return 1.0 if r.frozen else clampf(r.cold / 100.0, 0.0, 0.95)
+
+
 func on_hero_revived(h) -> void:
 	var s := _hero(h)
 	s.poison = float(K.poison_time) * 0.5
@@ -238,7 +305,10 @@ func _dead_t(h) -> float:
 
 
 func tick(delta: float) -> void:
-	if mod == "" or not run.is_host():
+	if not run.is_host():
+		return
+	_boss(delta)
+	if mod == "":
 		return
 	fx_t -= delta
 	say_t -= delta
@@ -460,3 +530,105 @@ func _pending(delta: float) -> void:
 		n.wing = false
 		n.aggro = true
 		g.add_text(n.pos + Vector2(0, -30), "встаёт!", Color(0.9, 0.2, 0.3))
+
+
+## Страж ключа (босс этажа): зрелищные умения по теме этажа. Каждое — предупреждающее кольцо, через паузу удар.
+## Этаж 1: «Раскол» (круг у босса, потом кольцо волны); 2: ядовитые лужи под героями (отнимают время яда);
+## 3: ледяная буря (круг, +обморожение); 4: кровавая жатва (круг, босс лечится). Плюс призыв свиты.
+var tele: Array = []          # [{t, p, r, kind, dmg}]
+var boss_cd := 4.0
+var summon_cd := 12.0
+
+const BOSS := {
+	1: {"cd": 6.0, "r": 230.0, "warn": 1.3, "dmg": 2.2, "col": Color(1.0, 0.75, 0.3)},
+	2: {"cd": 5.0, "r": 150.0, "warn": 1.2, "dmg": 2.0, "col": Color(0.55, 1.0, 0.25)},
+	3: {"cd": 5.5, "r": 300.0, "warn": 1.4, "dmg": 2.2, "col": Color(0.55, 0.85, 1.0)},
+	4: {"cd": 5.5, "r": 260.0, "warn": 1.3, "dmg": 2.4, "col": Color(0.95, 0.15, 0.25)},
+}
+
+
+func _key_boss():
+	for u in g.enemies:
+		if u.tag == "key_boss" and u.hp > 0.0:
+			return u
+	return null
+
+
+func _boss(delta: float) -> void:
+	var cfgb: Dictionary = BOSS.get(run.floor, {})
+	if cfgb.is_empty():
+		return
+	var u = _key_boss()
+	# удары, уже объявленные
+	for e in tele.duplicate():
+		e.t -= delta
+		if e.t > 0.0:
+			continue
+		tele.erase(e)
+		_boom(e, cfgb)
+	if u == null:
+		tele.clear()
+		return
+	if u.stun_t > 0.0:
+		return
+	var near: Array = []
+	for h in g.heroes:
+		if h.online and h.pos.distance_to(u.pos) < 750.0 and _dead_t(h) <= 0.0:
+			near.append(h)
+	g.use_hero(g.local_hero())
+	if near.is_empty():
+		return
+	boss_cd -= delta
+	summon_cd -= delta
+	if boss_cd <= 0.0:
+		boss_cd = float(cfgb.cd)
+		var col: Color = cfgb.col
+		if run.floor == 2:
+			for h in near:
+				_tele(h.pos, cfgb, "pool")
+		else:
+			_tele(u.pos, cfgb, "burst")
+		g.announce("%s готовит удар!" % String(run.cfg.get("key_boss", {}).get("name", "Страж")))
+	if summon_cd <= 0.0 and g.enemies.size() < 70:
+		summon_cd = 14.0
+		var rc: Dictionary = run._rc()
+		for k in 3:
+			var a := TAU * k / 3.0
+			g.make_dun_unit("melee", AbyssScript.push_out(run.data, u.pos + Vector2(cos(a), sin(a)) * 110.0, 20.0), rc).aggro = true
+		g.fx.append({"type": "ring", "p": u.pos, "r": 170.0, "t": 0.7, "max": 0.7, "col": cfgb.col})
+
+
+func _tele(p: Vector2, cfgb: Dictionary, kind: String) -> void:
+	tele.append({"t": float(cfgb.warn), "p": p, "r": float(cfgb.r), "kind": kind})
+	# предупреждение: круг, мигающий до удара
+	for k in 3:
+		g.fx.append({"type": "ring", "p": p, "r": float(cfgb.r), "t": float(cfgb.warn), "max": float(cfgb.warn), "col": Color(cfgb.col.r, cfgb.col.g, cfgb.col.b, 0.9)})
+
+
+func _boom(e: Dictionary, cfgb: Dictionary) -> void:
+	var u = _key_boss()
+	var dmg: float = (u.damage if u != null else 100.0) * float(cfgb.dmg)
+	g.fx.append({"type": "ring", "p": e.p, "r": e.r * 1.25, "t": 0.5, "max": 0.5, "col": Color(1, 1, 1)})
+	g.fx.append({"type": "ring", "p": e.p, "r": e.r, "t": 0.9, "max": 0.9, "col": cfgb.col})
+	g.fx.append({"type": "snd", "id": "roar", "p": e.p, "t": 0.05, "max": 0.05})
+	for h in g.heroes:
+		if not h.online or h.pos.distance_to(e.p) > e.r or _dead_t(h) > 0.0:
+			continue
+		g.use_hero(h)
+		g.hero_take_damage(dmg)
+		var s := _hero(h)
+		match run.floor:
+			2:
+				s.poison = maxf(s.poison - 25.0, 0.0)
+				g.add_text(h.pos + Vector2(0, -50), "яд −25 с", Color(0.5, 1.0, 0.2))
+			3:
+				if g.n_players() > 1:
+					s.cold = minf(s.cold + 40.0, 100.0)
+				else:
+					h.ab_move = minf(h.ab_move, -0.3)
+				g.add_text(h.pos + Vector2(0, -50), "холод!", Color(0.6, 0.85, 1.0))
+			4:
+				if u != null:
+					u.hp = minf(u.max_hp, u.hp + u.max_hp * 0.04)
+					g.add_text(u.pos + Vector2(0, -50), "пьёт кровь", Color(1.0, 0.3, 0.35))
+	g.use_hero(g.local_hero())
