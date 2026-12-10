@@ -491,6 +491,7 @@ func press(id: String) -> void:
 					else:
 						show_banner("%s: %s" % [pa.name, pa.get("desc", "")])
 		"recall": game.recall()
+		"key": game.key_use(game.local_slot)
 		"shop":
 			shop_open = not shop_open
 			menu_open = false
@@ -673,6 +674,53 @@ func panel(r: Rect2, radius := 10, border := GOLD, bg := PANEL, bw := 2) -> void
 
 
 ## Подземелье: вместо полоски Маяка — босс рядом (имя, HP, режим) или подсказка про костры.
+## Этаж 5: полоска демона, режим (невидим / виден / ярость), счёт жаровней и своё оглушение.
+func draw_arena_bar(hp_r: Rect2, R: float, T: float) -> void:
+	var gold_x := R - 58 - 300.0
+	var lw: float = min(440.0, gold_x - 12 - (hp_r.end.x + 16))
+	var lr := Rect2(clamp(get_viewport_rect().size.x / uk / 2 - lw / 2, hp_r.end.x + 16, gold_x - 12 - lw), T, lw, 70)
+	var bs: int = game.arena_bs
+	var inv: bool = (bs & 2) != 0
+	var rage: bool = (bs & 4) != 0
+	panel(lr, 14, Color(0.95, 0.4, 0.3) if rage else (GOLD_HI if inv else GOLD))
+	var boss = game.dun_boss_near(game.local_hero().pos) if game.local_hero() else null
+	text_c(Vector2(lr.get_center().x, T + 24), "Владыка Бездны", 19, GOLD_HI)
+	var frac := 1.0
+	if boss != null:
+		frac = boss.hp / max(boss.max_hp, 1.0)
+	gem_bar(Rect2(lr.position.x + 14, T + 34, lw - 28, 16), frac, Color(0.85, 0.25, 0.2) if rage else Color(0.8, 0.3, 0.25))
+	var lit := 0
+	for b in game.arena_braz:
+		if b.lit:
+			lit += 1
+	var mode := "НЕВИДИМ И НЕУЯЗВИМ · жаровни %d/4: зажгите две напротив" % lit if inv else ("ВИДЕН · бейте!" if not rage else "ЯРОСТЬ · ВИДЕН")
+	var me = game.local_hero()
+	if me != null and me.stun_t > 0.0:
+		mode = "ОГЛУШЁН"
+	elif me != null and me.slow_t > 0.0:
+		mode = "ЗАМЕДЛЕН"
+	text_c(Vector2(lr.get_center().x, T + 66), mode, 13, Color(1.0, 0.9, 0.5) if inv else Color(1.0, 0.55, 0.4))
+
+
+## Полоска яда / обморожения / замка склепа этажей 2–4 под названием этажа (данные модуля abyss_floors.gd).
+func _abyss_meter(lr: Rect2, T: float) -> void:
+	var info: Dictionary = game.abyss_run.hud_info(game.local_slot)
+	if info.is_empty():
+		return
+	var r := Rect2(lr.position.x + 14, T + 76, lr.size.x - 28, 14)
+	match String(info.kind):
+		"poison":
+			var f: float = clampf(float(info.frac), 0.0, 1.0)
+			var low: bool = float(info.secs) < 30.0
+			gem_bar(r, f, Color(0.9, 0.3, 0.2) if low else Color(0.45, 0.85, 0.3))
+			text_c(Vector2(lr.get_center().x, T + 102), ("Яд: %d с, найдите источник" % int(info.secs)) if float(info.secs) > 0.0 else "Яд убивает! Источник!", 13, Color(0.7, 1.0, 0.5))
+		"frost":
+			gem_bar(r, clampf(float(info.frac), 0.0, 1.0), Color(0.45, 0.75, 1.0))
+			text_c(Vector2(lr.get_center().x, T + 102), "Заморожен! Нужен союзник рядом" if info.frozen else "Обморожение: держитесь вместе и у огня", 13, Color(0.75, 0.9, 1.0))
+		"vampire":
+			text_c(Vector2(lr.get_center().x, T + 90), "Склеп открыт" if info.open else "Склеп закрыт: рычаги", 13, Color(1.0, 0.8, 0.5))
+
+
 func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
 	var gold_x := R - 58 - 300.0
 	var lw: float = min(440.0, gold_x - 12 - (hp_r.end.x + 16))
@@ -684,6 +732,7 @@ func draw_boss_bar(hp_r: Rect2, R: float, T: float) -> void:
 	panel(lr, 14, Color(0.95, 0.4, 0.3) if rage else (GOLD_HI if inv else GOLD))
 	if game.abyss_floor > 0:   # Спуск в Бездну: название этажа вместо счёта боссов подземелья; имя босса — из настроек этажа
 		var ab: Dictionary = game.abyss_run.cfg
+		_abyss_meter(lr, T)
 		if boss == null:
 			text_c(Vector2(lr.get_center().x, T + 40), "Бездна · этаж %d: %s" % [game.abyss_floor, String(ab.get("name", ""))], 17, INK)
 			return
@@ -938,7 +987,9 @@ func _draw_p() -> void:
 		ay += 42
 
 	# --- Центр: в подземелье босс (имя, HP, режим), иначе Свет Маяка ---
-	if game.dungeon:
+	if game.arena_on:
+		draw_arena_bar(hp_r, R, T)
+	elif game.dungeon:
 		draw_boss_bar(hp_r, R, T)
 	else:
 		var ratio: float = clamp(game.light / game.light_max, 0, 1)
@@ -1034,6 +1085,7 @@ func _draw_p() -> void:
 	# «К Маяку» — внизу по центру (просьба пользователя 2026-12-09: слева сверху под панелью будут бары союзников), кулдаун как у умений
 	if not game.dungeon:
 		ability("recall", Vector2(S.x / 2.0, B - 62), 38, "К Маяку", game.recall_cd_left, float(game.C_hero.recall_cooldown), "recall", 0, 1)
+	draw_key_button(S, B)
 	for lb in learn_badges:
 		learn_badge(lb[0], lb[1], lb[2])
 	learn_badges.clear()
@@ -2365,6 +2417,41 @@ func big_btn(id: String, r: Rect2, label: String, active: bool) -> void:
 	buttons.append({"id": id, "rect": r})
 	panel(r, 14, GOLD_HI if active else Color(GOLD, 0.5), Color(0.55, 0.38, 0.12, 0.95) if active else PANEL, 3)
 	text_c(r.get_center() + Vector2(0, 8), label, 22, INK if active else Color(INK, 0.6))
+
+
+## Ключ от лестницы Бездны: кнопка внизу по центру (носитель — «Бросить», рядом с ключом на полу — «Поднять») и строка о том, у кого он.
+func draw_key_button(S: Vector2, B: float) -> void:
+	if not game.key_on:
+		return
+	var me = game.hero_by_slot.get(game.local_slot)
+	var mine: bool = game.is_key_carrier(me)
+	var near: bool = me != null and game.key_holder < 0 and me.pos.distance_to(game.key_pos) <= game.KEY_PICK_R
+	var who := "лежит на полу"
+	if mine:
+		who = "у вас: бросьте, чтобы биться"
+	elif game.key_holder >= 0:
+		who = "несёт игрок %d" % (game.key_holder + 1)
+	text_c(Vector2(S.x / 2.0, 150), "Ключ от лестницы: " + who, 17, GOLD_HI)
+	if not (mine or near):
+		return
+	var c := Vector2(S.x / 2.0, B - 62)
+	buttons.append({"id": "key", "c": c, "r": 40.0})
+	draw_circle(c + Vector2(0, 4), 44.0, Color(0, 0, 0, 0.4))
+	draw_circle(c, 42.0, Color(0.12, 0.09, 0.15))
+	draw_circle(c, 38.0, Color(0.34, 0.27, 0.1))
+	draw_arc(c, 37.0, 0, TAU, 48, Color(GOLD_HI, 0.9), 3, true)
+	draw_key_glyph(c, 38.0, Color(1.0, 0.88, 0.4))
+	text_c(c + Vector2(0, 57), "Бросить" if mine else "Поднять", 15, INK)
+
+
+## Значок ключа: кольцо, стержень и два зубца.
+func draw_key_glyph(c: Vector2, r: float, col: Color) -> void:
+	var ring := c + Vector2(-0.3, -0.3) * r
+	draw_arc(ring, r * 0.25, 0, TAU, 24, col, 4.0, true)
+	var tip := c + Vector2(0.5, 0.5) * r
+	draw_line(ring + Vector2(0.18, 0.18) * r, tip, col, 4.0, true)
+	draw_line(c + Vector2(0.3, 0.3) * r, c + Vector2(0.5, 0.1) * r, col, 4.0, true)
+	draw_line(c + Vector2(0.45, 0.45) * r, c + Vector2(0.62, 0.28) * r, col, 4.0, true)
 
 
 func ability(id: String, c: Vector2, r: float, label: String, cd_left: float, cd: float, icon: String, locked_lvl := 0, rank := 0, max_rank := 0, learn_id := "", passive := false) -> void:

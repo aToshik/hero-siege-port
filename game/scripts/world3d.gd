@@ -19,6 +19,8 @@ const GoreScript = preload("res://scripts/gore.gd")
 const AbyssScript = preload("res://scripts/abyss.gd")
 const SpellFxScript = preload("res://scripts/spellfx.gd")
 
+## Демон арены Бездны: у модели один клип Flying_Idle (он же и ход, и удар); взмах и парение делаем кодом в sync_units.
+const DEMON_CFG := {"scene": "res://assets/monsters/Demon_Flying.glb", "attack": "Flying_Idle", "scale": 1.0, "move": "Flying_Idle", "dev": true}
 const CREATURES := {
 	"melee": {"scene": "res://assets/creatures/Skeleton_Minion.glb", "weapon": "res://assets/creatures/Skeleton_Blade.gltf", "attack": "Chop", "scale": 0.88, "move": "Walk"},
 	"ranged": {"scene": "res://assets/creatures/Skeleton_Rogue.glb", "weapon": "res://assets/creatures/Skeleton_Crossbow.gltf", "attack": "Shoot", "scale": 0.85, "move": "Walk"},
@@ -75,6 +77,8 @@ var dun_torches: Array = []      # позиции факелов подземе�
 var dun_torch_lights: Array = []
 var dun_torch_t := 0.0
 var dun_built := false
+const ArenaView = preload("res://scripts/arena_view.gd")
+var arena_view: Node3D
 var maze_root: Node3D        # сцена текущего этажа Бездны
 var maze_built_id := -1
 var maze_fire: Node3D
@@ -1294,6 +1298,8 @@ func spawn_unit_visual(u) -> Dictionary:
 	var c: Dictionary = CREATURES.get(u.kind, CREATURES.melee)
 	if u.kind == "shadow":
 		c = shadow_cfg(u)
+	elif vkey(u) == "demon":
+		c = DEMON_CFG   # демон арены: летающий Demon (Quaternius, CC0)
 	elif dev_models():
 		var dc := dev_cfg(u)
 		if not dc.is_empty():
@@ -1330,7 +1336,9 @@ func spawn_unit_visual(u) -> Dictionary:
 					var om = mi.get_surface_override_material(si)
 					if om is BaseMaterial3D:
 						om.albedo_texture = tx
-	if u is Object and vkey(u).begins_with("dboss"):
+	if u is Object and vkey(u) == "demon":
+		decorate_demon(n)
+	elif u is Object and vkey(u).begins_with("dboss"):
 		if c.get("dev", false):
 			tint(n, DUN_COLS[dun_theme(u.pos)].lerp(Color.WHITE, 0.55))   # новые модели: босс комнаты в её цвете
 		else:
@@ -1348,6 +1356,8 @@ func spawn_unit_visual(u) -> Dictionary:
 
 ## Ключ пула визуала: боссы подземелья у каждой комнаты свои (облик не смешивается с обычными вожаками).
 func vkey(u) -> String:
+	if u is Object and game.arena_on and u.kind == "wave" and u.size >= 30.0:
+		return "demon"
 	if u is Object and game.dungeon and u.kind == "wave" and u.size >= 30.0:
 		return "dboss%d" % dun_theme(u.pos)
 	if u is Object and DEV_MON.has(u.kind) and dev_models():
@@ -1426,6 +1436,57 @@ func decorate_dboss(n: Node3D, room: int) -> void:
 	lamp.light_energy = 1.2
 	lamp.position = Vector3(0, 1.4, 0)
 	n.add_child(lamp)
+
+
+## Демон арены: тёмно-красный, крылья, рога, светящиеся глаза. Кузов (n.get_meta демона) гасится при невидимости.
+func decorate_demon(n: Node3D) -> void:
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color(1.0, 0.55, 0.2)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.12, 0.05, 0.08)
+	for sx in []:
+		var e := box(Vector3(0.09, 0.05, 0.05), glow)
+		e.position = Vector3(0.08 * sx, 1.52, 0.2)
+		n.add_child(e)
+		var h := PrismMesh.new()
+		h.size = Vector3(0.14, 0.5, 0.14)
+		var hm := MeshInstance3D.new()
+		hm.mesh = h
+		hm.material_override = dark
+		hm.position = Vector3(0.2 * sx, 1.85, 0.0)
+		hm.rotation.z = -0.4 * sx
+		n.add_child(hm)
+		var wing := box(Vector3(0.9, 0.04, 0.7), dark)   # крыло
+		wing.position = Vector3(0.65 * sx, 1.2, -0.3)
+		wing.rotation = Vector3(0.3, 0.0, -0.5 * sx)
+		n.add_child(wing)
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color(1.0, 0.35, 0.2)
+	lamp.omni_range = 5.0
+	lamp.light_energy = 1.2
+	lamp.position = Vector3(0, 1.4, 0)
+	n.add_child(lamp)
+	lamp.set_meta("keep", true)   # свет и метка остаются при невидимости
+	var disc := MeshInstance3D.new()
+	disc.mesh = ring_mesh_get()
+	var m := ShaderMaterial.new()
+	m.shader = ring_shader
+	m.set_shader_parameter("col", Color(0.9, 0.2, 0.3))
+	m.set_shader_parameter("fade", 0.45)
+	disc.material_override = m
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	disc.position = Vector3(0, 0.05, 0)
+	disc.scale = Vector3(2.0, 1, 2.0)
+	disc.set_meta("keep", true)
+	n.add_child(disc)
+
+
+## Невидимый демон: тело скрыто, остаётся тёмная метка под ногами и огонёк (чтобы группа понимала, откуда ждать удар).
+func set_demon_hidden(n: Node3D, hidden: bool) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		if not (mi as Node).has_meta("keep"):
+			(mi as MeshInstance3D).visible = not hidden
 
 
 ## Тень героя: модель хозяина крыла, крупнее, почти чёрная с фиолетовым краем.
@@ -1727,6 +1788,12 @@ func sync_units(delta: float) -> void:
 		var n: Node3D = v.node
 		var dp: Vector2 = u.pos - v.prev
 		n.position = to3(u.pos)
+		if vkey(u) == "demon":
+			n.position.y = 1.4 + 0.25 * sin(Time.get_ticks_msec() * 0.003)   # парит
+			var hid: bool = (game.arena_bs & 2) != 0
+			if hid != v.get("hid", false):
+				v["hid"] = hid
+				set_demon_hidden(n, hid)
 		var lying: bool = u.size >= 30.0 and game.dungeon and (game.dun_bs & 8) != 0 and vkey(u) == "dboss%d" % (game.DUN_ROOMS - 1)
 		if lying != v.get("lying", false):   # финальный босс пал и смеётся: лежит, потом встаёт
 			v["lying"] = lying
@@ -2075,7 +2142,75 @@ func spark(p: Vector3, col: Color) -> void:
 	effects.append({"node": mi, "t": 0.18, "max": 0.18, "kind": "spark"})
 
 
+var key_node: Node3D   # ключ Бездны: парит над головой носителя или лежит на полу
+
+
+func make_key_node() -> Node3D:
+	var n := Node3D.new()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.82, 0.25)
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.7, 0.15)
+	m.emission_energy_multiplier = 1.6
+	m.metallic = 0.8
+	m.roughness = 0.3
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.17
+	tm.outer_radius = 0.34
+	ring.mesh = tm
+	ring.rotation_degrees = Vector3(90, 0, 0)
+	ring.position = Vector3(0, 0.55, 0)
+	ring.material_override = m
+	n.add_child(ring)
+	var shaft := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.12, 0.8, 0.12)
+	shaft.mesh = bm
+	shaft.position = Vector3(0, -0.05, 0)
+	shaft.material_override = m
+	n.add_child(shaft)
+	for k in 2:
+		var tooth := MeshInstance3D.new()
+		var tb := BoxMesh.new()
+		tb.size = Vector3(0.3, 0.1, 0.1)
+		tooth.mesh = tb
+		tooth.position = Vector3(0.17, -0.3 + k * 0.2, 0)
+		tooth.material_override = m
+		n.add_child(tooth)
+	var gl := OmniLight3D.new()
+	gl.light_color = Color(1.0, 0.8, 0.3)
+	gl.omni_range = 5.0
+	gl.light_energy = 1.2
+	gl.position = Vector3(0, 0.3, 0)
+	n.add_child(gl)
+	add_child(n)
+	return n
+
+
+func update_key_vis(delta: float) -> void:
+	if not game.key_on:
+		if key_node:
+			key_node.visible = false
+		return
+	if key_node == null:
+		key_node = make_key_node()
+	key_node.visible = true
+	var carrier = game.key_carrier()
+	var bob := sin(game.time * 3.0) * 0.12
+	var target: Vector3
+	if carrier != null:
+		var v: Dictionary = hero_vis.get(carrier.slot, {})
+		var base: Vector3 = v.node.position if not v.is_empty() else to3(carrier.pos)
+		target = base + Vector3(0, 3.6 + bob, 0)
+	else:
+		target = to3(game.key_pos) + Vector3(0, 0.9 + bob, 0)
+	key_node.position = key_node.position.lerp(target, min(delta * 14.0, 1.0)) if key_node.position.distance_to(target) < 8.0 else target
+	key_node.rotation.y += delta * 2.0
+
+
 func update_world(delta: float) -> void:
+	update_key_vis(delta)
 	var ratio: float = clamp(game.light / game.light_max, 0.0, 1.0)
 	# Радиус света Маяка: тот же, что рисовала 2D-версия
 	var lr: float = game.light_radius() / S
@@ -2103,14 +2238,21 @@ func update_world(delta: float) -> void:
 		(b as MeshInstance3D).material_override.set_shader_parameter("strength", 0.11 * ratio)
 	# Шторм: всё темнеет и краснеет
 	var storm: bool = game.storm
-	sun.light_energy = lerp(sun.light_energy, 0.1 if game.dungeon else (0.4 if storm else SUN_E), delta)
+	sun.light_energy = lerp(sun.light_energy, 0.1 if (game.dungeon or game.arena_on) else (0.4 if storm else SUN_E), delta)
 	sun.light_color = sun.light_color.lerp(Color(0.85, 0.5, 0.7) if storm else MOON, delta)
-	env.ambient_light_color = env.ambient_light_color.lerp((Color(0.22, 0.34, 0.2) if dun_smoke_on else Color(0.22, 0.2, 0.34)) if game.dungeon else (Color(0.5, 0.22, 0.4) if storm else AMBIENT), delta)
+	env.ambient_light_color = env.ambient_light_color.lerp((Color(0.22, 0.34, 0.2) if dun_smoke_on else Color(0.22, 0.2, 0.34)) if (game.dungeon or game.arena_on) else (Color(0.5, 0.22, 0.4) if storm else AMBIENT), delta)
 	# Лавки: круг ярче, когда свой герой может торговать
 	var me = game.local_hero()
+	if game.arena_on:
+		if arena_view == null:
+			arena_view = ArenaView.new()
+			add_child(arena_view)
+			arena_view.setup(self, game)
+		arena_view.update(delta)
 	if game.dungeon:
 		if game.abyss_floor > 0:
 			update_maze(delta)
+			update_traps()
 		else:
 			if not dun_built:
 				build_dungeon()
@@ -2119,6 +2261,7 @@ func update_world(delta: float) -> void:
 				dun_shops_built += 1
 			for k in dun_fire_nodes.size():
 				dun_fire_nodes[k].visible = k < game.dun_cleared
+			update_traps()
 			dun_exit_node.visible = game.dun_cleared >= game.DUN_ROOMS
 			var smoke: bool = (game.dun_bs & 4) != 0
 			if dun_smoke and smoke != dun_smoke_on:
@@ -2674,6 +2817,40 @@ func update_torch_lights(p: Vector3) -> void:
 		dun_torch_lights[k].position = dun_torches[idx[k]]
 
 
+## Плиты ловушек: еле заметны (альфа 0.16), сработавшая вспыхивает.
+var trap_nodes: Array = []
+var trap_mats := {}
+var trap_ids := Vector2.ZERO   # первая плита: сменилась — этаж другой, узлы пересоздать
+
+
+func update_traps() -> void:
+	if trap_nodes.size() > game.traps.size() or (trap_nodes.size() > 0 and game.traps.size() > 0 and trap_ids != game.traps[0].pos):
+		for n in trap_nodes:
+			n.queue_free()
+		trap_nodes.clear()
+	if game.traps.size() > 0:
+		trap_ids = game.traps[0].pos
+	while trap_nodes.size() < game.traps.size():
+		var t: Dictionary = game.traps[trap_nodes.size()]
+		if not trap_mats.has(t.kind):
+			var m := StandardMaterial3D.new()
+			m.albedo_texture = load("res://assets/traps/trap_%s.png" % t.kind)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			trap_mats[t.kind] = m
+		var q := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(1.0, 1.0) * game.TRAP_R * 2.0 / S
+		q.mesh = pm
+		q.material_override = (trap_mats[t.kind] as StandardMaterial3D).duplicate()
+		q.position = to3(t.pos, 0.06)
+		add_child(q)
+		trap_nodes.append(q)
+	for i in trap_nodes.size():
+		var f: float = clamp(game.traps[i].flash / 1.2, 0.0, 1.0)
+		(trap_nodes[i].material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, 0.16 + 0.84 * f)
+
+
 ## Костёр (брёвна, камни; пламя и свет в узле lit, который возвращается скрытым).
 func _dun_campfire(fp: Vector2, parent: Node = null) -> Node3D:
 	# костёр комнаты: те же брёвна и камни, что у костров крыльев; пламя и свет — после босса
@@ -2749,7 +2926,13 @@ func _dun_wall(a: Vector2, b: Vector2, m: Material) -> void:
 
 
 func update_camera(delta: float) -> void:
-	if game.dungeon:
+	if game.arena_on and OS.get_environment("ARENA_CAM") != "":   # витрина моделей: ARENA_CAM=dx,dy,dz,ty — смещение камеры от демона и высота цели
+		var cv := OS.get_environment("ARENA_CAM").split_floats(",")
+		var tg := to3(game.Arena.AC, cv[3])
+		cam.position = tg + Vector3(cv[0], cv[1], cv[2])
+		cam.look_at(tg, Vector3.UP)
+		return
+	if game.dungeon or game.arena_on:
 		var dl = game.local_hero()
 		var dp: Vector2 = dl.pos if dl else game.DUN_IN
 		cam_target = cam_target.lerp(to3(dp) + Vector3(1.5, 0, 0), clamp(delta * 6.0, 0.0, 1.0))

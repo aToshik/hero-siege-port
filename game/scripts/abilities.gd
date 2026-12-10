@@ -371,8 +371,8 @@ func cast(i: int, quiet := false, off = null) -> bool:
 	if i < 0 or i >= acts.size():
 		return false
 	var a: Dictionary = acts[i]
-	if g.state != "play" or g.hero_dead > 0.0 or g.H.ab_frozen:
-		return false
+	if g.state != "play" or g.hero_dead > 0.0 or g.is_key_carrier(g.H) or g.H.stun_t > 0.0 or g.H.ab_frozen:
+		return false   # носитель ключа, оглушённый и замороженный не применяют умения
 	if rank(a) == 0:
 		if not quiet:
 			if can_learn(a):

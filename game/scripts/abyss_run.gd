@@ -46,6 +46,35 @@ func hook(name: String, args: Array = []) -> void:
 			m.callv(name, args)
 
 
+## Снимок: блок этажных модулей (пустой байт-счётчик, если модуля нет).
+func net_write(b: StreamPeerBuffer) -> void:
+	for m in mods:
+		if m.has_method("net_write"):
+			m.net_write(b)
+			return
+	b.put_u8(0)
+	b.put_u8(0)
+
+
+func net_read(b: StreamPeerBuffer) -> void:
+	for m in mods:
+		if m.has_method("net_read"):
+			m.net_read(b)
+			return
+	var n := b.get_u8()
+	b.seek(b.get_position() + n * 5)
+	var k := b.get_u8()
+	b.seek(b.get_position() + k * 5)
+
+
+## Для HUD: что показать полоской у героя slot (пустой словарь — ничего).
+func hud_info(slot: int) -> Dictionary:
+	for m in mods:
+		if m.has_method("hud_info"):
+			return m.hud_info(slot)
+	return {}
+
+
 func is_host() -> bool:
 	return g.net_role != "guest"
 

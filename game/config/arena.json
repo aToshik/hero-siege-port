@@ -1,0 +1,16 @@
+{
+ "_comment": "Этаж 5 «Бездны»: арена и демон. Демон невидим и неуязвим, пока две жаровни на противоположных краях не горят. Он сам тушит жаровни (кроме той, где стоит страж), ставит ловушки и бьёт огромным сплэшем. Тюнинг по плейтесту.",
+ "radius": 680,
+ "tier_add": 2,
+ "light_r": 75,
+ "light_t": 2.5,
+ "per_player_hp": 0.7,
+ "per_player_dmg": 0.15,
+ "intro": 4.0,
+ "boss": {"name": "Владыка Бездны", "hp_mult": 150, "dmg_mult": 3.8, "size": 42, "gold_mult": 30, "xp_mult": 25, "speed_mult": 1.3,
+  "inv_speed_k": 1.5, "crit_chance": 0.3, "crit_mult": 2.0, "atk_cd": 1.3, "rage_hp": 0.3, "rage_k": 0.65},
+ "splash": {"every": 9.0, "wind": 2.0, "r": 240, "hp_frac": 0.55},
+ "douse": {"every": 13.0, "wind": 2.2, "stun": 2.5, "first": 10.0},
+ "traps": {"every": 6.0, "cap": 8, "arm": 1.5, "disarm_t": 1.0, "disarm_r": 55, "trigger_r": 24, "stun": 3.0, "slow": 5.0, "slow_amt": 0.5},
+ "summon": {"every": 15.0, "n": 3, "cap": 8, "power_mult": 1.6}
+}

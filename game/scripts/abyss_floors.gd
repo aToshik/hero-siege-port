@@ -43,6 +43,7 @@ var pending: Array = []       # вторая жизнь: [{t, u}]
 var open_crypt := false
 var fx_t := 0.0
 var say_t := 0.0
+var remote := {}              # у гостя: слот -> полоски из снимка
 
 
 func _init(r) -> void:
@@ -111,6 +112,111 @@ func _clear(h) -> void:
 	h.ab_cd = 1.0
 	h.ab_frozen = false
 	h.ab_noatk = false
+
+
+## Снимок для гостей: точки [i16 x, i16 y, u8 вид<<4|состояние] и полоски героев [slot, яд 0..255, холод 0..100, флаги, скорость i8 %].
+func net_write(b: StreamPeerBuffer) -> void:
+	b.put_u8(spots.size())
+	for sp in spots:
+		b.put_16(int(round(sp.p.x)))
+		b.put_16(int(round(sp.p.y)))
+		var kc := 1
+		var fl := 0
+		match String(sp.kind):
+			"source":
+				kc = 1
+				fl = int(sp.uses)
+			"brazier":
+				kc = 2
+				fl = 1 if sp.lit else 0
+			"plate":
+				kc = 3
+			"lever":
+				kc = 4
+				fl = 1 if sp.on else 0
+		b.put_u8((kc << 4) | fl)
+	b.put_u8(st.size())
+	for h in st:
+		var s: Dictionary = st[h]
+		b.put_u8(h.slot)
+		b.put_u8(int(clampf(s.poison / float(K.poison_time), 0.0, 1.0) * 255.0))
+		b.put_u8(int(clampf(s.cold, 0.0, 100.0)))
+		b.put_u8((1 if s.frozen_t > 0.0 else 0) | (2 if open_crypt else 0))
+		b.put_8(int(round(h.ab_move * 100.0)))
+
+
+func net_read(b: StreamPeerBuffer) -> void:
+	var n := b.get_u8()
+	var sp_new: Array = []
+	for i in n:
+		var x := b.get_16()
+		var y := b.get_16()
+		var c := b.get_u8()
+		var kc := c >> 4
+		var fl := c & 15
+		var e := {"p": Vector2(x, y)}
+		match kc:
+			1:
+				e.kind = "source"
+				e.uses = fl
+			2:
+				e.kind = "brazier"
+				e.lit = fl == 1
+			3:
+				e.kind = "plate"
+			_:
+				e.kind = "lever"
+				e.on = fl == 1
+		sp_new.append(e)
+	var k := b.get_u8()
+	remote.clear()
+	for i in k:
+		var slot := b.get_u8()
+		var pz := b.get_u8()
+		var cd := b.get_u8()
+		var fl2 := b.get_u8()
+		var mv := b.get_8()
+		remote[slot] = {"poison": float(pz) / 255.0 * float(K.poison_time), "cold": float(cd), "frozen": (fl2 & 1) != 0, "open": (fl2 & 2) != 0}
+		var h = g.hero_by_slot.get(slot)
+		if h != null and h != g.local_hero():
+			pass
+		elif h != null:
+			h.ab_move = float(mv) / 100.0
+			h.ab_frozen = (fl2 & 1) != 0
+	if not run.is_host():
+		mod = String(run.cfg.get("mod", ""))
+		spots = sp_new
+		fx_t -= 0.05
+		if fx_t <= 0.0:
+			fx_t = 0.8
+			for sp in spots:
+				_marker(sp)
+
+
+## Данные для полоски HUD локального героя.
+func hud_info(slot: int) -> Dictionary:
+	var s: Dictionary = {}
+	var open := open_crypt
+	if run.is_host():
+		var h = g.hero_by_slot.get(slot)
+		if h != null and st.has(h):
+			var hs: Dictionary = st[h]
+			s = {"poison": hs.poison, "cold": hs.cold, "frozen": hs.frozen_t > 0.0}
+	elif remote.has(slot):
+		s = remote[slot]
+		open = bool(s.open)
+	if s.is_empty():
+		return {}
+	match mod:
+		"poison":
+			return {"kind": "poison", "secs": s.poison, "frac": s.poison / float(K.poison_time)}
+		"frost":
+			if g.n_players() <= 1:
+				return {}
+			return {"kind": "frost", "frac": s.cold / 100.0, "frozen": s.frozen}
+		"vampire":
+			return {"kind": "vampire", "open": open}
+	return {}
 
 
 func on_hero_revived(h) -> void:

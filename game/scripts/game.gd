@@ -105,7 +105,18 @@ const DUN_GRACE := 5.0
 var dun_shops: Array = []   # лавки у костров подземелья (добавляются по мере dun_cleared, у хоста и гостя)
 var dun_cleared := 0    # сколько боссов подземелья убито (столько костров горит; 4 — выход открыт)
 var smoke_tick_t := 0.0  # до следующего зелёного числа урона от дыма (dev)
+var arena_on := false   # этаж 5 «Бездны»: арена и демон (arena.gd, только dev)
+var arena_bs := 0       # состояние демона для HUD и вида (биты в arena.gd, синхронизируется)
+var arena_traps: Array = []   # ловушки арены {pos, kind 0 оглушение/1 замедление, arm}
+var arena_braz: Array = []    # жаровни арены {pos, p 0..1, lit}
+var arena = null
+const Arena = preload("res://scripts/arena.gd")
 var dun_bs := 0         # состояние босса для HUD: бит 1 — неуязвим, бит 2 — ярость (синхронизируется)
+# Ключ от лестницы Бездны (dev): лежит на полу или у одного из героев. Хост считает, гость получает в снимке.
+const KEY_PICK_R := 90.0
+var key_on := false       # ключ есть на этаже (выпал из босса)
+var key_holder := -1      # слот героя-носителя; -1 — лежит на полу в key_pos
+var key_pos := Vector2.ZERO
 var dun_spawned := 0    # у хоста: сколько комнат с коридорами уже заселено
 var C_dun: Dictionary
 var abyss_floor := 0   # Спуск в Бездну (только dev): этаж 1..5, 0 — не в Бездне (dungeon при этом тоже true)
@@ -261,6 +272,8 @@ class Hero:
 	var repaired := 0       # итоги: сколько света вернул Маяку
 	var revives_used := 0
 	var burn_t := 0.0
+	var stun_t := 0.0         # ловушка Бездны: оглушён (не ходит, не бьёт, без умений)
+	var slow_t := 0.0         # ловушка Бездны: замедлен
 	var d := {}
 	var abil
 	var mv := Vector2.ZERO    # стик: свой с HUD, чужой из сети
@@ -327,6 +340,7 @@ class Unit:
 	var dmg_pct := 0.0     # двойник: доля урона хозяина
 	var haste_t := 0.0     # Боевой рёв на призыве
 	var haste_amt := 0.0
+	var demon := false     # демон арены (arena.gd): ходит по своей логике
 	var dboss := false     # босс подземелья (только у хоста)
 	var tag := ""           # метка роли в Бездне (только у хоста): "key_boss" и т.п.
 	var inv_t := 0.0       # босс: неуязвим ещё столько секунд
@@ -542,6 +556,10 @@ func _process(delta: float) -> void:
 
 func step(delta: float) -> void:
 	time += delta
+	if arena_on and abyss_floor == 0:
+		arena.step(delta)
+		return
+	update_key()
 	if dungeon:
 		step_dungeon(delta)
 		return
@@ -741,6 +759,61 @@ func portal_pos(slot: int) -> Vector2:
 	return LH + PORTAL_SPOTS[slot % PORTAL_SPOTS.size()]
 
 
+## --- Ключ от лестницы Бездны ---
+func key_carrier():
+	return hero_by_slot.get(key_holder) if key_on and key_holder >= 0 else null
+
+
+func is_key_carrier(h) -> bool:
+	return h != null and key_on and key_holder == h.slot
+
+
+## Ключ упал из босса: лежит на полу в точке pos.
+func key_spawn(pos: Vector2) -> void:
+	key_on = true
+	key_holder = -1
+	key_pos = pos
+	announce("Выпал ключ от лестницы! Поднимите его")
+
+
+## Этаж пройден или забег кончился: ключа больше нет.
+func key_clear() -> void:
+	key_on = false
+	key_holder = -1
+
+
+## Кнопка ключа: носитель бросает, остальные (и он сам) поднимают, если стоят рядом.
+func key_use(slot: int) -> void:
+	if net_role == "guest" and remote_act.is_valid():
+		remote_act.call("key", null)
+		return
+	var h = hero_by_slot.get(slot)
+	if h == null or not key_on or h.dead > 0.0 or state != "play":
+		return
+	if key_holder == slot:
+		key_holder = -1
+		key_pos = h.pos
+		fx.append({"type": "ring", "p": h.pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(1, 0.85, 0.3)})
+	elif key_holder < 0 and h.pos.distance_to(key_pos) <= KEY_PICK_R:
+		key_holder = slot
+		h.attack_hold = false
+		fx.append({"type": "ring", "p": h.pos, "r": 40, "t": 0.3, "max": 0.3, "col": Color(1, 0.85, 0.3)})
+
+
+## Хост: ключ ходит за носителем; погиб или вышел — роняет на месте.
+func update_key() -> void:
+	if not key_on or net_role == "guest" or key_holder < 0:
+		return
+	var h = hero_by_slot.get(key_holder)
+	if h == null:
+		key_holder = -1
+		return
+	key_pos = h.pos
+	if h.dead > 0.0 or not h.online:
+		key_holder = -1
+		announce("Ключ упал!")
+
+
 func has_key(h) -> bool:
 	return fire[h.slot] >= 1.0
 
@@ -797,6 +870,21 @@ func enter_dungeon() -> void:
 	dun_cleared = 0
 	dun_spawned = 0
 	announce("Подземелье: тьма. Четыре комнаты, в каждой хозяин. Костёр после босса — чекпоинт и лавка")
+
+
+## Этаж 5 «Бездны»: арена и демон. Вызывает каркас этажей (или -- --arena для теста).
+## Центр и радиус арены: на этаже 5 Бездны из генератора (площадка 900 px посреди зала), иначе автономная (?arena).
+func arena_geom() -> Array:
+	if abyss_floor == 5 and not abyss_run.data.is_empty():
+		for r in abyss_run.data.rooms:
+			if String(r.kind) == "arena":
+				return [r.center, 900.0]
+	return [Arena.AC, 680.0]
+
+
+func enter_arena() -> void:
+	arena = Arena.new(self)
+	arena.start()
 
 
 ## Отладка и превью: сразу в подземелье у коридора комнаты n (-- --dungeon=n), боссы до неё убиты.
@@ -1088,6 +1176,7 @@ func step_dungeon(delta: float) -> void:
 				dun_spawned += 1
 				break
 	read_local_input()
+	step_traps(delta)
 	for h in heroes:
 		use_hero(h)
 		update_hero(delta)
@@ -1880,7 +1969,62 @@ func new_unit() -> Unit:
 	return Unit.new()
 
 
+## Ловушки Бездны: плиты в полу, почти незаметны. kind: "stun" (3 с) или "slow" (5 с, −40% скорости).
+## Раскладку задаёт каркас этажей: add_trap(pos, kind) / scatter_traps(rects, n, seed). Сработавшая плита вспыхивает и взводится заново.
+const TRAP_R := 30.0
+const TRAP_REARM := 8.0
+const TRAP_STUN := 3.0
+const TRAP_SLOW := 5.0
+const TRAP_SLOW_K := 0.4
+var traps: Array = []   # {pos, kind, cd, flash}
+
+
+func add_trap(pos: Vector2, kind: String) -> void:
+	traps.append({"pos": pos, "kind": kind, "cd": 0.0, "flash": 0.0})
+
+
+## n ловушек в прямоугольниках rects (Rect2 в мировых координатах), поровну двух видов; seed — одинаков у всех игроков.
+func scatter_traps(rects: Array, n: int, seed_v: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	for i in n:
+		var r: Rect2 = rects[rng.randi() % rects.size()]
+		add_trap(Vector2(rng.randf_range(r.position.x, r.end.x), rng.randf_range(r.position.y, r.end.y)), "stun" if i % 2 == 0 else "slow")
+
+
+func step_traps(delta: float) -> void:
+	for t in traps:
+		t.cd = max(t.cd - delta, 0.0)
+		t.flash = max(t.flash - delta, 0.0)
+		if t.cd > 0.0:
+			continue
+		for h in heroes:
+			if h.dead > 0.0 or not h.online or h.pos.distance_to(t.pos) > TRAP_R:
+				continue
+			t.cd = TRAP_REARM
+			t.flash = 1.2
+			if t.kind == "stun":
+				h.stun_t = TRAP_STUN
+			else:
+				h.slow_t = TRAP_SLOW
+			fx.append({"type": "ring", "p": t.pos, "r": 90.0, "t": 0.5, "max": 0.5, "col": Color(1, 0.85, 0.3) if t.kind == "stun" else Color(0.5, 0.8, 1.0)})
+			if h == local_hero():
+				announce("Ловушка! " + ("Оглушение" if t.kind == "stun" else "Замедление"))
+			break
+
+
+## Отладка: подземелье с рядом ловушек в коридоре (-- --traps).
+func debug_traps() -> void:
+	enter_dungeon()
+	for k in 8:
+		add_trap(Vector2(DUN_IN.x + 260.0 + k * 120.0, DUN_CY + (k % 3 - 1) * 60.0), "stun" if k % 2 == 0 else "slow")
+
+
 func update_hero(delta: float) -> void:
+	H.stun_t -= delta
+	H.slow_t -= delta
+	if H.stun_t > 0.0:
+		attack_cd_left = max(attack_cd_left, 0.1)
 	attack_cd_left -= delta
 	recall_cd_left -= delta
 	H.stealth_t -= delta
@@ -1902,12 +2046,12 @@ func update_hero(delta: float) -> void:
 	# Движение: стик своего игрока (read_local_input) или пришедший по сети
 	var mv: Vector2 = H.mv
 	var beam_k := 0.35 if not abil.beam_s.is_empty() else 1.0   # Луч рассвета: стик ведёт луч, шаг медленнее
-	if mv.length() > 0.05 and not H.ab_frozen:
+	if mv.length() > 0.05 and H.stun_t <= 0.0 and not H.ab_frozen:
 		hero_dir = mv.normalized() if beam_k == 1.0 else abil.beam_s.dir
 		hero_pos = clamp_walk(hero_pos + mv * float(C_hero.speed) * hero_speed_k() * beam_k * delta, 16.0)
 
 	# Тьма: вне света копится, в свете спадает; на порогах — дебафы
-	var lit: bool = dungeon or in_light(hero_pos) or abil.lumen_radius() > 0.0   # в подземелье Тьма не копится (пока без света костров)
+	var lit: bool = dungeon or arena_on or in_light(hero_pos) or abil.lumen_radius() > 0.0   # в подземелье Тьма не копится (пока без света костров)
 	H.dark = clamp(H.dark + (-float(C_dark.decay_per_sec) if lit else float(C_dark.gain_per_sec)) * delta, 0.0, 100.0)
 	var dt: Dictionary = dark_tier()
 	if dt.has("strike_pct"):
@@ -1943,7 +2087,7 @@ func update_hero(delta: float) -> void:
 					damage_target(o, d.burn * 0.5 + d.get("burn_pct", 0.0) * o.max_hp * k * 0.5, true, "magic")
 
 	# Атака ближайшей цели: сама (авто) или пока зажата кнопка атаки
-	if attack_cd_left <= 0.0 and (H.auto_attack or H.attack_hold) and not H.ab_frozen and not H.ab_noatk:
+	if attack_cd_left <= 0.0 and H.stun_t <= 0.0 and (H.auto_attack or H.attack_hold) and not is_key_carrier(H) and not H.ab_frozen and not H.ab_noatk:
 		var target = nearest_target(float(C_hero.attack_range))
 		if target != null:
 			attack_cd_left = d.attack_cd / (1.0 + max(zm[0], H.buff_haste if H.buff_t > 0.0 else 0.0))
@@ -1975,7 +2119,8 @@ func update_hero(delta: float) -> void:
 
 ## Множитель скорости текущего героя H (туман, рёв, зоны). Гость считает им шаг своего героя.
 func hero_speed_k() -> float:
-	return 1.0 + H.d.get("move", 0.0) + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5] + H.ab_move
+	var k: float = 1.0 + H.d.get("move", 0.0) + (H.stealth_speed if H.stealth_t > 0.0 else 0.0) + (H.buff_speed if H.buff_t > 0.0 else 0.0) + abil.hero_zone_mods()[5] + H.ab_move
+	return k * (0.0 if H.stun_t > 0.0 else (1.0 - TRAP_SLOW_K if H.slow_t > 0.0 else 1.0))
 
 
 ## Стик своего игрока: экранный стик HUD или клавиатура.
@@ -2023,6 +2168,7 @@ func act(slot: int, name: String, arg = null) -> void:
 		"repair": repair_lighthouse(int(arg))
 		"attack": set_attack(bool(arg))
 		"auto_attack": set_auto_attack(bool(arg))
+		"key": key_use(slot)
 	use_hero(local_hero())
 
 
@@ -2031,7 +2177,7 @@ func nearest_target(r: float):
 	var best_d := INF
 	var hp_: Vector2 = hero_pos
 	for u in enemies:
-		if u.ally:
+		if u.ally or (u.demon and arena != null and arena.inv()):
 			continue
 		var dist: float = hp_.distance_to(u.pos) - u.size
 		if dist <= r and dist < best_d:
@@ -2064,6 +2210,8 @@ func damage_target(target, amount: float, _tick := false, kind := "magic") -> vo
 	if target is Unit:
 		if target.ally or target.hp <= 0.0:
 			return
+		if target.demon and arena != null and arena.inv():
+			return   # невидимый демон неуязвим
 		if target.dboss and target.inv_t > 0.0:
 			return   # босс подземелья неуязвим в фазе щита
 		if target.mark_t > 0.0:
@@ -2132,6 +2280,15 @@ func kill(u: Unit) -> void:
 	if gg > 0:
 		add_text(u.pos, "+%d" % gg, Color(1, 0.85, 0.3))
 	gain_xp(u.xp)
+	# носитель ключа не бьёт сам, но получает ровно столько же, сколько убийца (не отстаёт)
+	var kh = key_carrier()
+	if kh != null and kh != killer and kh.online and kh.dead <= 0.0:
+		use_hero(kh)
+		gold += gg
+		H.earned += gg
+		gain_xp(u.xp)
+		if gg > 0:
+			add_text(kh.pos + Vector2(0, -20), "+%d" % gg, Color(1, 0.85, 0.3))
 	use_hero(prev)
 
 
@@ -2476,6 +2633,11 @@ func set_auto_attack(on: bool) -> void:
 ## off — ручной прицел (смещение от героя до точки в px мира), null — авто-прицел.
 ## Хосту уходит смещение, а не точка: так прицел не съезжает из-за задержки сети.
 func cast(i: int, off = null) -> bool:
+	if local_hero() != null and local_hero().stun_t > 0.0:
+		return false   # оглушён ловушкой
+	if is_key_carrier(hero_by_slot.get(local_slot)):
+		announce("С ключом нельзя применять умения: бросьте его")
+		return false
 	if net_role == "guest":
 		remote_act.call("cast", [i, off.x, off.y] if off is Vector2 else i)
 		return true
@@ -2523,6 +2685,9 @@ func spawn_guardian(p: Vector2, hp: float, dmg: float, dur: float) -> void:
 
 
 func recall() -> void:
+	if is_key_carrier(H):
+		announce("С ключом к Маяку не вернуться: бросьте его")
+		return
 	if dungeon:
 		return   # из подземелья к Маяку не вернуться
 	if net_role == "guest":
@@ -2622,6 +2787,8 @@ func update_enemies(delta: float) -> void:
 			damage_target(u, u.burn_dps * delta, true)
 			if u.hp <= 0.0:
 				continue
+		if u.demon:
+			continue
 		if u.ally:
 			update_ally(u, delta)
 			continue
@@ -2822,6 +2989,8 @@ func dun_steer(p: Vector2, tp: Vector2, r: float) -> Vector2:
 
 ## Держим точку на острове или на открытом мосту.
 func clamp_walk(p: Vector2, r: float) -> Vector2:
+	if arena_on and abyss_floor == 0:
+		return Arena.AC + (p - Arena.AC).limit_length(arena.rad - r)
 	if abyss_floor > 0:
 		return abyss_run.clamp(p, r)
 	if dungeon:
